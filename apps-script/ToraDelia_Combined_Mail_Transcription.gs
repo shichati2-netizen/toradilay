@@ -109,7 +109,7 @@ function td_extractSpreadsheetId_(value) {
 }
 
 function td_normalizeHeader_(value) {
-  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]/gu, '');
+  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 function td_findSourceTab_(book, purpose) {
@@ -157,9 +157,9 @@ function td_copyRegistrationRows_(sourceSheet, destinationSheet) {
     const row = values[r] || [];
     const firstName = String(row[columns.first] || '').trim();
     const lastName = String(row[columns.last] || '').trim();
-    let id = String(row[columns.id] || '').replace(/\\D/g, '');
+    let id = String(row[columns.id] || '').replace(/\D/g, '');
     if (id.length > 0 && id.length < 9) id = id.padStart(9, '0');
-    if (!/^\\d{9}$/.test(id) || !firstName || !lastName || seen[id]) continue;
+    if (!/^\d{9}$/.test(id) || !firstName || !lastName || seen[id]) continue;
     seen[id] = true;
     output.push([firstName, lastName, id, columns.vaad >= 0 ? row[columns.vaad] || '' : '', columns.date >= 0 ? row[columns.date] || '' : '']);
   }
