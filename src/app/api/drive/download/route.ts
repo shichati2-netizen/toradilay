@@ -1,4 +1,4 @@
-import { getFileBuffer, getKnownFileName } from "@/lib/server/drive";
+import { getOriginalFileBuffer, getKnownFileName } from "@/lib/server/drive";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -19,7 +19,8 @@ export async function GET(req: Request) {
   }
 
   try {
-    const buffer = await getFileBuffer(fileId);
+    // Always return source bytes from Drive, not rendered preview HTML.
+    const buffer = await getOriginalFileBuffer(fileId);
     const name = getKnownFileName(fileId) || searchParams.get("name") || "document";
     const safe = name.replace(/[\\/:*?"<>|\r\n]/g, "_");
     const inline = searchParams.get("inline") === "1" && name.toLowerCase().endsWith(".pdf");
