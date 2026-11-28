@@ -29,6 +29,148 @@ const SHEET_NAME = ''; // ריק = הגיליון הפעיל הראשון בקו
 const SEARCH_PAGE_SIZE = 100;
 
 
+// ==================== קובץ Sheets מאוחד עבור ToraDelia ====================
+const TORADELIA_MASTER_SHEET_PROPERTY = 'TORADELIA_MASTER_SPREADSHEET_ID';
+const TORADELIA_REGISTRATION_TAB = 'רישום תלמידים';
+const TORADELIA_CODES_TAB = 'קודים אישיים';
+
+/**
+ * הרצה חד-פעמית מתוך פרויקט Apps Script המחובר לגיליון הישן.
+ * יוצר קובץ חדש, מעתיק אליו את טבלת הרישום ואת לשונית הקודים האישיים,
+ * ושומר את מזהה הקובץ כך שאוטומציית Gmail תכתוב מעתה לרישום החדש.
+ */
+function setupCombinedToraDeliaSpreadsheet() {
+  const ui = SpreadsheetApp.getUi();
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  const defaultId = active ? active.getId() : '';
+  const registrationPrompt = ui.prompt(
+    'מקור רישום תלמידים',
+    'הדבק קישור או מזהה של הגיליון הישן שמכיל שם פרטי, שם משפחה ותעודת זהות. אם Apps Script פתוח מתוך הגיליון הזה, אפשר להשאיר ריק.',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (registrationPrompt.getSelectedButton() !== ui.Button.OK) return;
+  const registrationSourceId = td_extractSpreadsheetId_(registrationPrompt.getResponseText()) || defaultId;
+  if (!registrationSourceId) throw new Error('לא הוזן מזהה מקור לרישום.');
+
+  const codePrompt = ui.prompt(
+    'מקור הקודים האישיים',
+    'הדבק קישור או מזהה של הגיליון הישן שמכיל שם, קוד מוסד וסיסמת מרכזייה. אם הוא נמצא באותו קובץ של הרישום, השאר ריק.',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (codePrompt.getSelectedButton() !== ui.Button.OK) return;
+  const codeSourceId = td_extractSpreadsheetId_(codePrompt.getResponseText()) || registrationSourceId;
+
+  const registrationBook = SpreadsheetApp.openById(registrationSourceId);
+  const codeBook = SpreadsheetApp.openById(codeSourceId);
+  const registrationSource = td_findSourceTab_(registrationBook, 'registration');
+  const codeSource = td_findSourceTab_(codeBook, 'codes');
+  if (!registrationSource) throw new Error('לא נמצאה בגיליון המקור לשונית עם כותרות שם פרטי, שם משפחה ותעודת זהות.');
+  if (!codeSource) throw new Error('לא נמצאה בגיליון המקור לשונית עם כותרות שם, קוד מוסד וסיסמת מרכזייה. לא נוצר קובץ חדש כדי לא לאבד את נתוני הקודים.');
+
+  const newBook = SpreadsheetApp.create('ToraDelia - רישום וקודים אישיים');
+  const registrationTab = newBook.getSheets()[0];
+  registrationTab.setName(TORADELIA_REGISTRATION_TAB);
+  registrationTab.getRange(1, 1, 1, 5).setValues([['שם פרטי', 'שם משפחה', 'תעודת זהות', 'ועד', 'תאריך רישום']]);
+  registrationTab.getRange(1, 1, 1, 5).setFontWeight('bold');
+  registrationTab.setFrozenRows(1);
+  registrationTab.getRange('C:C').setNumberFormat('@');
+
+  const imported = td_copyRegistrationRows_(registrationSource, registrationTab);
+  const copiedCodes = codeSource.copyTo(newBook);
+  copiedCodes.setName(TORADELIA_CODES_TAB);
+  copiedCodes.setFrozenRows(Math.max(1, copiedCodes.getFrozenRows()));
+
+  PropertiesService.getScriptProperties().setProperty(TORADELIA_MASTER_SHEET_PROPERTY, newBook.getId());
+  const result = {
+    spreadsheetId: newBook.getId(),
+    url: newBook.getUrl(),
+    registrationTab: TORADELIA_REGISTRATION_TAB,
+    codesTab: TORADELIA_CODES_TAB,
+    importedRegistrationRows: imported
+  };
+  Logger.log('ToraDelia master spreadsheet created: ' + JSON.stringify(result));
+  ui.alert('הקובץ המאוחד נוצר בהצלחה', 'קישור: ' + result.url + '\nשורות רישום שיובאו: ' + imported + '\nלשונית הקודים הועתקה בשלמותה.\n\nהעתק את מזהה הקובץ להגדרות ToraDelia ושתף אותו עם חשבון השירות.', ui.ButtonSet.OK);
+  return result;
+}
+
+function getCombinedToraDeliaSpreadsheet_() {
+  const id = PropertiesService.getScriptProperties().getProperty(TORADELIA_MASTER_SHEET_PROPERTY);
+  if (id) return SpreadsheetApp.openById(id);
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  throw new Error('קובץ Sheets המאוחד לא הוגדר. יש להריץ setupCombinedToraDeliaSpreadsheet פעם אחת.');
+}
+
+function td_extractSpreadsheetId_(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/spreadsheets\/d\/([A-Za-z0-9_-]{10,})/);
+  return match ? match[1] : raw;
+}
+
+function td_normalizeHeader_(value) {
+  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]/gu, '');
+}
+
+function td_findSourceTab_(book, purpose) {
+  const tabs = book.getSheets();
+  for (let t = 0; t < tabs.length; t++) {
+    const values = tabs[t].getDataRange().getDisplayValues();
+    for (let r = 0; r < Math.min(12, values.length); r++) {
+      const headers = (values[r] || []).map(td_normalizeHeader_);
+      const has = function(candidates) {
+        return headers.findIndex(function(header) {
+          return candidates.some(function(candidate) { return header === candidate || header.indexOf(candidate) !== -1; });
+        });
+      };
+      if (purpose === 'registration' && has(['שםפרטי', 'firstname', 'givenname']) >= 0 &&
+          has(['שםמשפחה', 'lastname', 'surname']) >= 0 &&
+          has(['תעודתזהות', 'מספרזהות', 'מספרתעודתזהות', 'תז', 'idnumber', 'studentid']) >= 0) return tabs[t];
+      if (purpose === 'codes' && has(['שם', 'שםמלא', 'שםהתלמיד', 'studentname', 'fullname']) >= 0 &&
+          has(['קודמוסד', 'institutioncode']) >= 0 &&
+          has(['סיסמתמרכז', 'phonepassword']) >= 0) return tabs[t];
+    }
+  }
+  return null;
+}
+
+function td_copyRegistrationRows_(sourceSheet, destinationSheet) {
+  const values = sourceSheet.getDataRange().getDisplayValues();
+  let headerRow = -1;
+  let columns = null;
+  for (let r = 0; r < Math.min(12, values.length); r++) {
+    const headers = (values[r] || []).map(td_normalizeHeader_);
+    const find = function(candidates) { return headers.findIndex(function(h) { return candidates.some(function(c) { return h === c || h.indexOf(c) !== -1; }); }); };
+    const first = find(['שםפרטי', 'firstname', 'givenname']);
+    const last = find(['שםמשפחה', 'lastname', 'surname']);
+    const id = find(['תעודתזהות', 'מספרזהות', 'מספרתעודתזהות', 'תז', 'idnumber', 'studentid']);
+    if (first >= 0 && last >= 0 && id >= 0) {
+      headerRow = r;
+      columns = { first: first, last: last, id: id, vaad: find(['ועד', 'מספרועד']), date: find(['תאריךרישום', 'תאריך']) };
+      break;
+    }
+  }
+  if (headerRow < 0 || !columns) throw new Error('כותרות מקור הרישום השתנו במהלך הייבוא.');
+  const seen = {};
+  const output = [];
+  for (let r = headerRow + 1; r < values.length; r++) {
+    const row = values[r] || [];
+    const firstName = String(row[columns.first] || '').trim();
+    const lastName = String(row[columns.last] || '').trim();
+    let id = String(row[columns.id] || '').replace(/\\D/g, '');
+    if (id.length > 0 && id.length < 9) id = id.padStart(9, '0');
+    if (!/^\\d{9}$/.test(id) || !firstName || !lastName || seen[id]) continue;
+    seen[id] = true;
+    output.push([firstName, lastName, id, columns.vaad >= 0 ? row[columns.vaad] || '' : '', columns.date >= 0 ? row[columns.date] || '' : '']);
+  }
+  if (output.length) {
+    destinationSheet.getRange(2, 1, output.length, 5).setValues(output);
+    destinationSheet.getRange(2, 3, output.length, 1).setNumberFormat('@');
+  }
+  destinationSheet.autoResizeColumns(1, 5);
+  return output.length;
+}
+
 // ==================== הפונקציה הראשית ====================
 
 function processEmails() {
@@ -40,18 +182,13 @@ function processEmails() {
   }
 
   try {
-    // 1. חיבור ל-Google Sheets
-    const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-    if (!spreadsheet) {
-      throw new Error('לא נמצא Google Sheets מחובר. פתח את Apps Script מתוך הגיליון.');
-    }
-
-    const sheet = SHEET_NAME
-      ? spreadsheet.getSheetByName(SHEET_NAME)
-      : spreadsheet.getActiveSheet();
+    // 1. חיבור לקובץ ToraDelia המאוחד וללשונית הרישום.
+    const spreadsheet = getCombinedToraDeliaSpreadsheet_();
+    const sheet = spreadsheet.getSheetByName('רישום תלמידים') ||
+      (SHEET_NAME ? spreadsheet.getSheetByName(SHEET_NAME) : spreadsheet.getActiveSheet());
 
     if (!sheet) {
-      throw new Error('לא נמצא גיליון כתיבה תקין ב-Sheets.');
+      throw new Error('לא נמצאה לשונית "רישום תלמידים" בקובץ המאוחד. יש להריץ setupCombinedToraDeliaSpreadsheet פעם אחת.');
     }
 
     // 2. חיבור לדרייב ותוויות Gmail
