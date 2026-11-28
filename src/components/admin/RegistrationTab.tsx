@@ -41,7 +41,7 @@ export function RegistrationTab({
       <SectionCard
         title="רישום וחיפוש ב-Google Sheets"
         icon={<FileSpreadsheet className="h-4 w-4 text-emerald-400" />}
-        hint="הרישום הראשי מתווסף לשורת Google Sheets באמצעות חשבון השירות. קובץ ה-CSV במחשב נשמר כגיבוי ומשמש לקישור בין תעודת הזהות לשם התלמיד בחיפוש ב-Drive."
+        hint="הרישום, התאמת תעודת הזהות לשם וחיפוש הקוד האישי מתבצעים בקובץ Google Sheets אחד, בשתי לשוניות נפרדות. ה-CSV המקומי אינו מקור האמת לשמות."
         action={
           <span className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-bold ${status?.configured ? "bg-emerald-400/15 text-emerald-200" : "bg-amber-400/15 text-amber-200"}`}>
             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -50,7 +50,7 @@ export function RegistrationTab({
         }
       >
         <div className="space-y-3 text-sm text-slate-200">
-          <p>כדי להוסיף נרשמים לגיליון, יש להעלות JSON של חשבון שירות ולהגדיר את מזהה Google Sheets בלשונית "חשבון Google ודרייב". לחשבון השירות חייבת להיות הרשאת עריכה בגיליון.</p>
+          <p>כדי להוסיף נרשמים, יש להגדיר את מזהה הקובץ המאוחד בלשונית "חשבון Google ודרייב" ולשתף אותו עם חשבון השירות בהרשאת עריכה. הנתונים נשמרים בלשונית "רישום תלמידים"; חיפוש הקוד האישי קורא מלשונית "קודים אישיים" באותו קובץ.</p>
           <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
             <div className="mb-1 text-xs font-bold text-slate-400">מזהה הגיליון השמור</div>
             <div className="break-all font-mono text-xs text-sky-200" dir="ltr">
