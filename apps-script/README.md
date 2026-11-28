@@ -37,3 +37,19 @@ The four reply sender addresses are entered in ToraDelia under the separate **Re
 - Local-only student folders on the kiosk PC cannot be written to by Google's cloud Apps Script. Returned files are saved in the Google Drive student folder named by ID for local-only searches. Drive-backed student folders are routed to the original Drive folder.
 - The existing Word attachment processing workflow remains in this combined script.
 - Compatibility with the older Web App commands is retained: `?action=emails`, `?action=transcriptions`, `?action=all` and `?action=ping`. These do not replace the JSON `action: send` endpoint.
+
+## קובץ Google Sheets מאוחד
+
+הגרסה החדשה משתמשת בקובץ Google Sheets אחד ובשתי לשוניות: "רישום תלמידים" ו-"קודים אישיים". מזהה הקובץ היחיד נשמר בהגדרת Google Sheets של ToraDelia.
+
+1. פתח את פרויקט Apps Script הקיים שמכיל את ToraDelia_Combined_Mail_Transcription.gs.
+2. החלף את קוד הסקריפט בקובץ המעודכן שבמאגר ושמור.
+3. בעורך Apps Script בחר את הפונקציה setupCombinedToraDeliaSpreadsheet ולחץ Run.
+4. בחלון הראשון הדבק את קישור/מזהה קובץ הרישום הישן. אם הסקריפט קשור אליו, אפשר להשאיר ריק.
+5. בחלון השני הדבק את קישור/מזהה קובץ הקודים האישי הישן. אם לשונית הקודים נמצאת באותו קובץ, השאר ריק.
+6. הסקריפט ייצור קובץ חדש בשם ToraDelia - רישום וקודים אישיים, יעתיק את רשומות התלמידים ואת לשונית הקודים, וישמור את מזהה הקובץ ב-Script Properties.
+7. העתק את מזהה הקובץ החדש להגדרות ToraDelia בשדה Google Sheets הראשי. שדה הקודים הישן נשמר לתאימות אך מסתנכרן לאותו מזהה.
+8. שתף את הקובץ החדש עם כתובת חשבון השירות של ToraDelia בהרשאת Editor.
+9. הפונקציה processEmails תמשיך לסרוק Gmail ולכתוב שמות/תעודות זהות, אבל מעתה תוסיף אותם ללשונית רישום תלמידים בקובץ המאוחד.
+
+הייבוא אינו מוחק או משנה את שני קובצי המקור. יש לבדוק את שתי הלשוניות בקובץ החדש לפני שמשנים את הגדרות העמדה. אם לשונית הקודים אינה מזוהה לפי כותרות שם/קוד מוסד/סיסמת מרכזייה, הסקריפט עוצר לפני יצירת הקובץ כדי למנוע ייבוא חלקי.
