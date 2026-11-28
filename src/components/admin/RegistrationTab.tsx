@@ -41,7 +41,7 @@ export function RegistrationTab({
       <SectionCard
         title="רישום וחיפוש ב-Google Sheets"
         icon={<FileSpreadsheet className="h-4 w-4 text-emerald-400" />}
-        hint="הרישום, התאמת תעודת הזהות לשם וחיפוש הקוד האישי מתבצעים בקובץ Google Sheets אחד, בשתי לשוניות נפרדות. ה-CSV המקומי אינו מקור האמת לשמות."
+        hint="זהו מנגנון רישום אופציונלי ונפרד. חיפוש כתב יד משתמש רק בלשונית 'מיפוי תמלול כתב יד', וחיפוש קוד אישי משתמש בלשונית 'קודים אישיים'."
         action={
           <span className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-bold ${status?.configured ? "bg-emerald-400/15 text-emerald-200" : "bg-amber-400/15 text-amber-200"}`}>
             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -50,7 +50,7 @@ export function RegistrationTab({
         }
       >
         <div className="space-y-3 text-sm text-slate-200">
-          <p>כדי להוסיף נרשמים, יש להגדיר את מזהה הקובץ המאוחד בלשונית "חשבון Google ודרייב" ולשתף אותו עם חשבון השירות בהרשאת עריכה. הנתונים נשמרים בלשונית "רישום תלמידים"; חיפוש הקוד האישי קורא מלשונית "קודים אישיים" באותו קובץ.</p>
+          <p>הרישום מהעמדה הוא אפשרות נפרדת, וברירת המחדל שלו כבויה. הוא אינו משמש לשיוך תעודת זהות לשם בתמלול כתב יד. לתמלול כתב יד משתמשים רק בלשונית "מיפוי תמלול כתב יד" (תעודת זהות | שם מלא); לחיפוש קוד אישי משתמשים בלשונית "קודים אישיים".</p>
           <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
             <div className="mb-1 text-xs font-bold text-slate-400">מזהה הגיליון השמור</div>
             <div className="break-all font-mono text-xs text-sky-200" dir="ltr">
@@ -72,7 +72,7 @@ export function RegistrationTab({
             )}
           </div>
           <p className="text-xs leading-relaxed text-slate-400">
-            הקובץ נשמר במחשב שמריץ את הקיוסק. הוא נדרש גם למיפוי תעודת זהות לשם לצורך חיפוש תיקיות ב-Drive; גבה אותו מדי פעם.
+            קובץ ה-CSV הוא גיבוי של מנגנון הרישום האופציונלי בלבד. הוא אינו מקור נתונים לתמלול כתב יד ואינו משמש לאיתור תיקיות סריקה.
           </p>
         </div>
       </SectionCard>
