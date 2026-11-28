@@ -1,6 +1,4 @@
 import { getStoredConfig } from "@/lib/server/settings";
-import { findLocalRegistration } from "@/lib/server/registrations";
-import { getRegisteredStudentNameById, hasConfiguredRegistrationLookupSource } from "@/lib/server/sheets";
 import {
   matchStudentFolder,
   scrapeFolder,
@@ -31,30 +29,9 @@ export async function POST(req: Request) {
 
   const cfg = await getStoredConfig();
 
-  // כאשר הוגדר רישום מרכזי, Google Sheets הוא מקור האמת לשם התלמיד.
-  // CSV מקומי משמש רק בעמדות שאין בהן כלל חיבור רישום מרכזי.
-  let studentName: string | undefined;
-  let centralRegistrationConfigured = true;
-  try {
-    centralRegistrationConfigured = await hasConfiguredRegistrationLookupSource();
-  } catch (err) {
-    // במקרה של ספק לא נשתמש ב-CSV ישן שעלול להחזיר שם שגוי.
-    console.warn("[search] could not determine central registration configuration:", err);
-  }
-
-  if (centralRegistrationConfigured) {
-    try {
-      studentName = await getRegisteredStudentNameById(studentId) || undefined;
-    } catch (err) {
-      console.warn("[search] central registration name lookup failed; continuing by ID only:", err);
-    }
-  } else {
-    try {
-      studentName = findLocalRegistration(studentId).studentName;
-    } catch (err) {
-      console.warn("[search] local registration lookup failed:", err);
-    }
-  }
+  // Voice/document folder lookup is ID-based. Handwriting uses its own ID-to-name tab.
+  // Do not query the obsolete registration sheet or local registration CSV on each login.
+  const studentName: string | undefined = undefined;
 
   // מצב מקומי: חיפוש בלעדי בתיקייה שנבחרה בהגדרות, ללא גישה ל-Google Drive.
   if (cfg.localSearchEnabled) {

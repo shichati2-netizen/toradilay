@@ -2,6 +2,7 @@ import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settin
 import {
   getHandwritingNameForStudent,
   saveHandwritingNameForStudent,
+  isGoogleSheetsQuotaError,
 } from "@/lib/server/sheets";
 import { normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 import { searchLocalHandwritingFolder } from "@/lib/server/drives";
@@ -16,6 +17,7 @@ type HandwritingFolderResult = {
   files?: TranscriptionDriveFile[];
   folderMissing?: boolean;
   message?: string;
+  quotaExceeded?: boolean;
 };
 
 function cleanStudentId(value: unknown): string {
@@ -115,25 +117,15 @@ export async function GET(req: Request) {
     try {
       fullName = usableStudentName(await getHandwritingNameForStudent(studentId));
     } catch (error) {
+      if (isGoogleSheetsQuotaError(error)) return Response.json({ needsAssociation: false, quotaExceeded: true }, { status: 503 });
       const detail = error instanceof Error ? error.message : "שגיאה לא ידועה";
       console.error("[transcription/handwriting-folder] mapping lookup failed:", detail);
       return Response.json(
-        { error: 'לא ניתן לקרוא את לשונית "מיפוי תמלול כתב יד". בדוק את חיבור חשבון השירות והרשאת העריכה. ' + detail },
+        { error: 'לא ניתן לקרוא את לשונית "מיפוי תמלול כתב יד". בדוק את החיבור לגיליון ואת הרשאת חשבון השירות.' },
         { status: 502 },
       );
     }
 
-    if (fullName) {
-      try {
-        const saved = await saveHandwritingNameForStudent(studentId, fullName);
-        fullName = saved.fullName;
-      } catch (error) {
-        // The local-only search path needs no Google mapping table.
-        if (!access.config.localHandwritingSearchEnabled) {
-          console.warn("[transcription/handwriting-folder] name mapping could not be persisted:", error);
-        }
-      }
-    }
     if (access.config.localHandwritingSearchEnabled && fullName) {
       const files = searchLocalHandwritingFolder(access.config.localHandwritingSearchPath, fullName);
       return Response.json({
@@ -155,6 +147,7 @@ export async function GET(req: Request) {
     const result = await resolveFolderResult(fullName, access.config.transcriptionHandwritingRootFolderId);
     return Response.json(result);
   } catch (error) {
+    if (isGoogleSheetsQuotaError(error)) return Response.json({ needsAssociation: false, quotaExceeded: true }, { status: 503 });
     const message = error instanceof Error ? error.message : "לא ניתן לטעון את תיקיית כתב היד.";
     console.error("[transcription/handwriting-folder] lookup failed:", message);
     return Response.json({ error: message }, { status: 502 });
@@ -192,8 +185,9 @@ export async function POST(req: Request) {
     const result = await resolveFolderResult(saved.fullName, access.config.transcriptionHandwritingRootFolderId);
     return Response.json({ ok: true, ...result });
   } catch (error) {
+    if (isGoogleSheetsQuotaError(error)) return Response.json({ ok: false, quotaExceeded: true }, { status: 503 });
     const message = error instanceof Error ? error.message : "שמירת השיוך נכשלה.";
     console.error("[transcription/handwriting-folder] association failed:", message);
-    return Response.json({ ok: false, error: message }, { status: 502 });
+    return Response.json({ ok: false, error: "לא ניתן לשמור את השיוך כרגע. נסה שוב מאוחר יותר." }, { status: 502 });
   }
 }
