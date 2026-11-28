@@ -41,6 +41,13 @@ const TORADELIA_CODES_TAB = 'קודים אישיים';
  */
 function setupCombinedToraDeliaSpreadsheet() {
   const ui = SpreadsheetApp.getUi();
+  const properties = PropertiesService.getScriptProperties();
+  const existingId = properties.getProperty(TORADELIA_MASTER_SHEET_PROPERTY);
+  if (existingId) {
+    const existingBook = SpreadsheetApp.openById(existingId);
+    ui.alert('הקובץ המאוחד כבר הוגדר', 'לא נוצר קובץ נוסף. הקובץ הקיים: ' + existingBook.getUrl(), ui.ButtonSet.OK);
+    return { spreadsheetId: existingId, url: existingBook.getUrl(), alreadyConfigured: true };
+  }
   const active = SpreadsheetApp.getActiveSpreadsheet();
   const defaultId = active ? active.getId() : '';
   const registrationPrompt = ui.prompt(
