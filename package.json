@@ -47,8 +47,8 @@
   "main": "electron/main.cjs",
   "build": {
     "appId": "com.toradilay.kiosk",
-    "productName": "ToraDeliaKiosk",
-    "executableName": "ToraDelia-Kiosk",
+    "productName": "Kinyan Daat",
+    "executableName": "Kinyan-Daat",
     "directories": {
       "output": "dist-electron"
     },
