@@ -314,9 +314,10 @@ export function normalizeConfig(raw: unknown): KioskConfig {
       /[^A-Za-z0-9_-]/g,
       "",
     ) || d.spreadsheetId,
+    // Legacy compatibility only: both features now use the same workbook.
     personalCodeSpreadsheetId: extractGoogleId(
-      str(r.personalCodeSpreadsheetId, DEFAULT_PERSONAL_CODE_SPREADSHEET_ID, 200),
-    ).replace(/[^A-Za-z0-9_-]/g, "") || DEFAULT_PERSONAL_CODE_SPREADSHEET_ID,
+      str(r.spreadsheetId, d.spreadsheetId, 200),
+    ).replace(/[^A-Za-z0-9_-]/g, "") || d.spreadsheetId,
     effects: normalizeEffects(r.effects),
   };
 }
