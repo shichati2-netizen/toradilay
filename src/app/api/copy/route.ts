@@ -1,4 +1,4 @@
-import { getFileBuffer, getKnownFileName } from "@/lib/server/drive";
+import { getOriginalFileBuffer, getKnownFileName } from "@/lib/server/drive";
 import { copyToTarget } from "@/lib/server/drives";
 import { getStoredConfig } from "@/lib/server/settings";
 import { logActivity } from "@/lib/server/activity";
@@ -30,7 +30,8 @@ export async function POST(req: Request) {
   const name = getKnownFileName(fileId) || fileName || "document.docx";
 
   try {
-    const buffer = await getFileBuffer(fileId);
+    // Copy original Drive bytes to USB, independent from preview rendering.
+    const buffer = await getOriginalFileBuffer(fileId);
     const cfg = await getStoredConfig();
     const outcome = copyToTarget(buffer, name, cfg);
 
