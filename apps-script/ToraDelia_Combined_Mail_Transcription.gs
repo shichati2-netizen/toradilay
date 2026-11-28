@@ -31,13 +31,13 @@ const SEARCH_PAGE_SIZE = 100;
 
 // ==================== קובץ Sheets מאוחד עבור ToraDelia ====================
 const TORADELIA_MASTER_SHEET_PROPERTY = 'TORADELIA_MASTER_SPREADSHEET_ID';
-const TORADELIA_REGISTRATION_TAB = 'רישום תלמידים';
+const TORADELIA_HANDWRITING_MAPPING_TAB = 'מיפוי תמלול כתב יד';
 const TORADELIA_CODES_TAB = 'קודים אישיים';
 
 /**
- * הרצה חד-פעמית מתוך פרויקט Apps Script המחובר לגיליון הישן.
- * יוצר קובץ חדש, מעתיק אליו את טבלת הרישום ואת לשונית הקודים האישיים,
- * ושומר את מזהה הקובץ כך שאוטומציית Gmail תכתוב מעתה לרישום החדש.
+ * הרצה חד-פעמית. יוצר / משלים באותו קובץ שתי לשוניות:
+ * מיפוי תמלול כתב יד (תעודת זהות -> שם מלא) וקודים אישיים.
+ * תהליך Gmail כותב זיהויים חדשים ישירות ללשונית המיפוי.
  */
 function setupCombinedToraDeliaSpreadsheet() {
   const properties = PropertiesService.getScriptProperties();
@@ -46,30 +46,33 @@ function setupCombinedToraDeliaSpreadsheet() {
   // Prevent accidental creation of multiple master workbooks on repeated runs.
   if (existingId) {
     const existingBook = SpreadsheetApp.openById(existingId);
+    getOrCreateHandwritingMappingTab_(existingBook);
     const result = {
       spreadsheetId: existingId,
       url: existingBook.getUrl(),
+      handwritingMappingTab: TORADELIA_HANDWRITING_MAPPING_TAB,
+      codesTab: TORADELIA_CODES_TAB,
       alreadyConfigured: true
     };
     Logger.log('הקובץ המאוחד כבר קיים; לא נוצר קובץ נוסף.');
+    Logger.log('לשונית מיפוי כתב היד נבדקה ונוצרה אם היה צורך.');
     Logger.log('קישור לקובץ: ' + result.url);
     Logger.log('מזהה הקובץ: ' + result.spreadsheetId);
     return result;
   }
 
-  // Create one new workbook with two separate tabs. The user will copy the old
-  // data manually, so this function does not need SpreadsheetApp.getUi().
-  const newBook = SpreadsheetApp.create('ToraDelia - רישום וקודים אישיים');
+  // Create one workbook with a handwriting ID/name mapping tab and a codes tab.
+  const newBook = SpreadsheetApp.create('ToraDelia - מיפוי כתב יד וקודים אישיים');
 
-  const registrationTab = newBook.getSheets()[0];
-  registrationTab.setName(TORADELIA_REGISTRATION_TAB);
-  registrationTab.getRange(1, 1, 1, 5).setValues([[
-    'שם פרטי', 'שם משפחה', 'תעודת זהות', 'ועד', 'תאריך רישום'
+  const handwritingTab = newBook.getSheets()[0];
+  handwritingTab.setName(TORADELIA_HANDWRITING_MAPPING_TAB);
+  handwritingTab.getRange(1, 1, 1, 2).setValues([[
+    'תעודת זהות', 'שם מלא'
   ]]);
-  registrationTab.getRange(1, 1, 1, 5).setFontWeight('bold');
-  registrationTab.setFrozenRows(1);
-  registrationTab.getRange('C:C').setNumberFormat('@');
-  registrationTab.autoResizeColumns(1, 5);
+  handwritingTab.getRange(1, 1, 1, 2).setFontWeight('bold');
+  handwritingTab.setFrozenRows(1);
+  handwritingTab.getRange('A:A').setNumberFormat('@');
+  handwritingTab.autoResizeColumns(1, 2);
 
   const codesTab = newBook.insertSheet(TORADELIA_CODES_TAB);
   codesTab.getRange(1, 1, 1, 3).setValues([[
@@ -79,21 +82,41 @@ function setupCombinedToraDeliaSpreadsheet() {
   codesTab.setFrozenRows(1);
   codesTab.autoResizeColumns(1, 3);
 
-  // The mail processor and ToraDelia registration will both use this workbook.
+  // Gmail processing and ToraDelia handwriting lookup use this workbook.
   properties.setProperty(TORADELIA_MASTER_SHEET_PROPERTY, newBook.getId());
 
   const result = {
     spreadsheetId: newBook.getId(),
     url: newBook.getUrl(),
-    registrationTab: TORADELIA_REGISTRATION_TAB,
+    handwritingMappingTab: TORADELIA_HANDWRITING_MAPPING_TAB,
     codesTab: TORADELIA_CODES_TAB
   };
   Logger.log('נוצר קובץ Sheets מאוחד חדש.');
   Logger.log('פתח את הקובץ: ' + result.url);
   Logger.log('מזהה הקובץ: ' + result.spreadsheetId);
-  Logger.log('השלב הבא: העתק ידנית את הנתונים מהקבצים הישנים לשתי הלשוניות המתאימות.');
+  Logger.log('הקובץ מכיל את לשוניות מיפוי תמלול כתב יד וקודים אישיים.');
   return result;
 }
+function getOrCreateHandwritingMappingTab_(spreadsheet) {
+  let sheet = spreadsheet.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB);
+  if (!sheet) sheet = spreadsheet.insertSheet(TORADELIA_HANDWRITING_MAPPING_TAB);
+
+  const headers = sheet.getRange(1, 1, 1, 2).getDisplayValues()[0]
+    .map(function(value) { return String(value || '').trim(); });
+  if (!headers[0] && !headers[1]) {
+    sheet.getRange(1, 1, 1, 2).setValues([['תעודת זהות', 'שם מלא']]);
+  } else if (headers[0] !== 'תעודת זהות' || headers[1] !== 'שם מלא') {
+    throw new Error('לשונית "' + TORADELIA_HANDWRITING_MAPPING_TAB +
+      '" קיימת אך הכותרות אינן תואמות. נדרשות הכותרות: תעודת זהות | שם מלא.');
+  }
+
+  sheet.getRange('A:A').setNumberFormat('@');
+  sheet.getRange(1, 1, 1, 2).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  sheet.autoResizeColumns(1, 2);
+  return sheet;
+}
+
 function getCombinedToraDeliaSpreadsheet_() {
   const id = PropertiesService.getScriptProperties().getProperty(TORADELIA_MASTER_SHEET_PROPERTY);
   if (id) return SpreadsheetApp.openById(id);
@@ -183,14 +206,9 @@ function processEmails() {
   }
 
   try {
-    // 1. חיבור לקובץ ToraDelia המאוחד וללשונית הרישום.
+    // 1. חיבור לקובץ המאוחד וללשונית מיפוי תעודת זהות -> שם מלא.
     const spreadsheet = getCombinedToraDeliaSpreadsheet_();
-    const sheet = spreadsheet.getSheetByName('רישום תלמידים') ||
-      (SHEET_NAME ? spreadsheet.getSheetByName(SHEET_NAME) : spreadsheet.getActiveSheet());
-
-    if (!sheet) {
-      throw new Error('לא נמצאה לשונית "רישום תלמידים" בקובץ המאוחד. יש להריץ setupCombinedToraDeliaSpreadsheet פעם אחת.');
-    }
+    const sheet = getOrCreateHandwritingMappingTab_(spreadsheet);
 
     // 2. חיבור לדרייב ותוויות Gmail
     const parentFolder = DriveApp.getFolderById(PARENT_FOLDER_ID);
@@ -302,8 +320,8 @@ function processEmails() {
               filesSavedInThread++;
             }
 
-            // 4. כתיבה ל-Google Sheets בשורה חדשה (אם עדיין לא מופיע בגיליון)
-            const wasWritten = appendToSheetIfNotExists(sheet, parsedName.firstName, parsedName.lastName, id);
+            // 4. שמירת הקשר בין תעודת הזהות לשם המלא בלשונית מיפוי כתב היד.
+            const wasWritten = appendToHandwritingMappingIfNotExists(sheet, parsedName.firstName, parsedName.lastName, id);
             if (wasWritten) {
               writtenRows++;
             }
@@ -370,23 +388,37 @@ function extractIdFromFileName(fileName) {
 
 // ==================== כתיבה לגיליון Google Sheets ====================
 
-function appendToSheetIfNotExists(sheet, firstName, lastName, id) {
-  const lastRow = sheet.getLastRow();
+function appendToHandwritingMappingIfNotExists(sheet, firstName, lastName, id) {
+  const cleanId = String(id || '').replace(/\D/g, '');
+  const fullName = [String(firstName || '').trim(), String(lastName || '').trim()]
+    .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  if (!/^\d{9}$/.test(cleanId) || !fullName) {
+    Logger.log('לא נשמר מיפוי: תעודת זהות או שם מלא חסרים עבור ' + id);
+    return false;
+  }
 
-  // אם הגיליון מכיל שורות, נוודא שתעודת הזהות לא קיימת כבר כדי למנוע שורות כפולות
-  if (lastRow > 0) {
-    const existingIds = sheet.getRange(1, 3, lastRow, 1).getDisplayValues(); // עמודה C = ת.ז
-    for (let i = 0; i < existingIds.length; i++) {
-      if (String(existingIds[i][0] || '').trim() === id) {
-        Logger.log('ת.ז ' + id + ' כבר מופיעה בשיטס בשורה ' + (i + 1) + ' (לא נוספה שורה כפולה).');
-        return false;
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const existingRows = sheet.getRange(2, 1, lastRow - 1, 2).getDisplayValues();
+    for (let i = 0; i < existingRows.length; i++) {
+      if (String(existingRows[i][0] || '').replace(/\D/g, '') !== cleanId) continue;
+      const oldName = String(existingRows[i][1] || '').replace(/\s+/g, ' ').trim();
+      if (!oldName) {
+        sheet.getRange(i + 2, 2).setValue(fullName);
+        Logger.log('הושלם שם חסר עבור ת.ז ' + cleanId + ': ' + fullName);
+        return true;
       }
+      if (oldName !== fullName) {
+        Logger.log('התנגשות מיפוי עבור ת.ז ' + cleanId + ': קיים "' + oldName + '" ונמצא "' + fullName + '". לא בוצע שינוי.');
+      } else {
+        Logger.log('ת.ז ' + cleanId + ' כבר ממופה ל-' + fullName + ' (לא נוספה שורה כפולה).');
+      }
+      return false;
     }
   }
 
-  // הוספת שורה חדשה: A=שם פרטי, B=שם משפחה, C=תעודת זהות
-  sheet.appendRow([firstName, lastName, id]);
-  Logger.log('נוספה שורה חדשה לשיטס: [' + firstName + ', ' + lastName + ', ' + id + ']');
+  sheet.appendRow([cleanId, fullName]);
+  Logger.log('נוסף מיפוי ת.ז לשם: [' + cleanId + ' -> ' + fullName + ']');
   return true;
 }
 

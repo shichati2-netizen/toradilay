@@ -1,12 +1,9 @@
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import {
   getHandwritingNameForStudent,
-  getRegisteredStudentNameById,
-  hasConfiguredRegistrationLookupSource,
   saveHandwritingNameForStudent,
 } from "@/lib/server/sheets";
 import { normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
-import { findLocalRegistration } from "@/lib/server/registrations";
 import { searchLocalHandwritingFolder } from "@/lib/server/drives";
 import type { TranscriptionDriveFile } from "@/lib/types";
 
@@ -113,48 +110,15 @@ export async function GET(req: Request) {
     const access = await getFolderSettings(studentId);
     if (!access.ok) return access.response;
 
-    // Prefer the handwriting-specific mapping, then use the registration sheet,
-    // and finally the local CSV. A missing/temporarily unavailable mapping tab must
-    // never prevent a student with a registered name from opening handwriting.
+    // Handwriting uses one source only: ID -> full name in the dedicated mapping tab.
     let fullName: string | null = null;
     try {
       fullName = usableStudentName(await getHandwritingNameForStudent(studentId));
     } catch (error) {
-      console.warn("[transcription/handwriting-folder] mapping lookup unavailable:", error);
-    }
-
-    let registrationLookupError: string | undefined;
-    let centralRegistrationConfigured = true;
-    try {
-      centralRegistrationConfigured = await hasConfiguredRegistrationLookupSource();
-    } catch (error) {
-      // A configuration read failure must not make a stale local CSV authoritative.
-      console.warn("[transcription/handwriting-folder] could not determine central registration configuration:", error);
-    }
-
-    if (!fullName && centralRegistrationConfigured) {
-      try {
-        // Include Apps Script webhook as well as direct Sheets connections.
-        fullName = usableStudentName(await getRegisteredStudentNameById(studentId));
-      } catch (error) {
-        registrationLookupError = error instanceof Error ? error.message : "שגיאה בקריאת הרישום המרכזי.";
-        console.warn("[transcription/handwriting-folder] registration lookup unavailable:", registrationLookupError);
-      }
-    }
-
-    if (!fullName && !centralRegistrationConfigured) {
-      try {
-        fullName = usableStudentName(findLocalRegistration(studentId).studentName);
-      } catch (error) {
-        console.warn("[transcription/handwriting-folder] local registration lookup unavailable:", error);
-      }
-    }
-
-    // Never ask the student to update a name when the central lookup failed.
-    // A lookup failure is not evidence that the registration/name is missing.
-    if (!fullName && registrationLookupError) {
+      const detail = error instanceof Error ? error.message : "שגיאה לא ידועה";
+      console.error("[transcription/handwriting-folder] mapping lookup failed:", detail);
       return Response.json(
-        { error: "לא הצלחנו לבדוק את השם ברישום המרכזי ולכן לא נבקש לעדכן אותו כעת. " + registrationLookupError },
+        { error: 'לא ניתן לקרוא את לשונית "מיפוי תמלול כתב יד". בדוק את חיבור חשבון השירות והרשאת העריכה. ' + detail },
         { status: 502 },
       );
     }
@@ -184,7 +148,7 @@ export async function GET(req: Request) {
       return Response.json({
         needsAssociation: true,
         studentId,
-        message: "לא נמצא שם מלא ברישום המקומי. יש להזין את השם פעם אחת כפי שהוא מופיע בשם תיקיית הסריקות.",
+        message: 'לא נמצא שיוך לתעודת הזהות בלשונית "מיפוי תמלול כתב יד". יש להזין את השם המלא פעם אחת כפי שהוא מופיע בשם תיקיית הסריקות.',
       } satisfies HandwritingFolderResult & { studentId: string });
     }
 
@@ -214,8 +178,13 @@ export async function POST(req: Request) {
     }
 
     if (access.config.localHandwritingSearchEnabled) {
-      // For a separate local handwriting directory, the name is enough to locate
-      // the folder; do not require a Google Sheets mapping connection.
+      // Persist the ID/name association when Sheets is available, but keep local
+      // folder search operational even on an offline-only station.
+      try {
+        await saveHandwritingNameForStudent(studentId, fullName);
+      } catch (error) {
+        console.warn("[transcription/handwriting-folder] local-only association was not persisted:", error);
+      }
       const files = searchLocalHandwritingFolder(access.config.localHandwritingSearchPath, fullName);
       return Response.json({ ok: true, needsAssociation: false, studentName: fullName, folderId: "local:" + fullName, files });
     }
