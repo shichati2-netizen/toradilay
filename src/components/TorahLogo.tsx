@@ -15,7 +15,7 @@ const SIZE: Record<LogoSize, string> = {
 export function TorahLogo({
   size = "md",
   className = "",
-  title = "תורה דיליה",
+  title = "קנין דעת",
 }: {
   size?: LogoSize;
   className?: string;
@@ -94,7 +94,7 @@ export function TorahLogo({
         <g filter={`url(#${shadow})`}>
           <rect x="110" y="398" width="292" height="52" rx="14" fill="#0f1d38" stroke={`url(#${gold})`} strokeWidth="3.5" />
           <text x="256" y="434" fontFamily="'Frank Ruhl Libre','David','FrankRuehl','Times New Roman',serif" fontWeight="900" fontSize="28" fill={`url(#${gold})`} textAnchor="middle" letterSpacing="2">
-            תורה דיליה
+            קנין דעת
           </text>
         </g>
 
