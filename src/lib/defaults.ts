@@ -41,7 +41,7 @@ export const FULL_EFFECTS: EffectsConfig = {
 export const DEFAULT_CONFIG: KioskConfig = {
   rootFolderId: DEFAULT_ROOT_FOLDER_ID,
   rootFolderName: "תיקיית תורה דיליה הראשית",
-  kioskTitle: "תורה דיליה",
+  kioskTitle: "קנין דעת",
   kioskSubtitle: "עמדת קליטה והדפסת מסמכים",
   backgroundColor: "#0a1530",
   autoLogoutSeconds: 60,
@@ -286,7 +286,10 @@ export function normalizeConfig(raw: unknown): KioskConfig {
   return {
     rootFolderId: str(r.rootFolderId, d.rootFolderId, 200),
     rootFolderName: str(r.rootFolderName, d.rootFolderName),
-    kioskTitle: str(r.kioskTitle, d.kioskTitle, 40),
+    kioskTitle: (() => {
+      const savedTitle = str(r.kioskTitle, d.kioskTitle, 40);
+      return savedTitle === "תורה דיליה" ? d.kioskTitle : savedTitle;
+    })(),
     kioskSubtitle: str(r.kioskSubtitle, d.kioskSubtitle, 80),
     backgroundColor:
       typeof r.backgroundColor === "string" && /^#[0-9a-fA-F]{6}$/.test(r.backgroundColor)

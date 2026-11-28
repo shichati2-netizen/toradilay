@@ -1,20 +1,26 @@
-# ToraDelia / תורה דיליה
+# קנין דעת (Kinyan Daat)
 
-## Windows Portable release notes
+## Windows Portable
 
-- Student ID lookup checks the configured direct Google Sheets connection and the Apps Script registration webhook.
-- A full name returned by the registration source is recognized even when the webhook does not return separate first-name and last-name fields.
-- A temporary registration lookup failure is not treated as a missing name or an unregistered student.
-- If an ID is registered but its audio or handwriting folder is missing, the application reports a folder/connection problem instead of claiming that no account exists.
-- Voice folder lookup can use the full name from central registration when the local CSV is not available.
-- Numeric Google Sheets ID cells are normalized to nine digits before comparison, preserving leading zeroes.
+היישום נבנה כקובץ ZIP נייד ל-Windows, ללא מתקין. יש לחלץ את כל התוכן לתיקייה אחת תוך שמירה על מבנה התיקיות, ולהפעיל את `Kinyan-Daat.exe` שבשורש התיקייה.
 
-Extract the portable ZIP while preserving its folder structure, then launch `ToraDelia-Kiosk.exe`.
+כל גרסה נשמרת בקובץ ZIP ובתגית נפרדים; גרסאות קודמות אינן נדרסות.
 
-## 2026-11-28 — Combined Google Sheets workbook
+## Google Sheets — קובץ אחד ושתי לשוניות פעילות
 
-- Student registration and personal-code lookup now use one configured Google Sheets workbook.
-- The workbook contains separate tabs: רישום תלמידים and קודים אישיים.
-- The existing Gmail/Apps Script mail scan continues to extract names and IDs from incoming messages and now writes them to the רישום תלמידים tab in the combined workbook after the one-time migration wizard is run.
-- The Apps Script setup wizard copies the existing registration records and the entire personal-code tab into a new workbook. It does not delete or modify either source workbook.
-- The administrator must run setupCombinedToraDeliaSpreadsheet once, configure the new workbook ID in ToraDelia, and share the new workbook with the configured Google service account.
+היישום משתמש באותו קובץ Google Sheets עבור שני צרכים:
+
+- **מיפוי תמלול כתב יד** — עמודה A: `תעודת זהות`; עמודה B: `שם מלא`. זו טבלת המקור היחידה לשיוך תעודת זהות לשם ולאיתור תיקיית כתב היד.
+- **קודים אישיים** — הכותרות: `שם`, `קוד מוסד`, `סיסמת מרכזייה`.
+
+אין צורך בלשונית "רישום תלמידים" עבור תמלול כתב יד או חיפוש קוד אישי. לשונית ישנה כזו יכולה להישאר בקובץ, אך שני התהליכים אינם קוראים ממנה.
+
+תהליך Gmail/Apps Script ממשיך לשמור קובצי Word בתיקיות Drive לפי תעודת הזהות, ומעדכן את לשונית המיפוי בפורמט `תעודת זהות | שם מלא`. כאשר לא קיימת התאמה, התוכנה מבקשת להזין שם מלא ושומרת אותו באותה לשונית. אין שימוש ב-CSV המקומי כמקור גיבוי למיפוי כתב היד.
+
+## תצוגת PDF
+
+תצוגת PDF מחלצת טקסט באמצעות PDF.js ומארגנת את פריטי הטקסט לפי מיקומם בעמוד, כולל סדר קריאה מימין לשמאל בעברית, איחוד שורות לפסקאות וזיהוי כותרות לפי גודל. היא משתמשת באותה טיפוגרפיה כמו תצוגת Word. קובצי PDF סרוקים ללא שכבת טקסט אינם ניתנים לחילוץ בתצוגה זו.
+
+## נתונים מקומיים
+
+הגדרות ויומני פעילות מקומיים נשמרים בתיקיית הנתונים הוותיקה של היישום כדי לשמר הגדרות קיימות בעקבות שינוי המיתוג.

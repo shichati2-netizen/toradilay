@@ -1,4 +1,4 @@
-name: Build ToraDelia for Windows
+name: Build Kinyan Daat for Windows
 
 on:
   push:
@@ -42,7 +42,7 @@ jobs:
           $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
           npm version $version --no-git-tag-version --ignore-scripts --no-package-lock
           if ($LASTEXITCODE -ne 0) { throw "Failed to set application version $version" }
-          Write-Host "Building ToraDelia Kiosk version $version"
+          Write-Host "Building Kinyan Daat version $version"
 
       - name: Build Next.js standalone app
         run: npm run build:app
@@ -54,20 +54,20 @@ jobs:
         shell: pwsh
         run: |
           $app = "dist-electron/win-unpacked"
-          $exe = Join-Path $app "ToraDelia-Kiosk.exe"
+          $exe = Join-Path $app "Kinyan-Daat.exe"
           $server = Join-Path $app "resources/app/standalone/server.js"
           $main = Join-Path $app "resources/app/electron/main.cjs"
           foreach ($required in @($exe, $server, $main)) {
             if (!(Test-Path $required)) { throw "Required Portable application file is missing: $required" }
           }
           $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
-          $zip = "dist-electron/ToraDelia-Kiosk-Windows-v$version.zip"
+          $zip = "dist-electron/Kinyan-Daat-Windows-v$version.zip"
           Compress-Archive -Path "$app/*" -DestinationPath $zip -CompressionLevel Optimal
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
           try {
             $names = @($archive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") })
-            foreach ($requiredEntry in @("ToraDelia-Kiosk.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs")) {
+            foreach ($requiredEntry in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs")) {
               if ($names -notcontains $requiredEntry) { throw "ZIP is missing required entry: $requiredEntry" }
             }
             if ($archive.Entries.Count -lt 20) { throw "ZIP does not look like a complete application folder: only $($archive.Entries.Count) entries found" }
@@ -78,8 +78,8 @@ jobs:
       - name: Upload complete Portable ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ToraDelia-Portable-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
-          path: dist-electron/ToraDelia-Kiosk-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          name: Kinyan-Daat-Portable-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+          path: dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -89,16 +89,16 @@ jobs:
         with:
           tag_name: windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
           target_commitish: ${{ github.sha }}
-          name: "תורה דיליה — Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}"
+          name: "קנין דעת — Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}"
           overwrite_files: false
           make_latest: true
           body: |
-            ## תורה דיליה — גרסת Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+            ## קנין דעת — גרסת Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}
 
-            הורד את קובץ ה-ZIP וחלץ את כל התוכן לתיקייה אחת, תוך שמירת מבנה התיקיות. הפעל את **ToraDelia-Kiosk.exe** שבשורש התיקייה. ה-ZIP מכיל את התוכנה ואת קובצי השרת והמשאבים; אין מתקין.
+            הורד את קובץ ה-ZIP וחלץ את כל התוכן לתיקייה אחת, תוך שמירת מבנה התיקיות. הפעל את **Kinyan-Daat.exe** שבשורש התיקייה. ה-ZIP מכיל את התוכנה ואת קובצי השרת והמשאבים; אין מתקין.
 
             כל גרסה נשמרת ב-ZIP ובתגית נפרדים. גרסאות קודמות אינן נמחקות או נדרסות.
             ההגדרות ויומן הפעילות נשמרים מקומית בפרופיל המשתמש. אין צורך ב-PostgreSQL או בקובץ app.env כדי להפעיל את האפליקציה.
-          files: dist-electron/ToraDelia-Kiosk-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          files: dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

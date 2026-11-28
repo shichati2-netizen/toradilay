@@ -63,28 +63,96 @@ export async function extractPdfTextHtmlFromUrl(
       const page = await pdf.getPage(pageNumber);
       try {
         const content = await page.getTextContent();
-        const lines: Array<{ y: number; text: string }> = [];
-
+        type PositionedText = { x: number; y: number; width: number; height: number; text: string; fontName: string; fontFamily: string };
+        const styles = (content.styles || {}) as Record<string, { fontFamily?: string }>;
+        const positioned: PositionedText[] = [];
         for (const item of content.items) {
           if (!("str" in item) || typeof item.str !== "string" || !item.str.trim()) continue;
-          const y = "transform" in item && Array.isArray(item.transform)
-            ? Math.round(Number(item.transform[5]) || 0)
-            : 0;
-          const existing = lines.find((line) => Math.abs(line.y - y) <= 3);
-          if (existing) existing.text += " " + item.str;
-          else lines.push({ y, text: item.str });
+          const transform = "transform" in item && Array.isArray(item.transform) ? item.transform : [];
+          const fontName = "fontName" in item && typeof item.fontName === "string" ? item.fontName : "";
+          const fontFamily = styles[fontName]?.fontFamily || "";
+          const transformHeight = Math.hypot(Number(transform[2]) || 0, Number(transform[3]) || 0);
+          const itemHeight = "height" in item && typeof item.height === "number" ? item.height : 0;
+          positioned.push({
+            x: Number(transform[4]) || 0,
+            y: Number(transform[5]) || 0,
+            width: "width" in item && typeof item.width === "number" ? item.width : 0,
+            height: Math.max(itemHeight, transformHeight, 1),
+            text: item.str.replace(/\s+/g, " ").trim(),
+            fontName,
+            fontFamily,
+          });
         }
-
-        lines.sort((a, b) => b.y - a.y);
-        const body = lines
-          .map((line) => "<p>" + escapeHtml(line.text.trim()) + "</p>")
-          .join("");
-
-        pages.push(
-          '<section class="pdf-text-page" dir="auto">' +
-            (body || "<p>לא נמצא טקסט קריא בעמוד זה.</p>") +
-          "</section>",
-        );
+        if (positioned.length) {
+          const pageText = positioned.map((item) => item.text).join(" ");
+          const hebrewChars = (pageText.match(/[\u0590-\u05ff]/g) || []).length;
+          const latinChars = (pageText.match(/[A-Za-z]/g) || []).length;
+          const pageIsRtl = hebrewChars >= latinChars;
+          const pageWidth = page.getViewport({ scale: 1 }).width;
+          const sortedByY = [...positioned].sort((a, b) => b.y - a.y);
+          const lineGroups: Array<{ y: number; height: number; items: PositionedText[] }> = [];
+          for (const item of sortedByY) {
+            const tolerance = Math.max(1.5, Math.min(4, item.height * 0.32));
+            let group = lineGroups.find((line) => Math.abs(line.y - item.y) <= tolerance);
+            if (!group) { group = { y: item.y, height: item.height, items: [] }; lineGroups.push(group); }
+            group.items.push(item);
+            group.height = Math.max(group.height, item.height);
+            group.y = (group.y * (group.items.length - 1) + item.y) / group.items.length;
+          }
+          lineGroups.sort((a, b) => b.y - a.y);
+          const heights = lineGroups.map((line) => line.height).filter((height) => height > 0).sort((a, b) => a - b);
+          const medianHeight = heights.length ? heights[Math.floor(heights.length / 2)] : 12;
+          const blocks: string[] = [];
+          let paragraph = "";
+          let previousY: number | null = null;
+          let previousHeight = medianHeight;
+          const flushParagraph = () => {
+            if (paragraph.trim()) blocks.push('<p class="pdf-line">' + paragraph.trim() + "</p>");
+            paragraph = "";
+          };
+          for (const line of lineGroups) {
+            const ordered = [...line.items].sort((a, b) => pageIsRtl ? b.x - a.x : a.x - b.x);
+            let lineHtml = "";
+            let linePlainText = "";
+            let minX = Number.POSITIVE_INFINITY;
+            let maxX = Number.NEGATIVE_INFINITY;
+            for (let index = 0; index < ordered.length; index++) {
+              const item = ordered[index];
+              minX = Math.min(minX, item.x);
+              maxX = Math.max(maxX, item.x + item.width);
+              if (index > 0) {
+                const previous = ordered[index - 1];
+                const gap = pageIsRtl ? previous.x - (item.x + item.width) : item.x - (previous.x + previous.width);
+                const threshold = Math.max(1.25, Math.min(4.5, Math.max(item.height, previous.height) * 0.22));
+                if (gap > threshold && !/\s$/.test(linePlainText)) { lineHtml += " "; linePlainText += " "; }
+              }
+              const escaped = escapeHtml(item.text);
+              const isBold = /bold|semibold|demi|heavy|black/i.test(item.fontName + " " + item.fontFamily);
+              lineHtml += isBold ? "<strong>" + escaped + "</strong>" : escaped;
+              linePlainText += item.text;
+            }
+            const cleanLine = linePlainText.replace(/\s+/g, " ").trim();
+            if (!cleanLine) continue;
+            const verticalGap = previousY === null ? 0 : previousY - line.y;
+            const startsNewParagraph = paragraph.length > 0 && verticalGap > Math.max(previousHeight, line.height, medianHeight) * 1.55;
+            const isHeading = line.height >= medianHeight * 1.35 && cleanLine.length <= 140;
+            if (startsNewParagraph || isHeading) flushParagraph();
+            if (isHeading) {
+              const center = (minX + maxX) / 2;
+              const centered = Math.abs(center - pageWidth / 2) <= pageWidth * 0.12;
+              blocks.push('<h3 class="pdf-heading"' + (centered ? ' style="text-align:center"' : "") + ">" + lineHtml.trim() + "</h3>");
+            } else {
+              paragraph += (paragraph ? " " : "") + lineHtml.trim();
+            }
+            previousY = line.y;
+            previousHeight = line.height;
+          }
+          flushParagraph();
+          pages.push('<section class="pdf-text-page" dir="' + (pageIsRtl ? "rtl" : "ltr") + '">' +
+            (blocks.join("") || "<p>לא נמצא טקסט קריא בעמוד זה.</p>") + "</section>");
+        } else {
+          pages.push('<section class="pdf-text-page" dir="auto"><p>לא נמצא טקסט קריא בעמוד זה.</p></section>');
+        }
       } finally {
         page.cleanup();
       }

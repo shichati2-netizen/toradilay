@@ -4,6 +4,10 @@ const path = require("node:path");
 const http = require("node:http");
 const net = require("node:net");
 
+// Keep existing settings/logs under the original userData directory after rebranding.
+app.setPath("userData", path.join(app.getPath("appData"), "ToraDeliaKiosk"));
+app.setName("Kinyan Daat");
+
 process.env.NODE_ENV = "production";
 process.env.NEXT_TELEMETRY_DISABLED = "1";
 app.commandLine.appendSwitch("disable-dev-shm-usage");
@@ -219,7 +223,7 @@ function createWindow(url) {
   Menu.setApplicationMenu(null);
   mainWindow = new BrowserWindow({
     width: 1366, height: 850, minWidth: 1024, minHeight: 640,
-    show: false, backgroundColor: "#071124", title: "תורה דיליה",
+    show: false, backgroundColor: "#071124", title: "קנין דעת",
     icon: path.join(app.getAppPath(), "182b1da6-2942-43c4-8971-c140c46ee0b8.jfif"),
     autoHideMenuBar: true,
     webPreferences: {
@@ -295,7 +299,7 @@ function createWindow(url) {
   mainWindow.on("closed", () => { writeDiagnosticLog("info", "window.closed", {}); mainWindow = null; app.quit(); });
   mainWindow.loadURL(url).catch((err) => {
     writeDiagnosticLog("fatal", "window.load-url-failed", { error: err });
-    dialog.showErrorBox("תורה דיליה", `לא ניתן לפתוח את האפליקציה: ${err.message}`);
+    dialog.showErrorBox("קנין דעת", `לא ניתן לפתוח את האפליקציה: ${err.message}`);
     app.quit();
   });
 }
@@ -326,7 +330,7 @@ app.whenReady().then(async () => {
     createWindow(appUrl);
   } catch (err) {
     writeDiagnosticLog("fatal", "application.startup-failed", { error: err, port: activePort, cwd: process.cwd() });
-    dialog.showErrorBox("שגיאה בהפעלת תורה דיליה", err instanceof Error ? err.stack || err.message : String(err));
+    dialog.showErrorBox("שגיאה בהפעלת קנין דעת", err instanceof Error ? err.stack || err.message : String(err));
     app.quit();
   }
 });
