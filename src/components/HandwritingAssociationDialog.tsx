@@ -42,7 +42,7 @@ export function HandwritingAssociationDialog({
     setSaving(false);
 
     if (!result.ok) {
-      setError(result.error || "שמירת השיוך נכשלה.");
+      setError(result.quotaExceeded ? "השמירה לא הושלמה כרגע. אפשר לנסות שוב בעוד זמן קצר." : result.error || "שמירת השיוך נכשלה.");
       return;
     }
     onSaved({

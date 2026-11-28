@@ -226,6 +226,16 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         const handwritingFiles = handwritingResult?.files ?? [];
         const handwritingHasFiles = handwritingFiles.length > 0;
         const needsNameAssociation = canOpenHandwriting && handwritingResult?.needsAssociation === true;
+        const handwritingQuotaExceeded = handwritingResult?.quotaExceeded === true;
+
+        if (handwritingQuotaExceeded && !audioDocumentCount && !handwritingHasFiles) {
+          setHandwritingFiles([]);
+          setHandwritingLoading(false);
+          setHandwritingAssociationOpen(false);
+          setHandwritingError(null);
+          setErrorMessage(null);
+          return false;
+        }
 
         // Missing mapping is a first-use state: open the workspace and request the name there.
         if (!audioDocumentCount && !handwritingHasFiles && !needsNameAssociation) {
@@ -248,7 +258,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
         setHandwritingFiles(handwritingFiles);
         setHandwritingError(
-          handwritingResult?.error ||
+          handwritingQuotaExceeded ? null : handwritingResult?.error ||
           (needsNameAssociation
             ? 'לא נמצא שיוך לתעודת הזהות. הזן שם מלא בלשונית "מיפוי תמלול כתב יד".'
             : handwritingResult?.folderMissing
@@ -335,6 +345,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setHandwritingError(null);
     try {
       const result = await fetchHandwritingFolderApi(studentId);
+      if (result.quotaExceeded) {
+        // Detailed quota event is available only in Settings diagnostics.
+        return;
+      }
       if (result.needsAssociation) {
         setHandwritingAssociationOpen(true);
         return;

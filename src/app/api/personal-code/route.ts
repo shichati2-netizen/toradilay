@@ -1,4 +1,4 @@
-import { findPersonalCodeRowByName } from "@/lib/server/sheets";
+import { findPersonalCodeRowByName, isGoogleSheetsQuotaError } from "@/lib/server/sheets";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -61,7 +61,9 @@ export async function POST(req: Request) {
       personalCode,
     });
   } catch (err) {
+    if (isGoogleSheetsQuotaError(err)) return Response.json({ found: false, quotaExceeded: true }, { status: 503 });
     const message = err instanceof Error ? err.message : "החיפוש בגיליון הנתונים נכשל";
-    return Response.json({ found: false, error: message }, { status: 502 });
+    console.error("[personal-code] lookup failed:", message);
+    return Response.json({ found: false, error: "לא ניתן להשלים את חיפוש הקוד האישי כרגע." }, { status: 502 });
   }
 }

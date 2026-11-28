@@ -533,6 +533,7 @@ export interface HandwritingFolderLookup {
   folderMissing?: boolean;
   message?: string;
   error?: string;
+  quotaExceeded?: boolean;
 }
 export async function fetchHandwritingFolderApi(studentId: string): Promise<HandwritingFolderLookup> {
   try {
@@ -540,6 +541,7 @@ export async function fetchHandwritingFolderApi(studentId: string): Promise<Hand
       cache: "no-store",
     });
     const data = await json<HandwritingFolderLookup>(res);
+    if (data.quotaExceeded) return { needsAssociation: false, quotaExceeded: true };
     if (!res.ok) return { needsAssociation: false, error: data.error || "לא ניתן לטעון את תיקיית כתב היד." };
     return data;
   } catch {
@@ -556,6 +558,7 @@ export async function saveHandwritingAssociationApi(
   folderMissing?: boolean;
   message?: string;
   error?: string;
+  quotaExceeded?: boolean;
 }> {
   try {
     const res = await fetch("/api/transcription/handwriting-folder", {
@@ -570,9 +573,11 @@ export async function saveHandwritingAssociationApi(
       folderMissing?: boolean;
       message?: string;
       error?: string;
+      quotaExceeded?: boolean;
     }>(res);
     return {
       ok: res.ok && data.ok === true,
+      quotaExceeded: data.quotaExceeded,
       folderId: data.folderId,
       files: data.files ?? [],
       folderMissing: data.folderMissing,
