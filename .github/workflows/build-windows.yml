@@ -36,6 +36,11 @@ jobs:
           npm run lint
           npm run typecheck
 
+      - name: Validate Electron main and preload syntax
+        run: |
+          node --check electron/main.cjs
+          node --check electron/preload.cjs
+
       - name: Set a unique application version for this build
         shell: pwsh
         run: |
