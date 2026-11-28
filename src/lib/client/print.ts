@@ -88,3 +88,30 @@ export function refocusMainWindow() {
     /* ignore */
   }
 }
+
+
+type OriginalPrintResult = { success: boolean; fileName?: string; message?: string };
+type OriginalPrintBridge = {
+  printOriginalFile?: (payload: { fileName: string; mimeType?: string; bytes: Uint8Array }) => Promise<OriginalPrintResult>;
+};
+
+/** Fetch and print the original binary document; never use preview HTML or extracted PDF text. */
+export async function printOriginalFileFromUrl(url: string, fileName: string, mimeType?: string): Promise<void> {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) {
+    let message = "לא ניתן להוריד את קובץ המקור מ-Google Drive.";
+    try {
+      const data = await response.json() as { error?: string; message?: string };
+      message = data.error || data.message || message;
+    } catch {}
+    throw new Error(message);
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!bytes.length) throw new Error("קובץ המקור שהתקבל ריק.");
+  const bridge = (window as Window & { toradeliaDesktop?: OriginalPrintBridge }).toradeliaDesktop;
+  if (!bridge?.printOriginalFile) {
+    throw new Error("הדפסה של קובץ המקור זמינה מתוך אפליקציית Windows של קנין דעת בלבד.");
+  }
+  const result = await bridge.printOriginalFile({ fileName, mimeType, bytes });
+  if (!result?.success) throw new Error(result?.message || "Windows לא הצליח לשלוח את קובץ המקור למדפסת.");
+}
