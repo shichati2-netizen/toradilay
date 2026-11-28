@@ -10,3 +10,11 @@
 - Numeric Google Sheets ID cells are normalized to nine digits before comparison, preserving leading zeroes.
 
 Extract the portable ZIP while preserving its folder structure, then launch `ToraDelia-Kiosk.exe`.
+
+## 2026-11-28 — Combined Google Sheets workbook
+
+- Student registration and personal-code lookup now use one configured Google Sheets workbook.
+- The workbook contains separate tabs: רישום תלמידים and קודים אישיים.
+- The existing Gmail/Apps Script mail scan continues to extract names and IDs from incoming messages and now writes them to the רישום תלמידים tab in the combined workbook after the one-time migration wizard is run.
+- The Apps Script setup wizard copies the existing registration records and the entire personal-code tab into a new workbook. It does not delete or modify either source workbook.
+- The administrator must run setupCombinedToraDeliaSpreadsheet once, configure the new workbook ID in ToraDelia, and share the new workbook with the configured Google service account.
