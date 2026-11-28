@@ -533,9 +533,8 @@ export interface RegistrationLookupResult extends ExistingRegistration {
 }
 
 /**
- * Looks in every configured registration connection. A service account may be
- * configured for Drive but lack access to the registration sheet, while the
- * Apps Script webhook still has access; a failed first method must not hide it.
+ * Reads student registration only from the single configured ToraDelia workbook.
+ * Personal-code rows are read from a separate tab in that same workbook.
  */
 export async function lookupExistingRegistrationById(studentId: string): Promise<RegistrationLookupResult> {
   const cleanId = String(studentId ?? "").replace(/\D/g, "");
