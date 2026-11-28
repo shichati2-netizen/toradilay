@@ -24,3 +24,13 @@
 ## נתונים מקומיים
 
 הגדרות ויומני פעילות מקומיים נשמרים בתיקיית הנתונים הוותיקה של היישום כדי לשמר הגדרות קיימות בעקבות שינוי המיתוג.
+
+
+## Original-file printing and USB copy
+
+Printing and saving to USB always use the source file bytes downloaded from Google Drive. The HTML/text used for the in-app preview is never sent to the printer or copied to USB.
+
+- PDF files are printed silently through SumatraPDF.
+- DOC/DOCX files are printed through Microsoft Word automation.
+- Native Google Docs are exported by Drive to DOCX before printing or copying.
+- The print path validates the binary file signature before sending it to Windows.
