@@ -564,6 +564,24 @@ export function getKnownFileName(fileId: string): string | undefined {
   return state.meta.get(fileId)?.name ?? state.localFiles.get(fileId)?.name;
 }
 
+export function getKnownFileMimeType(fileId: string): string | undefined {
+  return state.meta.get(fileId)?.mimeType;
+}
+
+/** Returns actual source bytes for print, download or USB copy; never preview HTML. */
+export async function getOriginalFileBuffer(fileId: string): Promise<Buffer> {
+  if (fileId.startsWith("local:")) return getFileBuffer(fileId);
+  const knownMimeType = getKnownFileMimeType(fileId);
+  try {
+    return await getRawDriveFileBuffer(fileId, undefined, knownMimeType);
+  } catch (rawError) {
+    // Public files may not need a configured service account. This fallback still
+    // reads the source binary; getFileBuffer does not return generated preview HTML.
+    try { return await getFileBuffer(fileId); }
+    catch { throw rawError; }
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* תצוגה מקדימה: המרת וורד ל-HTML                                     */
 /* ------------------------------------------------------------------ */
