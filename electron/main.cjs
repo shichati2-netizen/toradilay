@@ -3,6 +3,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
 const net = require("node:net");
+const { execFile } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const { promisify } = require("node:util");
+const execFileAsync = promisify(execFile);
 
 // Keep existing settings/logs under the original userData directory after rebranding.
 app.setPath("userData", path.join(app.getPath("appData"), "ToraDeliaKiosk"));
@@ -217,6 +221,84 @@ ipcMain.handle("toradelia:select-folder", async () => {
   return result.canceled || !result.filePaths[0]
     ? { canceled: true }
     : { canceled: false, path: result.filePaths[0] };
+});
+ipcMain.handle("toradelia:print-original", async (event, payload) => {
+  let tempFile = "";
+  try {
+    if (process.platform !== "win32") throw new Error("הדפסה מקורית זמינה בגרסת Windows בלבד.");
+    if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("בקשת הדפסה לא מורשית.");
+    const originalName = path.basename(String(payload?.fileName || ""));
+    const mimeType = String(payload?.mimeType || "").toLowerCase();
+    const mappedExtension = mimeType === "application/pdf" ? ".pdf"
+      : mimeType === "application/msword" ? ".doc"
+      : mimeType === "application/vnd.google-apps.document" || mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ? ".docx" : "";
+    const existingExtension = path.extname(originalName).toLowerCase();
+    const extension = mappedExtension || existingExtension;
+    const fileName = mappedExtension && existingExtension !== mappedExtension
+      ? path.basename(originalName, existingExtension) + mappedExtension
+      : (existingExtension ? originalName : originalName + extension);
+    if (![".pdf", ".doc", ".docx"].includes(extension)) throw new Error("סוג הקובץ אינו נתמך להדפסה מקורית.");
+    const raw = payload?.bytes;
+    const bytes = raw instanceof ArrayBuffer
+      ? Buffer.from(new Uint8Array(raw))
+      : ArrayBuffer.isView(raw)
+        ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)
+        : Array.isArray(raw) ? Buffer.from(raw) : null;
+    if (!bytes || bytes.length < 8) throw new Error("קובץ המקור ריק או לא תקין.");
+    if (bytes.length > 120 * 1024 * 1024) throw new Error("קובץ המקור גדול מדי להדפסה מתוך התוכנה.");
+    if (extension === ".pdf" && !bytes.subarray(0, 1024).toString("latin1").includes("%PDF-")) throw new Error("הקובץ שהתקבל אינו PDF מקורי תקין.");
+    if (extension === ".docx" && bytes.subarray(0, 2).toString("ascii") !== "PK") throw new Error("הקובץ שהתקבל אינו DOCX מקורי תקין.");
+    if (extension === ".doc" && bytes.subarray(0, 8).toString("hex").toLowerCase() !== "d0cf11e0a1b11ae1") throw new Error("הקובץ שהתקבל אינו DOC מקורי תקין.");
+    const tempDirectory = path.join(app.getPath("temp"), "KinyanDaatOriginalPrint");
+    fs.mkdirSync(tempDirectory, { recursive: true });
+    tempFile = path.join(tempDirectory, Date.now() + "-" + randomUUID() + extension);
+    fs.writeFileSync(tempFile, bytes, { flag: "wx" });
+    if (extension === ".pdf") {
+      const candidates = [
+        path.join(process.resourcesPath || "", "SumatraPDF.exe"),
+        path.join(app.getAppPath(), "SumatraPDF.exe"),
+        path.join(process.env.LOCALAPPDATA || "", "SumatraPDF", "SumatraPDF.exe"),
+        path.join(process.env.ProgramFiles || "C:\\Program Files", "SumatraPDF", "SumatraPDF.exe"),
+        path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "SumatraPDF", "SumatraPDF.exe"),
+      ];
+      const sumatra = candidates.find((candidate) => candidate && fs.existsSync(candidate));
+      if (!sumatra) throw new Error("לא נמצאה SumatraPDF במחשב. יש להתקין אותה כדי להדפיס PDF מקורי ללא חלון הדפסה של הדפדפן.");
+      await execFileAsync(sumatra, ["-print-to-default", "-silent", "-exit-on-print", tempFile], { windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024 });
+    } else {
+      const script = [
+        '$ErrorActionPreference = "Stop"',
+        '$path = $env:KINYAN_DAAT_PRINT_FILE',
+        '$word = $null',
+        '$document = $null',
+        'try {',
+        '  $word = New-Object -ComObject Word.Application',
+        '  $word.Visible = $false',
+        '  $word.DisplayAlerts = 0',
+        '  $document = $word.Documents.Open($path, $false, $true, $false)',
+        '  $document.PrintOut($false)',
+        '  while ($word.BackgroundPrintingStatus -gt 0) { Start-Sleep -Milliseconds 250 }',
+        '  $document.Close(0)',
+        '  $word.Quit()',
+        '} catch {',
+        '  if ($document -ne $null) { try { $document.Close(0) } catch {} }',
+        '  if ($word -ne $null) { try { $word.Quit() } catch {} }',
+        '  throw',
+        '}'
+      ].join("\n");
+      await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], {
+        env: { ...process.env, KINYAN_DAAT_PRINT_FILE: tempFile },
+        windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024,
+      });
+    }
+    writeDiagnosticLog("info", "print.original-file.sent", { fileName, extension, size: bytes.length });
+    return { success: true, fileName, message: "קובץ המקור נשלח למדפסת ברירת המחדל." };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "הדפסת קובץ המקור נכשלה.";
+    writeDiagnosticLog("error", "print.original-file.failed", { message, fileName: payload?.fileName });
+    return { success: false, message };
+  } finally {
+    if (tempFile && fs.existsSync(tempFile)) { try { fs.unlinkSync(tempFile); } catch {} }
+  }
 });
 
 function createWindow(url) {
