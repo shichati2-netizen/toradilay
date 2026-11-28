@@ -195,7 +195,7 @@ export function GoogleTab({
           {serviceAccountMessage && (
             <div className="rounded-xl border border-emerald-400/35 bg-emerald-400/[0.08] p-3 text-xs text-emerald-100" role="status">{serviceAccountMessage}</div>
           )}
-          <Field label="מזהה גיליון Google Sheets (או הדבקת קישור מלא)">
+          <Field label="מזהה קובץ Google Sheets המאוחד (או הדבקת קישור מלא)">
             <input
               type="text"
               dir="ltr"
