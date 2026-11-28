@@ -4,9 +4,9 @@ import "./globals.css";
 import "./liquid-glass.css";
 
 export const metadata: Metadata = {
-  title: "קיוסק הדפסת קבצים - תורה דיליה",
+  title: "קנין דעת — עמדת מסמכים",
   description:
-    "עמדת קיוסק להדפסה והעתקה ישירה של קבצי וורד לפי תעודת זהות מגוגל דרייב",
+    "קנין דעת — עמדת מסמכים, איתור, תצוגה והדפסה מקבצים מקומיים ומ-Google Drive",
   icons: { icon: "/182b1da6-2942-43c4-8971-c140c46ee0b8.jfif", apple: "/182b1da6-2942-43c4-8971-c140c46ee0b8.jfif" },
 };
 
