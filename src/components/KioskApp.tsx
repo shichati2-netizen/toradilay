@@ -9,12 +9,10 @@ import type { KioskConfig, KioskFile, KioskFolder, TranscriptionDriveFile } from
 import { FxProvider, effectClasses, fireConfetti } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
 import { applyLiquidGlassRefraction } from "@/lib/client/liquid-glass";
-import { printHtmlDocument } from "@/lib/client/print";
-import { extractPdfTextHtmlFromUrl } from "./PdfTextPreview";
+import { printOriginalFileFromUrl } from "@/lib/client/print";
 import {
   copyFile,
   copyHandwritingFile,
-  fetchPreview,
   logClientActivity,
   searchStudent,
   fetchTranscriptionStatus,
@@ -388,20 +386,11 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     async (file: KioskFile) => {
       setPrintingId(file.id);
       try {
-        const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
-        let html: string;
-        if (isPdf) {
-          const pdfUrl =
-            "/api/drive/download?fileId=" + encodeURIComponent(file.id) +
-            "&name=" + encodeURIComponent(file.name);
-          // Extract text from the PDF and print that HTML, exactly like Word.
-          // The PDF viewer and its print surface are never opened.
-          html = await extractPdfTextHtmlFromUrl(pdfUrl, 40);
-        } else {
-          const preview = await fetchPreview(file.id, "full");
-          html = preview.html;
-        }
-        await printHtmlDocument(file.name, html);
+        const originalUrl =
+          "/api/drive/download?fileId=" + encodeURIComponent(file.id) +
+          "&name=" + encodeURIComponent(file.name);
+        // Print original Drive bytes, never transformed preview HTML.
+        await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
 
         setPrintedIds((prev) => new Set(prev).add(file.id));
         logClientActivity({ type: "print", studentId, fileName: file.name });
@@ -428,26 +417,11 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const handlePrintHandwriting = useCallback(async (file: TranscriptionDriveFile) => {
     setHandwritingPrintingId(file.id);
     try {
-      const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
-      let html: string;
-      if (isPdf) {
-        const pdfUrl =
-          "/api/transcription/handwriting-file?studentId=" + encodeURIComponent(studentId) +
-          "&fileId=" + encodeURIComponent(file.id);
-        html = await extractPdfTextHtmlFromUrl(pdfUrl, 40);
-      } else {
-        const response = await fetch(
-          "/api/transcription/handwriting-preview?studentId=" + encodeURIComponent(studentId) +
-          "&fileId=" + encodeURIComponent(file.id),
-          { cache: "no-store" },
-        );
-        if (!response.ok) throw new Error("לא ניתן להמיר את קובץ Word להדפסה.");
-        const documentHtml = await response.text();
-        html = documentHtml
-          .replace(/^<!doctype html[^>]*>|<html[^>]*>|<\/html>/gi, "")
-          .replace(/<head[^>]*>[\s\S]*?<\/head>/i, "");
-      }
-      await printHtmlDocument(file.name, html);
+      const originalUrl =
+        "/api/transcription/handwriting-file?studentId=" + encodeURIComponent(studentId) +
+        "&fileId=" + encodeURIComponent(file.id) + "&download=1";
+      // Print the original handwriting file, not extracted text or preview HTML.
+      await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
       addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: file.name, actionType: "print" });
     } catch (error) {
       addToast({
