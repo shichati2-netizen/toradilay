@@ -17,8 +17,6 @@ import {
   fetchPreview,
   logClientActivity,
   searchStudent,
-  checkRegistration,
-  completeStudentName,
   fetchTranscriptionStatus,
   fetchTranscriptionAccess,
   fetchHandwritingFolderApi,
@@ -31,7 +29,6 @@ import { IdEntryScreen } from "./IdEntryScreen";
 import { PathLabel } from "./PathLabel";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
-import { StudentNameUpdateDialog } from "./StudentNameUpdateDialog";
 import { TranscriptionDialog } from "./TranscriptionDialog";
 import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { TorahLogo } from "./TorahLogo";
@@ -162,9 +159,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [source, setSource] = useState<"drive" | "local" | undefined>();
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
-  const [pendingNameUpdate, setPendingNameUpdate] = useState<{ studentId: string; firstName: string; lastName: string } | null>(null);
-  const [nameUpdateSaving, setNameUpdateSaving] = useState(false);
-  const [nameUpdateError, setNameUpdateError] = useState<string | null>(null);
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
@@ -216,7 +210,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     async (id: string): Promise<boolean> => {
       setIsLoading(true);
       setErrorMessage(null);
-      setNameUpdateError(null);
 
       try {
         const [audioResult, requests, access] = await Promise.all([
@@ -224,122 +217,45 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           fetchTranscriptionStatus(id),
           fetchTranscriptionAccess(id),
         ]);
-
         const canOpenHandwriting = access.handwritingAllowed === true;
-        let handwritingResult = canOpenHandwriting
-          ? await fetchHandwritingFolderApi(id)
-          : null;
-        let registration: Awaited<ReturnType<typeof checkRegistration>> | null = null;
-
-        // If the handwriting mapping is missing, first reuse an existing name
-        // from the registration sheet/CSV. Ask the student only when neither exists.
-        let registrationLookupError: string | undefined;
-        if (canOpenHandwriting && handwritingResult?.needsAssociation) {
-          registration = await checkRegistration(id);
-          if (registration.error) {
-            registrationLookupError = registration.error;
-          }
-
-          // A webhook may return only studentName (instead of separate columns).
-          // Derive the two fields so an existing full name never triggers another prompt.
-          const returnedName = String(registration.studentName || "").replace(/\s+/g, " ").trim();
-          if (returnedName) {
-            const parts = returnedName.split(" ").filter(Boolean);
-            if (parts.length >= 2) {
-              registration = {
-                ...registration,
-                firstName: registration.firstName?.trim() || parts[0],
-                lastName: registration.lastName?.trim() || parts.slice(1).join(" "),
-              };
-            }
-          }
-
-          const firstName = registration.firstName?.trim() || "";
-          const lastName = registration.lastName?.trim() || "";
-          if (firstName && lastName && !registrationLookupError) {
-            // Refresh after resolving the full registration name.
-            handwritingResult = await fetchHandwritingFolderApi(id);
-          }
-        }
+        const handwritingResult = canOpenHandwriting ? await fetchHandwritingFolderApi(id) : null;
 
         const audioFolderExists = Boolean(audioResult.found && audioResult.folder);
         const audioFiles = audioFolderExists ? audioResult.files ?? [] : [];
         const audioDocumentCount = audioFiles.filter((file) =>
-          file.isWordDoc ||
-          file.mimeType === "application/pdf" ||
-          /\.pdf$/i.test(file.name),
+          file.isWordDoc || file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name),
         ).length;
         const handwritingFiles = handwritingResult?.files ?? [];
         const handwritingHasFiles = handwritingFiles.length > 0;
+        const needsNameAssociation = canOpenHandwriting && handwritingResult?.needsAssociation === true;
 
-        // When neither location contains documents, still verify registration so
-        // the UI can distinguish an existing student from a missing folder.
-        if (!audioDocumentCount && !handwritingHasFiles && !registration) {
-          registration = await checkRegistration(id);
-          if (registration.error) registrationLookupError = registration.error;
-        }
-
-        const registrationHasFullName = Boolean(
-          registration?.firstName?.trim() && registration?.lastName?.trim(),
-        );
-        const needsNameUpdate =
-          canOpenHandwriting &&
-          handwritingResult?.needsAssociation === true &&
-          !registrationLookupError &&
-          !registrationHasFullName;
-
-        // A temporary Sheets lookup failure must never be treated as a missing name.
-        if (registrationLookupError && !audioDocumentCount && !handwritingHasFiles) {
+        // Missing mapping is a first-use state: open the workspace and request the name there.
+        if (!audioDocumentCount && !handwritingHasFiles && !needsNameAssociation) {
           setHandwritingFiles([]);
           setHandwritingLoading(false);
-          setErrorMessage("לא ניתן לאמת את השם מול Google Sheets ולכן לא נבקש לעדכן אותו כעת. " + registrationLookupError);
-          return false;
-        }
-
-        // If no documents exist in either folder, report the folder state separately
-        // from registration: an existing registration is not a missing account.
-        if (!audioDocumentCount && !handwritingHasFiles && !needsNameUpdate) {
-          setHandwritingFiles([]);
-          setHandwritingLoading(false);
+          setHandwritingAssociationOpen(false);
           if (handwritingResult?.error) {
             setErrorMessage("לא ניתן לבדוק את תיקיית כתב היד: " + handwritingResult.error);
-          } else if (registration?.exists) {
-            setErrorMessage(
-              "תעודת הזהות קיימת ברישום, אך לא נמצאו מסמכים בתיקיית התמלול הקולי או בכתב היד. יש לבדוק את שמות התיקיות ואת הגדרות הנתיבים.",
-            );
+          } else if (handwritingResult?.folderMissing) {
+            setErrorMessage(handwritingResult.message || "תיקיית כתב היד עדיין לא נמצאה.");
           } else {
-            setErrorMessage(
-              audioResult.message ||
-              `לא נמצאו מסמכים לתעודת זהות "${id}" בתמלול הקולי או בכתב היד.`,
-            );
+            setErrorMessage(audioResult.message || "לא נמצאו מסמכים לתעודת זהות \"" + id + "\" בתמלול הקולי או בכתב היד.");
           }
           return false;
         }
 
-        const displayName =
-          registration?.studentName ||
-          handwritingResult?.studentName ||
-          [registration?.firstName, registration?.lastName].filter(Boolean).join(" ") ||
-          audioResult.folder?.name ||
-          id;
-
-        const folderForScreen = audioResult.folder ?? {
-          id: "student:" + id,
-          name: displayName,
-        };
-
+        const displayName = handwritingResult?.studentName || audioResult.folder?.name || id;
+        const folderForScreen = audioResult.folder ?? { id: "student:" + id, name: displayName };
         setHandwritingAccessAllowed(canOpenHandwriting);
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
         setHandwritingFiles(handwritingFiles);
         setHandwritingError(
           handwritingResult?.error ||
-          (registrationLookupError
-            ? "לא ניתן לאמת את השם מול Google Sheets כרגע: " + registrationLookupError
-            : registrationHasFullName && handwritingResult?.needsAssociation
-              ? "השם המלא כבר קיים ברישום, אך לא הצלחנו לקשר את תיקיית כתב היד. בדוק ששם התיקייה תואם לשם בגיליון."
-              : handwritingResult?.folderMissing
-                ? handwritingResult.message || "תיקיית כתב היד עדיין לא נמצאה."
-                : null),
+          (needsNameAssociation
+            ? 'לא נמצא שיוך לתעודת הזהות. הזן שם מלא בלשונית "מיפוי תמלול כתב יד".'
+            : handwritingResult?.folderMissing
+              ? handwritingResult.message || "תיקיית כתב היד עדיין לא נמצאה."
+              : null),
         );
         setHandwritingLoading(false);
         setTranscriptionKind(null);
@@ -351,16 +267,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setCopiedIds(new Set());
         setPrintedIds(new Set());
         setView("student-files");
-
-        if (needsNameUpdate) {
-          setPendingNameUpdate({
-            studentId: id,
-            firstName: registration?.firstName || "",
-            lastName: registration?.lastName || "",
-          });
-        } else {
-          setPendingNameUpdate(null);
-        }
+        setHandwritingAssociationOpen(needsNameAssociation);
 
         playSound("found");
         return true;
@@ -383,81 +290,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const handleSearch = useCallback(
     async (id: string): Promise<boolean> => {
       setErrorMessage(null);
-      setNameUpdateError(null);
-      setPendingNameUpdate(null);
       return await openStudentWorkspace(id);
     },
     [openStudentWorkspace],
-  );
-
-  const handleCompleteStudentName = useCallback(
-    async (firstName: string, lastName: string) => {
-      const pending = pendingNameUpdate;
-      if (!pending || nameUpdateSaving) return;
-      setNameUpdateSaving(true);
-      setNameUpdateError(null);
-      try {
-        const saved = await completeStudentName(pending.studentId, firstName, lastName);
-        if (!saved.success) {
-          throw new Error(saved.error || "לא ניתן לשמור את השם. נסה שוב.");
-        }
-
-        // Re-query handwriting only after the registration name has been saved.
-        // The server resolves the name through Sheets first and the local CSV second.
-        const handwriting = await fetchHandwritingFolderApi(pending.studentId);
-        if (handwriting.needsAssociation) {
-          throw new Error("השם נשמר, אך עדיין לא הצלחנו לשייך את תיקיית כתב היד. בדוק שהשם תואם לשם התיקייה.");
-        }
-        if (handwriting.error) {
-          throw new Error(handwriting.error);
-        }
-
-        const nextHandwritingFiles = handwriting.files ?? [];
-        const audioDocumentCount = files.filter((file) =>
-          file.isWordDoc ||
-          file.mimeType === "application/pdf" ||
-          /\.pdf$/i.test(file.name),
-        ).length;
-
-        if (!audioDocumentCount && !nextHandwritingFiles.length) {
-          setPendingNameUpdate(null);
-          setHandwritingFiles([]);
-          setHandwritingLoading(false);
-          setFolder(null);
-          setFiles([]);
-          setStudentId("");
-          setStudentName("");
-          setView("id-entry");
-          setErrorMessage(
-            handwriting.message ||
-            "השם נשמר, אך לא נמצאו מסמכים בתיקיית התמלול הקולי או בתיקיית כתב היד.",
-          );
-          return;
-        }
-
-        setPendingNameUpdate(null);
-        setHandwritingAccessAllowed(true);
-        setHandwritingFiles(nextHandwritingFiles);
-        setHandwritingError(
-          handwriting.folderMissing
-            ? handwriting.message || "תיקיית כתב היד עדיין לא נמצאה."
-            : null,
-        );
-        setStudentName(saved.studentName || handwriting.studentName || firstName + " " + lastName);
-        addToast({
-          type: saved.warning ? "info" : "success",
-          title: "השם נשמר",
-          message: saved.warning || "השם נשמר בהצלחה ותיקיית כתב היד נבדקה.",
-        });
-      } catch (error) {
-        setNameUpdateError(
-          error instanceof Error ? error.message : "שמירת השם או איתור התיקייה נכשלו. נסה שוב.",
-        );
-      } finally {
-        setNameUpdateSaving(false);
-      }
-    },
-    [addToast, files, nameUpdateSaving, pendingNameUpdate],
   );
 
   // Poll Gmail/Apps Script while this student has outstanding transcription requests.
@@ -524,10 +359,12 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, [studentId]);
 
   const handleHandwritingAssociationSaved = useCallback((result: {
+    studentName?: string;
     files?: TranscriptionDriveFile[];
     folderMissing?: boolean;
     message?: string;
   }) => {
+    if (result.studentName) setStudentName(result.studentName);
     setHandwritingFiles(result.files ?? []);
     setHandwritingError(result.folderMissing ? (result.message || "תיקיית כתב היד עדיין לא נמצאה.") : null);
   }, []);
@@ -835,7 +672,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                   isLoading={isLoading}
                   errorMessage={errorMessage}
                   onClearError={() => setErrorMessage(null)}
-                  keyboardEnabled={!adminOpen && !exitOpen && !registerOpen && !pendingNameUpdate && !isShutDown}
+                  keyboardEnabled={!adminOpen && !exitOpen && !registerOpen && !handwritingAssociationOpen && !isShutDown}
                   onOpenRegistration={openRegistration}
                 />
               </ScreenFrame>
@@ -916,16 +753,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           open={registerOpen}
           initialId={registerInitialId}
           onClose={closeRegistration}
-        />
-
-        <StudentNameUpdateDialog
-          open={Boolean(pendingNameUpdate)}
-          studentId={pendingNameUpdate?.studentId ?? ""}
-          initialFirstName={pendingNameUpdate?.firstName ?? ""}
-          initialLastName={pendingNameUpdate?.lastName ?? ""}
-          saving={nameUpdateSaving}
-          error={nameUpdateError}
-          onSubmit={handleCompleteStudentName}
         />
 
         {folder && transcriptionKind === "audio" && (
