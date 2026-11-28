@@ -97,6 +97,7 @@ export function loadServiceAccount(): ServiceAccount | null {
 
 const g = globalThis as typeof globalThis & {
   __kioskSaTokens?: Map<string, { token: string; exp: number }>;
+  __kioskSheetsQuotaCooldownUntil?: number;
 };
 
 function base64url(input: Buffer | string): string {
@@ -185,7 +186,7 @@ async function resolveBearerForTarget(
 export class GoogleSheetsQuotaError extends Error {
   readonly code = "GOOGLE_SHEETS_QUOTA";
   constructor() {
-    super("Google Sheets חרג ממכסת הקריאות הזמינה. פרטי התקלה נשמרו ביומן האבחון.");
+    super("הפעולה אינה זמינה כרגע.");
     this.name = "GoogleSheetsQuotaError";
   }
 }
@@ -201,6 +202,9 @@ async function sheetsRequest<T>(
   init: RequestInit = {},
 ): Promise<T> {
   const { token, identity } = await resolveBearerForTarget(t);
+  if (g.__kioskSheetsQuotaCooldownUntil && Date.now() < g.__kioskSheetsQuotaCooldownUntil) {
+    throw new GoogleSheetsQuotaError();
+  }
   const res = await fetch(`${getSheetsApiBase()}/${t.spreadsheetId}${path}`, {
     ...init,
     headers: {
@@ -231,10 +235,18 @@ async function sheetsRequest<T>(
       throw new Error("אימות מול Google נכשל (401). נסה להתחבר מחדש באזור הניהול.");
     }
     if (res.status === 429) {
+      g.__kioskSheetsQuotaCooldownUntil = Date.now() + 60_000;
       writeDiagnosticLog({
         level: "error",
         event: "google-sheets.rate-limit-exceeded",
-        details: { status: res.status, identity, spreadsheetId: t.spreadsheetId, request: path, message },
+        details: {
+          status: res.status,
+          identity,
+          spreadsheetId: t.spreadsheetId,
+          request: path,
+          cooldownMs: 60_000,
+          message,
+        },
       });
       throw new GoogleSheetsQuotaError();
     }
