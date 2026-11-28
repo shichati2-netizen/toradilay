@@ -1,12 +1,13 @@
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import {
-  getRawDriveFileBuffer,
+  getOriginalFileBuffer,
   getFileBuffer,
   normalizeFolderName,
   scrapeFolder,
 } from "@/lib/server/drive";
 import { getLocalHandwritingFile } from "@/lib/server/drives";
+import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -95,7 +96,7 @@ export async function GET(req: Request) {
       return Response.json({ error: "הקובץ אינו נמצא בתיקיית כתב היד של התלמיד או שסוגו אינו נתמך." }, { status: 404 });
     }
 
-    const buffer = await getRawDriveFileBuffer(fileId, undefined, file.mimeType);
+    const buffer = await getOriginalFileBuffer(fileId, file.mimeType);
     const details = getDownloadDetails(file);
     const safeName = details.name.replace(/[\\/:*?"<>|\r\n]/g, "_");
     const inline = details.isPdf && url.searchParams.get("download") !== "1";
@@ -109,8 +110,14 @@ export async function GET(req: Request) {
       },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "לא ניתן לפתוח את קובץ התמלול.";
-    console.error("[transcription/handwriting-file] failed:", message);
-    return Response.json({ error: message }, { status: 502 });
+    writeDiagnosticLog({
+      level: "error",
+      event: "handwriting.original-download.failed",
+      details: { error },
+    });
+    return Response.json(
+      { error: "לא ניתן לפתוח את קובץ המקור. פרטי התקלה נשמרו ביומן האבחון שבהגדרות." },
+      { status: 502 },
+    );
   }
 }

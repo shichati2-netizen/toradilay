@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import type { KioskFile, KioskFolder } from "@/lib/types";
 import { getGoogleAuthToken } from "./google-oauth";
 import { getServiceAccountToken, loadServiceAccount, parseServiceAccountJson } from "./sheets";
+import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
 
 
 const UA =
@@ -482,7 +483,7 @@ async function downloadViaDriveApi(
   return null;
 }
 
-export async function getFileBuffer(fileId: string): Promise<Buffer> {
+export async function getFileBuffer(fileId: string, knownMimeType?: string): Promise<Buffer> {
   if (typeof fileId !== "string" || !fileId.trim()) {
     throw new TypeError("מזהה הקובץ חייב להיות מחרוזת תקינה.");
   }
@@ -502,20 +503,25 @@ export async function getFileBuffer(fileId: string): Promise<Buffer> {
       throw new Error("מזהה קובץ לא תקין");
     }
     const meta = state.meta.get(fileId);
+    const resolvedMimeType = knownMimeType || meta?.mimeType;
 
-    // 1. הורדה מאומתת דרך Google Drive API v3 (עובד גם כשהקובץ פרטי)
+    // 1. Authenticated source download; works with private Drive files.
     try {
       const auth = await resolveDriveAuth();
       if (auth) {
-        buffer = await downloadViaDriveApi(fileId, auth.token, meta?.mimeType);
+        buffer = await downloadViaDriveApi(fileId, auth.token, resolvedMimeType);
       }
     } catch (err) {
-      console.warn("[drive] authenticated download failed, trying public fallback:", err);
+      writeDiagnosticLog({
+        level: "warn",
+        event: "drive.file-download.authenticated-fallback",
+        details: { mimeType: resolvedMimeType, error: err },
+      });
     }
 
-    // 2. גיבוי ציבורי אם הקובץ לא הורד דרך ה-API
+    // 2. Public/shared source download fallback.
     if (!buffer) {
-      const isGoogleDoc = meta?.mimeType === "application/vnd.google-apps.document";
+      const isGoogleDoc = resolvedMimeType === "application/vnd.google-apps.document";
       const pubBase = getDrivePublicBase();
       const urls = [
         `https://drive.usercontent.google.com/download?id=${fileId}&export=download&authuser=0&confirm=t`,
@@ -569,16 +575,28 @@ export function getKnownFileMimeType(fileId: string): string | undefined {
 }
 
 /** Returns actual source bytes for print, download or USB copy; never preview HTML. */
-export async function getOriginalFileBuffer(fileId: string): Promise<Buffer> {
+export async function getOriginalFileBuffer(fileId: string, knownMimeType?: string): Promise<Buffer> {
   if (fileId.startsWith("local:")) return getFileBuffer(fileId);
-  const knownMimeType = getKnownFileMimeType(fileId);
+  const resolvedMimeType = knownMimeType || getKnownFileMimeType(fileId);
   try {
-    return await getRawDriveFileBuffer(fileId, undefined, knownMimeType);
-  } catch (rawError) {
-    // Public files may not need a configured service account. This fallback still
-    // reads the source binary; getFileBuffer does not return generated preview HTML.
-    try { return await getFileBuffer(fileId); }
-    catch { throw rawError; }
+    // Read the original source bytes from Drive; never use rendered preview HTML.
+    return await getRawDriveFileBuffer(fileId, undefined, resolvedMimeType);
+  } catch (authenticatedError) {
+    writeDiagnosticLog({
+      level: "warn",
+      event: "drive.original-download.authenticated-fallback",
+      details: { mimeType: resolvedMimeType, error: authenticatedError },
+    });
+    try {
+      return await getFileBuffer(fileId, resolvedMimeType);
+    } catch (fallbackError) {
+      writeDiagnosticLog({
+        level: "error",
+        event: "drive.original-download.failed",
+        details: { mimeType: resolvedMimeType, authenticatedError, fallbackError },
+      });
+      throw fallbackError;
+    }
   }
 }
 

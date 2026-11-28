@@ -417,10 +417,20 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           actionType: "print",
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "לא ניתן היה להדפיס את הקובץ";
-        logClientActivity({ type: "print", studentId, fileName: file.name, success: false, detail: message });
+        logClientActivity({
+          type: "print",
+          studentId,
+          fileName: file.name,
+          success: false,
+          detail: "הדפסה נכשלה; פרטים טכניים ביומן האבחון.",
+        });
         playSound("error");
-        addToast({ type: "error", title: "שגיאה בהדפסה", message, actionType: "print" });
+        addToast({
+          type: "error",
+          title: "ההדפסה לא הושלמה",
+          message: "לא ניתן להדפיס את קובץ המקור. פרטי התקלה נשמרו ביומן האבחון שבהגדרות.",
+          actionType: "print",
+        });
       } finally {
         setPrintingId(null);
       }
@@ -437,11 +447,18 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       // Print the original handwriting file, not extracted text or preview HTML.
       await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
       addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: file.name, actionType: "print" });
-    } catch (error) {
+    } catch {
+      logClientActivity({
+        type: "print",
+        studentId,
+        fileName: file.name,
+        success: false,
+        detail: "הדפסת כתב היד נכשלה; פרטים טכניים ביומן האבחון.",
+      });
       addToast({
         type: "error",
-        title: "שגיאה בהדפסה",
-        message: error instanceof Error ? error.message : "ההדפסה נכשלה",
+        title: "ההדפסה לא הושלמה",
+        message: "לא ניתן להדפיס את קובץ המקור. פרטי התקלה נשמרו ביומן האבחון שבהגדרות.",
         actionType: "print",
       });
     } finally {
@@ -456,8 +473,13 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       if (!result.success) throw new Error(result.message);
       setHandwritingCopiedIds(prev => new Set(prev).add(file.id));
       addToast({ type: "success", title: "הקובץ הועתק בהצלחה", message: result.message, actionType: "copy" });
-    } catch (error) {
-      addToast({ type: "error", title: "שגיאה בהעתקה", message: error instanceof Error ? error.message : "ההעתקה נכשלה", actionType: "copy" });
+    } catch {
+      addToast({
+        type: "error",
+        title: "ההעתקה לא הושלמה",
+        message: "לא ניתן להעתיק את קובץ המקור. פרטי התקלה נשמרו ביומן האבחון שבהגדרות.",
+        actionType: "copy",
+      });
     } finally { setHandwritingCopyingId(null); }
   }, [addToast, studentId]);
 

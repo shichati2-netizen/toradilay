@@ -2,6 +2,7 @@ import { getOriginalFileBuffer, getKnownFileName } from "@/lib/server/drive";
 import { copyToTarget } from "@/lib/server/drives";
 import { getStoredConfig } from "@/lib/server/settings";
 import { logActivity } from "@/lib/server/activity";
+import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -48,14 +49,22 @@ export async function POST(req: Request) {
 
     return Response.json(outcome);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "ההעתקה נכשלה";
+    writeDiagnosticLog({
+      level: "error",
+      event: "drive.original-copy.failed",
+      details: { error: err },
+    });
     await logActivity({
       type: "copy",
       studentId,
       fileName: name,
       success: false,
-      detail: message,
+      detail: "העתקת קובץ המקור נכשלה; הפרטים הטכניים נשמרו ביומן האבחון.",
     });
-    return Response.json({ success: false, mode: "server", message }, { status: 502 });
+    return Response.json({
+      success: false,
+      mode: "server",
+      message: "לא ניתן להעתיק את הקובץ. פרטי התקלה נשמרו ביומן האבחון שבהגדרות.",
+    }, { status: 502 });
   }
 }

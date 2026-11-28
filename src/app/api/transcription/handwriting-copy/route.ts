@@ -1,9 +1,10 @@
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
-import { getRawDriveFileBuffer, getFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
+import { getOriginalFileBuffer, getFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 import { getLocalHandwritingFile } from "@/lib/server/drives";
 import { copyToTarget } from "@/lib/server/drives";
 import { logActivity } from "@/lib/server/activity";
+import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -45,12 +46,20 @@ export async function POST(req: Request) {
     if (!file || !(/\.(pdf|docx?)$/i.test(file.name) || file.mimeType === "application/pdf" || file.mimeType === "application/msword" || file.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" || file.mimeType === "application/vnd.google-apps.document")) {
       return Response.json({ success: false, mode: "server", message: "הקובץ אינו נמצא בתיקיית התלמיד." }, { status: 404 });
     }
-    const buffer = await getRawDriveFileBuffer(file.id, undefined, file.mimeType);
+    const buffer = await getOriginalFileBuffer(file.id, file.mimeType);
     const result = copyToTarget(buffer, file.name || body.fileName || "document", cfg);
     await logActivity({ type: "copy", studentId, fileName: file.name, success: result.success, detail: result.path || result.message });
     return Response.json(result);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "ההעתקה נכשלה.";
-    return Response.json({ success: false, mode: "server", message }, { status: 502 });
+    writeDiagnosticLog({
+      level: "error",
+      event: "handwriting.original-copy.failed",
+      details: { error },
+    });
+    return Response.json({
+      success: false,
+      mode: "server",
+      message: "לא ניתן להעתיק את קובץ המקור. פרטי התקלה נשמרו ביומן האבחון שבהגדרות.",
+    }, { status: 502 });
   }
 }

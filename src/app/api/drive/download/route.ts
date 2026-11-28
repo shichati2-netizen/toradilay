@@ -1,4 +1,5 @@
 import { getOriginalFileBuffer, getKnownFileName } from "@/lib/server/drive";
+import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -14,6 +15,7 @@ function mimeTypeForName(name: string): string {
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const fileId = searchParams.get("fileId") ?? "";
+  const name = getKnownFileName(fileId) || searchParams.get("name") || "document";
   if (!fileId) {
     return Response.json({ error: "fileId is required" }, { status: 400 });
   }
@@ -21,7 +23,6 @@ export async function GET(req: Request) {
   try {
     // Always return source bytes from Drive, not rendered preview HTML.
     const buffer = await getOriginalFileBuffer(fileId);
-    const name = getKnownFileName(fileId) || searchParams.get("name") || "document";
     const safe = name.replace(/[\\/:*?"<>|\r\n]/g, "_");
     const inline = searchParams.get("inline") === "1" && name.toLowerCase().endsWith(".pdf");
     return new Response(new Uint8Array(buffer), {
@@ -34,7 +35,14 @@ export async function GET(req: Request) {
       },
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "שגיאה בהורדה";
-    return Response.json({ error: message }, { status: 502 });
+    writeDiagnosticLog({
+      level: "error",
+      event: "drive.original-download.route-failed",
+      details: { error: err },
+    });
+    return Response.json(
+      { error: "לא ניתן להוריד את קובץ המקור. פרטי התקלה נשמרו ביומן האבחון שבהגדרות." },
+      { status: 502 },
+    );
   }
 }

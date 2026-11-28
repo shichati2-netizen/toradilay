@@ -295,7 +295,10 @@ ipcMain.handle("toradelia:print-original", async (event, payload) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : "הדפסת קובץ המקור נכשלה.";
     writeDiagnosticLog("error", "print.original-file.failed", { message, fileName: payload?.fileName });
-    return { success: false, message };
+    return {
+      success: false,
+      message: "לא ניתן להדפיס את קובץ המקור. פרטי התקלה נשמרו ביומן האבחון שבהגדרות.",
+    };
   } finally {
     if (tempFile && fs.existsSync(tempFile)) { try { fs.unlinkSync(tempFile); } catch {} }
   }
