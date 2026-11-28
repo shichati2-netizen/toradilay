@@ -40,66 +40,60 @@ const TORADELIA_CODES_TAB = 'קודים אישיים';
  * ושומר את מזהה הקובץ כך שאוטומציית Gmail תכתוב מעתה לרישום החדש.
  */
 function setupCombinedToraDeliaSpreadsheet() {
-  const ui = SpreadsheetApp.getUi();
   const properties = PropertiesService.getScriptProperties();
   const existingId = properties.getProperty(TORADELIA_MASTER_SHEET_PROPERTY);
+
+  // Prevent accidental creation of multiple master workbooks on repeated runs.
   if (existingId) {
     const existingBook = SpreadsheetApp.openById(existingId);
-    ui.alert('הקובץ המאוחד כבר הוגדר', 'לא נוצר קובץ נוסף. הקובץ הקיים: ' + existingBook.getUrl(), ui.ButtonSet.OK);
-    return { spreadsheetId: existingId, url: existingBook.getUrl(), alreadyConfigured: true };
+    const result = {
+      spreadsheetId: existingId,
+      url: existingBook.getUrl(),
+      alreadyConfigured: true
+    };
+    Logger.log('הקובץ המאוחד כבר קיים; לא נוצר קובץ נוסף.');
+    Logger.log('קישור לקובץ: ' + result.url);
+    Logger.log('מזהה הקובץ: ' + result.spreadsheetId);
+    return result;
   }
-  const active = SpreadsheetApp.getActiveSpreadsheet();
-  const defaultId = active ? active.getId() : '';
-  const registrationPrompt = ui.prompt(
-    'מקור רישום תלמידים',
-    'הדבק קישור או מזהה של הגיליון הישן שמכיל שם פרטי, שם משפחה ותעודת זהות. אם Apps Script פתוח מתוך הגיליון הזה, אפשר להשאיר ריק.',
-    ui.ButtonSet.OK_CANCEL
-  );
-  if (registrationPrompt.getSelectedButton() !== ui.Button.OK) return;
-  const registrationSourceId = td_extractSpreadsheetId_(registrationPrompt.getResponseText()) || defaultId;
-  if (!registrationSourceId) throw new Error('לא הוזן מזהה מקור לרישום.');
 
-  const codePrompt = ui.prompt(
-    'מקור הקודים האישיים',
-    'הדבק קישור או מזהה של הגיליון הישן שמכיל שם, קוד מוסד וסיסמת מרכזייה. אם הוא נמצא באותו קובץ של הרישום, השאר ריק.',
-    ui.ButtonSet.OK_CANCEL
-  );
-  if (codePrompt.getSelectedButton() !== ui.Button.OK) return;
-  const codeSourceId = td_extractSpreadsheetId_(codePrompt.getResponseText()) || registrationSourceId;
-
-  const registrationBook = SpreadsheetApp.openById(registrationSourceId);
-  const codeBook = SpreadsheetApp.openById(codeSourceId);
-  const registrationSource = td_findSourceTab_(registrationBook, 'registration');
-  const codeSource = td_findSourceTab_(codeBook, 'codes');
-  if (!registrationSource) throw new Error('לא נמצאה בגיליון המקור לשונית עם כותרות שם פרטי, שם משפחה ותעודת זהות.');
-  if (!codeSource) throw new Error('לא נמצאה בגיליון המקור לשונית עם כותרות שם, קוד מוסד וסיסמת מרכזייה. לא נוצר קובץ חדש כדי לא לאבד את נתוני הקודים.');
-
+  // Create one new workbook with two separate tabs. The user will copy the old
+  // data manually, so this function does not need SpreadsheetApp.getUi().
   const newBook = SpreadsheetApp.create('ToraDelia - רישום וקודים אישיים');
+
   const registrationTab = newBook.getSheets()[0];
   registrationTab.setName(TORADELIA_REGISTRATION_TAB);
-  registrationTab.getRange(1, 1, 1, 5).setValues([['שם פרטי', 'שם משפחה', 'תעודת זהות', 'ועד', 'תאריך רישום']]);
+  registrationTab.getRange(1, 1, 1, 5).setValues([[
+    'שם פרטי', 'שם משפחה', 'תעודת זהות', 'ועד', 'תאריך רישום'
+  ]]);
   registrationTab.getRange(1, 1, 1, 5).setFontWeight('bold');
   registrationTab.setFrozenRows(1);
   registrationTab.getRange('C:C').setNumberFormat('@');
+  registrationTab.autoResizeColumns(1, 5);
 
-  const imported = td_copyRegistrationRows_(registrationSource, registrationTab);
-  const copiedCodes = codeSource.copyTo(newBook);
-  copiedCodes.setName(TORADELIA_CODES_TAB);
-  copiedCodes.setFrozenRows(Math.max(1, copiedCodes.getFrozenRows()));
+  const codesTab = newBook.insertSheet(TORADELIA_CODES_TAB);
+  codesTab.getRange(1, 1, 1, 3).setValues([[
+    'שם', 'קוד מוסד', 'סיסמת מרכזייה'
+  ]]);
+  codesTab.getRange(1, 1, 1, 3).setFontWeight('bold');
+  codesTab.setFrozenRows(1);
+  codesTab.autoResizeColumns(1, 3);
 
-  PropertiesService.getScriptProperties().setProperty(TORADELIA_MASTER_SHEET_PROPERTY, newBook.getId());
+  // The mail processor and ToraDelia registration will both use this workbook.
+  properties.setProperty(TORADELIA_MASTER_SHEET_PROPERTY, newBook.getId());
+
   const result = {
     spreadsheetId: newBook.getId(),
     url: newBook.getUrl(),
     registrationTab: TORADELIA_REGISTRATION_TAB,
-    codesTab: TORADELIA_CODES_TAB,
-    importedRegistrationRows: imported
+    codesTab: TORADELIA_CODES_TAB
   };
-  Logger.log('ToraDelia master spreadsheet created: ' + JSON.stringify(result));
-  ui.alert('הקובץ המאוחד נוצר בהצלחה', 'קישור: ' + result.url + '\nשורות רישום שיובאו: ' + imported + '\nלשונית הקודים הועתקה בשלמותה.\n\nהעתק את מזהה הקובץ להגדרות ToraDelia ושתף אותו עם חשבון השירות.', ui.ButtonSet.OK);
+  Logger.log('נוצר קובץ Sheets מאוחד חדש.');
+  Logger.log('פתח את הקובץ: ' + result.url);
+  Logger.log('מזהה הקובץ: ' + result.spreadsheetId);
+  Logger.log('השלב הבא: העתק ידנית את הנתונים מהקבצים הישנים לשתי הלשוניות המתאימות.');
   return result;
 }
-
 function getCombinedToraDeliaSpreadsheet_() {
   const id = PropertiesService.getScriptProperties().getProperty(TORADELIA_MASTER_SHEET_PROPERTY);
   if (id) return SpreadsheetApp.openById(id);
