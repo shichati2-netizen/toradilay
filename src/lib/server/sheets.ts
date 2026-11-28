@@ -541,66 +541,19 @@ export async function lookupExistingRegistrationById(studentId: string): Promise
   const cleanId = String(studentId ?? "").replace(/\D/g, "");
   if (!/^\d{5,9}$/.test(cleanId)) throw new Error("מספר תעודת הזהות אינו תקין.");
 
-  const config = await getStoredConfig();
-  const targets: SheetsTarget[] = [];
-  const errors: string[] = [];
-
-  try {
-    const directTarget = await resolveTarget({ webhookUrl: "" });
-    if (directTarget && /^[A-Za-z0-9_-]{10,}$/.test(directTarget.spreadsheetId)) {
-      targets.push(directTarget);
-    }
-  } catch (error) {
-    errors.push(error instanceof Error ? error.message : "חיבור Google הישיר אינו זמין");
+  // All student names and IDs now come from one canonical workbook only.
+  const target = await resolveTarget({ webhookUrl: "" });
+  if (!target || !/^[A-Za-z0-9_-]{10,}$/.test(target.spreadsheetId)) {
+    throw new Error("לא הוגדר חיבור תקין לגיליון המאוחד של ToraDelia.");
   }
-
-  if (config.sheetsWebhookUrl && /^[A-Za-z0-9_-]{10,}$/.test(config.spreadsheetId)) {
-    targets.push({
-      method: "webhook",
-      spreadsheetId: config.spreadsheetId,
-      sa: null,
-      webhookUrl: config.sheetsWebhookUrl,
-    });
-  }
-
-  if (!targets.length) {
-    if (errors.length) throw new Error(errors.join(" · "));
-    throw new Error("לא הוגדר חיבור תקין ל-Google Sheets או ל-Webhook של הרישום.");
-  }
-  let positiveWithoutName: RegistrationLookupResult | null = null;
-  for (const target of targets) {
-    try {
-      const result = await checkExistingRegistration(target, cleanId);
-      if (!result.exists) continue;
-      const withSource: RegistrationLookupResult = { ...result, source: target.method };
-      const hasFullName = Boolean(
-        (result.firstName?.trim() && result.lastName?.trim()) ||
-        String(result.studentName || "").trim().split(/\s+/).filter(Boolean).length >= 2,
-      );
-      if (hasFullName) return withSource;
-      positiveWithoutName ??= withSource;
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : "שגיאה לא ידועה בקריאת הרישום");
-    }
-  }
-
-  if (errors.length) {
-    // A positive ID match without a name is not enough to ask for an update
-    // while another configured source could still contain the existing name.
-    throw new Error("לא הצלחנו לאמת את השם מול כל מקורות הרישום: " + errors.join(" · "));
-  }
-  if (positiveWithoutName) return positiveWithoutName;
-  return { exists: false };
+  const result = await checkExistingRegistration(target, cleanId);
+  return { ...result, source: target.method };
 }
 
 /** האם הוגדר מקור רישום מרכזי שאמור להיות מקור האמת לשמות תלמידים. */
 export async function hasConfiguredRegistrationLookupSource(): Promise<boolean> {
-  const config = await getStoredConfig();
-  const validSpreadsheetId = /^[A-Za-z0-9_-]{10,}$/;
-  if (!validSpreadsheetId.test(String(config.spreadsheetId || ""))) return false;
-  if (String(config.sheetsWebhookUrl || "").trim()) return true;
-  const directTarget = await resolveTarget({ webhookUrl: "" });
-  return Boolean(directTarget && validSpreadsheetId.test(directTarget.spreadsheetId));
+  const target = await resolveTarget({ webhookUrl: "" });
+  return Boolean(target && /^[A-Za-z0-9_-]{10,}$/.test(target.spreadsheetId));
 }
 
 export async function getRegisteredStudentNameById(studentId: string): Promise<string | null> {
@@ -1039,14 +992,15 @@ export async function findPersonalCodeRowByName(
   firstName: string,
   lastName: string,
 ): Promise<PersonalCodeSheetRow> {
-  // Code lookup has its own workbook setting, independent of the registration sheet.
+  // Personal-code rows are stored in the same workbook as student registration,
+  // on a separate tab detected by its headers.
   const config = await getStoredConfig();
   const target = await resolveTarget({
-    spreadsheetId: config.personalCodeSpreadsheetId,
+    spreadsheetId: config.spreadsheetId,
     webhookUrl: "",
   });
   if (!target || target.method === "webhook") {
-    throw new Error("אין חיבור Google פעיל לקריאת גיליון החיפוש. יש להגדיר חשבון שירות ולשתף איתו את הגיליון השני.");
+    throw new Error("אין חיבור Google פעיל לקובץ Sheets המאוחד. יש לשתף את הקובץ עם חשבון השירות או להתחבר לחשבון Google.");
   }
 
   const location = await findSheetHeaderLocation(target, "codes");
