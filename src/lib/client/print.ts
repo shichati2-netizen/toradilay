@@ -24,6 +24,10 @@ export async function printHtmlDocument(title: string, html: string): Promise<vo
   }
   h1, h2, h3, h4 { color: #000; text-align: center; }
   p { margin: 0 0 1em; text-align: justify; }
+  .pdf-text-page { direction: rtl; text-align: right; unicode-bidi: plaintext; }
+  .pdf-text-page .pdf-line { margin: 0 0 1em; line-height: 1.6; text-align: justify; unicode-bidi: plaintext; }
+  .pdf-text-page .pdf-heading { margin: 0 0 .8em; font-weight: 800; font-size: 14pt; text-align: center; line-height: 1.3; }
+  .pdf-page-separator { break-after: page; page-break-after: always; }
   table { width: 100%; border-collapse: collapse; margin: 1em 0; }
   td, th { border: 1px solid #000; padding: 6px; }
   img { max-width: 100%; height: auto; }
