@@ -4,6 +4,7 @@ import type { RegistrationPayload, SheetsMethod } from "@/lib/types";
 import { getGoogleAuthToken } from "./google-oauth";
 import { getStoredConfig } from "./settings";
 import { readLocalSettings } from "./local-store";
+import { writeDiagnosticLog } from "./diagnostic-log";
 
 function getSheetsApiBase(): string {
   return (
@@ -181,6 +182,19 @@ async function resolveBearerForTarget(
   return { token, identity: sa.client_email };
 }
 
+export class GoogleSheetsQuotaError extends Error {
+  readonly code = "GOOGLE_SHEETS_QUOTA";
+  constructor() {
+    super("Google Sheets חרג ממכסת הקריאות הזמינה. פרטי התקלה נשמרו ביומן האבחון.");
+    this.name = "GoogleSheetsQuotaError";
+  }
+}
+
+export function isGoogleSheetsQuotaError(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error &&
+    (error as { code?: unknown }).code === "GOOGLE_SHEETS_QUOTA");
+}
+
 async function sheetsRequest<T>(
   t: SheetsTarget,
   path: string,
@@ -215,6 +229,14 @@ async function sheetsRequest<T>(
     if (res.status === 401) {
       if (g.__kioskSaTokens) g.__kioskSaTokens.clear();
       throw new Error("אימות מול Google נכשל (401). נסה להתחבר מחדש באזור הניהול.");
+    }
+    if (res.status === 429) {
+      writeDiagnosticLog({
+        level: "error",
+        event: "google-sheets.rate-limit-exceeded",
+        details: { status: res.status, identity, spreadsheetId: t.spreadsheetId, request: path, message },
+      });
+      throw new GoogleSheetsQuotaError();
     }
     throw new Error(`שגיאה בגישה ל-Google Sheets (${res.status}): ${message}`);
   }
@@ -825,72 +847,113 @@ export function validateRegistration(
 
 const HANDWRITING_MAPPING_TAB = "מיפוי תמלול כתב יד";
 const HANDWRITING_MAPPING_HEADERS = ["תעודת זהות", "שם מלא"];
+const SHEETS_DATA_CACHE_TTL_MS = 45_000;
 
-async function getHandwritingMappingTarget(): Promise<SheetsTarget> {
+type HandwritingMappingSnapshot = {
+  target: SheetsTarget;
+  rows: unknown[][];
+  expiresAt: number;
+};
+type CachedPersonalCodeSheet = {
+  target: SheetsTarget;
+  location: SheetHeaderLocation;
+  rows: unknown[][];
+  expiresAt: number;
+};
+
+const sheetsCacheGlobal = globalThis as typeof globalThis & {
+  __kioskHandwritingMappingCache?: Map<string, HandwritingMappingSnapshot>;
+  __kioskHandwritingMappingLoads?: Map<string, Promise<HandwritingMappingSnapshot>>;
+  __kioskPersonalCodeCache?: Map<string, CachedPersonalCodeSheet>;
+  __kioskPersonalCodeLoads?: Map<string, Promise<CachedPersonalCodeSheet>>;
+};
+const handwritingMappingCache = (sheetsCacheGlobal.__kioskHandwritingMappingCache ??= new Map());
+const handwritingMappingLoads = (sheetsCacheGlobal.__kioskHandwritingMappingLoads ??= new Map());
+const personalCodeCache = (sheetsCacheGlobal.__kioskPersonalCodeCache ??= new Map());
+const personalCodeLoads = (sheetsCacheGlobal.__kioskPersonalCodeLoads ??= new Map());
+
+function sheetsTargetCacheKey(target: SheetsTarget): string {
+  return [target.method, target.spreadsheetId, target.sa?.client_email ?? "oauth"].join(":");
+}
+
+async function loadHandwritingMappingSnapshot(): Promise<{ key: string; snapshot: HandwritingMappingSnapshot }> {
   const config = await getStoredConfig();
   const target = await resolveTarget({ spreadsheetId: config.spreadsheetId, webhookUrl: "" });
   if (!target || target.method === "webhook") {
     throw new Error("לא נמצא חיבור Google Sheets ישיר. יש לוודא שחשבון השירות הקיים מוגדר וזמין.");
   }
 
-  const metadata = await sheetsRequest<{
-    sheets?: Array<{ properties?: { title?: string } }>;
-  }>(target, "?fields=sheets.properties.title");
-  const exists = (metadata.sheets ?? []).some(
-    (sheet) => sheet.properties?.title === HANDWRITING_MAPPING_TAB,
-  );
+  const key = sheetsTargetCacheKey(target);
+  const cached = handwritingMappingCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return { key, snapshot: cached };
 
-  if (!exists) {
-    await sheetsRequest(target, ":batchUpdate", {
-      method: "POST",
-      body: JSON.stringify({
-        requests: [{ addSheet: { properties: { title: HANDWRITING_MAPPING_TAB } } }],
-      }),
-    });
-  }
+  const pending = handwritingMappingLoads.get(key);
+  if (pending) return { key, snapshot: await pending };
 
-  const range = sheetRange(HANDWRITING_MAPPING_TAB, "A1:B10000");
-  const data = await sheetsRequest<{ values?: unknown[][] }>(
-    target,
-    "/values/" + encodeURIComponent(range),
-  );
-  const rows = data.values ?? [];
-  if (!rows.length || !(rows[0] ?? []).some((cell) => String(cell ?? "").trim())) {
-    const headerRange = sheetRange(HANDWRITING_MAPPING_TAB, "A1:B1");
-    await sheetsRequest(target, "/values/" + encodeURIComponent(headerRange) + "?valueInputOption=RAW", {
-      method: "PUT",
-      body: JSON.stringify({
-        range: headerRange,
-        majorDimension: "ROWS",
-        values: [HANDWRITING_MAPPING_HEADERS],
-      }),
-    });
-  } else {
-    const headers = (rows[0] ?? []).map((cell) => normalizePersonName(cell));
-    if (headers[0] !== normalizePersonName(HANDWRITING_MAPPING_HEADERS[0]) ||
-        headers[1] !== normalizePersonName(HANDWRITING_MAPPING_HEADERS[1])) {
-      throw new Error('לשונית "' + HANDWRITING_MAPPING_TAB + '" קיימת אך הכותרות שלה אינן תואמות. לא שינינו את תוכנה.');
+  const load = (async (): Promise<HandwritingMappingSnapshot> => {
+    const metadata = await sheetsRequest<{ sheets?: Array<{ properties?: { title?: string } }> }>(
+      target,
+      "?fields=sheets.properties.title",
+    );
+    const exists = (metadata.sheets ?? []).some((sheet) => sheet.properties?.title === HANDWRITING_MAPPING_TAB);
+    if (!exists) {
+      await sheetsRequest(target, ":batchUpdate", {
+        method: "POST",
+        body: JSON.stringify({ requests: [{ addSheet: { properties: { title: HANDWRITING_MAPPING_TAB } } }] }),
+      });
     }
-  }
 
-  return target;
+    const range = sheetRange(HANDWRITING_MAPPING_TAB, "A1:B10000");
+    const data = await sheetsRequest<{ values?: unknown[][] }>(
+      target,
+      "/values/" + encodeURIComponent(range),
+    );
+    const rows = data.values ?? [];
+    if (!rows.length || !(rows[0] ?? []).some((cell) => String(cell ?? "").trim())) {
+      const headerRange = sheetRange(HANDWRITING_MAPPING_TAB, "A1:B1");
+      await sheetsRequest(target, "/values/" + encodeURIComponent(headerRange) + "?valueInputOption=RAW", {
+        method: "PUT",
+        body: JSON.stringify({
+          range: headerRange,
+          majorDimension: "ROWS",
+          values: [HANDWRITING_MAPPING_HEADERS],
+        }),
+      });
+      rows[0] = HANDWRITING_MAPPING_HEADERS;
+    } else {
+      const headers = (rows[0] ?? []).map((cell) => normalizePersonName(cell));
+      if (headers[0] !== normalizePersonName(HANDWRITING_MAPPING_HEADERS[0]) ||
+          headers[1] !== normalizePersonName(HANDWRITING_MAPPING_HEADERS[1])) {
+        throw new Error('לשונית "' + HANDWRITING_MAPPING_TAB + '" קיימת אך הכותרות שלה אינן תואמות. לא שינינו את תוכנה.');
+      }
+    }
+
+    const snapshot: HandwritingMappingSnapshot = {
+      target,
+      rows,
+      expiresAt: Date.now() + SHEETS_DATA_CACHE_TTL_MS,
+    };
+    handwritingMappingCache.set(key, snapshot);
+    return snapshot;
+  })();
+
+  handwritingMappingLoads.set(key, load);
+  try {
+    return { key, snapshot: await load };
+  } finally {
+    handwritingMappingLoads.delete(key);
+  }
 }
 
 export async function getHandwritingNameForStudent(studentId: string): Promise<string | null> {
   const cleanId = String(studentId ?? "").replace(/\D/g, "");
   if (!/^\d{9}$/.test(cleanId)) throw new Error("מספר תעודת הזהות אינו תקין.");
-  const target = await getHandwritingMappingTarget();
-  const range = sheetRange(HANDWRITING_MAPPING_TAB, "A1:B10000");
-  const data = await sheetsRequest<{ values?: unknown[][] }>(
-    target,
-    "/values/" + encodeURIComponent(range),
-  );
-  const rows = data.values ?? [];
-  for (let index = 1; index < rows.length; index++) {
-    const row = rows[index] ?? [];
+
+  const { snapshot } = await loadHandwritingMappingSnapshot();
+  for (let index = 1; index < snapshot.rows.length; index++) {
+    const row = snapshot.rows[index] ?? [];
     if (cleanIdCell(row[0]) !== cleanId) continue;
-    const name = String(row[1] ?? "").trim();
-    return name || null;
+    return String(row[1] ?? "").trim() || null;
   }
   return null;
 }
@@ -906,33 +969,30 @@ export async function saveHandwritingNameForStudent(
     throw new Error("יש להזין שם מלא תקין.");
   }
 
-  const target = await getHandwritingMappingTarget();
-  const range = sheetRange(HANDWRITING_MAPPING_TAB, "A1:B10000");
-  const data = await sheetsRequest<{ values?: unknown[][] }>(
-    target,
-    "/values/" + encodeURIComponent(range),
-  );
-  const rows = data.values ?? [];
+  const { key, snapshot } = await loadHandwritingMappingSnapshot();
   const normalizedName = normalizePersonName(cleanName);
   let existingRow = -1;
 
-  for (let index = 1; index < rows.length; index++) {
-    const row = rows[index] ?? [];
+  for (let index = 1; index < snapshot.rows.length; index++) {
+    const row = snapshot.rows[index] ?? [];
     const rowId = cleanIdCell(row[0]);
     const rowName = String(row[1] ?? "").trim();
     if (rowId === cleanId) {
       existingRow = index + 1;
+      if (normalizePersonName(rowName) === normalizedName) {
+        return { studentId: cleanId, fullName: cleanName };
+      }
       continue;
     }
     if (rowName && normalizePersonName(rowName) === normalizedName) {
-      throw new Error("השם הזה כבר משויך למספר תעודת זהות אחר. יש לבדוק את הרישום בגיליון.");
+      throw new Error("השם הזה כבר משויך למספר תעודת זהות אחר. יש לבדוק את המיפוי בגיליון.");
     }
   }
 
   if (existingRow > 0) {
     const updateRange = sheetRange(HANDWRITING_MAPPING_TAB, "A" + existingRow + ":B" + existingRow);
     await sheetsRequest(
-      target,
+      snapshot.target,
       "/values/" + encodeURIComponent(updateRange) + "?valueInputOption=RAW",
       {
         method: "PUT",
@@ -946,7 +1006,7 @@ export async function saveHandwritingNameForStudent(
   } else {
     const appendRange = sheetRange(HANDWRITING_MAPPING_TAB, "A2:B10000");
     await sheetsRequest(
-      target,
+      snapshot.target,
       "/values/" + encodeURIComponent(appendRange) + ":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",
       {
         method: "POST",
@@ -958,6 +1018,15 @@ export async function saveHandwritingNameForStudent(
       },
     );
   }
+
+  const nextRows = snapshot.rows.map((row) => [...row]);
+  if (existingRow > 0) nextRows[existingRow - 1] = [cleanId, cleanName];
+  else nextRows.push([cleanId, cleanName]);
+  handwritingMappingCache.set(key, {
+    target: snapshot.target,
+    rows: nextRows,
+    expiresAt: Date.now() + SHEETS_DATA_CACHE_TTL_MS,
+  });
 
   return { studentId: cleanId, fullName: cleanName };
 }
