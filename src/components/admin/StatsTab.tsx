@@ -37,6 +37,7 @@ export function StatsTab({ pin }: { pin: string }) {
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(true);
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
   const [logFilter, setLogFilter] = useState<"all" | "error" | "warn" | "info">("all");
+  const [copiedDiagnostic, setCopiedDiagnostic] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -230,10 +231,47 @@ export function StatsTab({ pin }: { pin: string }) {
                     <span className="text-[10px] text-slate-500 transition group-open:rotate-180">⌄</span>
                   </summary>
                   <div className="border-t border-white/10 p-3">
-                    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-slate-500">
-                      <span>מקור: {entry.source || "לא צוין"}</span>
-                      {entry.appVersion && <span>גרסה: {entry.appVersion}</span>}
-                      {typeof entry.pid === "number" && <span>תהליך: {entry.pid}</span>}
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-slate-500">
+                        <span>מקור: {entry.source || "לא צוין"}</span>
+                        {entry.appVersion && <span>גרסה: {entry.appVersion}</span>}
+                        {typeof entry.pid === "number" && <span>תהליך: {entry.pid}</span>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async (event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          const fullError = [
+                            `תאריך: ${new Date(entry.timestamp).toLocaleString("he-IL")}`,
+                            `רמה: ${levelLabel}`,
+                            `אירוע: ${entry.event}`,
+                            `מקור: ${entry.source || "לא צוין"}`,
+                            entry.appVersion ? `גרסה: ${entry.appVersion}` : "",
+                            typeof entry.pid === "number" ? `תהליך: ${entry.pid}` : "",
+                            "פרטים מלאים:",
+                            JSON.stringify(entry.details ?? {}, null, 2),
+                          ].filter(Boolean).join("\\n");
+                          try {
+                            await navigator.clipboard.writeText(fullError);
+                          } catch {
+                            const textarea = document.createElement("textarea");
+                            textarea.value = fullError;
+                            textarea.style.position = "fixed";
+                            textarea.style.opacity = "0";
+                            document.body.appendChild(textarea);
+                            textarea.select();
+                            document.execCommand("copy");
+                            textarea.remove();
+                          }
+                          setCopiedDiagnostic(entry.timestamp + entry.event + index);
+                          window.setTimeout(() => setCopiedDiagnostic(null), 1800);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-gold-400/30 bg-gold-400/10 px-3 py-1.5 text-[11px] font-bold text-gold-200 transition hover:bg-gold-400/20"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        {copiedDiagnostic === entry.timestamp + entry.event + index ? "הועתק!" : "העתק את כל השגיאה"}
+                      </button>
                     </div>
                     <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/25 p-3 font-mono text-[11px] leading-relaxed text-slate-300" dir="ltr">
                       {JSON.stringify(entry.details ?? {}, null, 2)}
