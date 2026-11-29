@@ -194,6 +194,7 @@ export function PdfTextPreview({
 
   useEffect(() => {
     if (previewCache.has(src)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronously hydrate the view from the in-memory cache.
       setHtml(previewCache.get(src) ?? null);
       return;
     }
