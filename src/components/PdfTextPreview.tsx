@@ -199,7 +199,9 @@ export function PdfTextPreview({
       return;
     }
     let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear stale preview while loading a different PDF.
     setHtml(null);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear stale preview error while loading a different PDF.
     setError(null);
 
     void extractPdfTextHtmlFromUrl(src, 1)
