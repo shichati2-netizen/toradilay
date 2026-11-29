@@ -29,6 +29,7 @@ export function StudentNameUpdateDialog({
 
   useEffect(() => {
     if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate editable fields whenever the dialog opens for a student.
     setFirstName(initialFirstName);
     setLastName(initialLastName);
   }, [open, studentId, initialFirstName, initialLastName]);
