@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: build-windows-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-windows:
@@ -51,6 +51,24 @@ jobs:
 
       - name: Build Next.js standalone app
         run: npm run build:app
+
+      - name: Download and verify portable SumatraPDF for PDF printing
+        shell: pwsh
+        run: |
+          $version = "3.6.1"
+          $url = "https://www.sumatrapdfreader.org/dl/rel/$version/SumatraPDF-$version-64.zip"
+          $expectedHash = "98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544"
+          $archive = Join-Path $env:RUNNER_TEMP "SumatraPDF-$version-64.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "SumatraPDF"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actualHash = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $expectedHash) { throw "SumatraPDF SHA256 verification failed: $actualHash" }
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $sumatra = Get-ChildItem -Path $extract -Filter "SumatraPDF-*.exe" -Recurse | Select-Object -First 1
+          if (!$sumatra) { throw "SumatraPDF executable was not found in the verified archive." }
+          Copy-Item $sumatra.FullName "electron/SumatraPDF.exe" -Force
+          if (!(Test-Path "electron/SumatraPDF.exe")) { throw "Failed to stage SumatraPDF.exe for packaging." }
+          Write-Host "Verified and staged SumatraPDF $version for bundled PDF printing."
 
       - name: Build unpacked Portable Windows application
         run: npx electron-builder --win --x64 --dir --publish never
