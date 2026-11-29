@@ -24,6 +24,7 @@ export function HandwritingAssociationDialog({
 
   useEffect(() => {
     if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the dialog form when it opens or the student changes.
     setFullName("");
     setSaving(false);
     setError(null);
