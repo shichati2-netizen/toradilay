@@ -26,7 +26,9 @@ export function HandwritingAssociationDialog({
     if (!open) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the dialog form when it opens or the student changes.
     setFullName("");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the dialog form when it opens or the student changes.
     setSaving(false);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the dialog form when it opens or the student changes.
     setError(null);
   }, [open, studentId]);
 
