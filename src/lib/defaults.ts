@@ -46,7 +46,7 @@ export const DEFAULT_CONFIG: KioskConfig = {
   backgroundColor: "#0a1530",
   autoLogoutSeconds: 60,
   targetDriveLetter: "D",
-  targetFolderName: "תורה דיליה",
+  targetFolderName: "קנין דעת",
   localSearchEnabled: false,
   localSearchPath: "",
   localHandwritingSearchEnabled: false,
@@ -297,10 +297,14 @@ export function normalizeConfig(raw: unknown): KioskConfig {
         : d.backgroundColor,
     autoLogoutSeconds: num(r.autoLogoutSeconds, d.autoLogoutSeconds, 10, 600),
     targetDriveLetter: letter,
-    targetFolderName: str(r.targetFolderName, d.targetFolderName, 80).replace(
-      /[\\/:*?"<>|]/g,
-      "",
-    ),
+    targetFolderName: (() => {
+      const folderName = str(r.targetFolderName, d.targetFolderName, 80);
+      // Migrate only the legacy default folder name; preserve any custom folder name.
+      return (folderName === "תורה דיליה" ? "קנין דעת" : folderName).replace(
+        /[\\/:*?"<>|]/g,
+        "",
+      );
+    })(),
     localSearchEnabled: bool(r.localSearchEnabled, d.localSearchEnabled),
     localSearchPath: typeof r.localSearchPath === "string" ? r.localSearchPath.trim().slice(0, 1000) : d.localSearchPath,
     localHandwritingSearchEnabled: bool(r.localHandwritingSearchEnabled, d.localHandwritingSearchEnabled),
