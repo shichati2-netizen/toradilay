@@ -43,7 +43,9 @@ export function TranscriptionDialog({
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (nextDrive = drive, nextPath = relativePath) => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- show loading while the new file listing is fetched.
     setLoading(true);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear prior browsing state before loading this student files.
     setError(null);
     try {
       const result = await browseTranscriptionFiles(studentId, kind, nextDrive || undefined, nextPath);
@@ -60,8 +62,11 @@ export function TranscriptionDialog({
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- clear previous browsing state before loading this student files.
     setDrive("");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear prior browsing state before loading this student files.
     setRelativePath("");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear prior browsing state before loading this student files.
     setBrowse(null);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear prior browsing state before loading this student files.
     setSelected([]);
     setError(null);
     setLoading(true);
