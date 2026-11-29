@@ -50,7 +50,7 @@ export function RegistrationTab({
         }
       >
         <div className="space-y-3 text-sm text-slate-200">
-          <p>הרישום מהעמדה הוא אפשרות נפרדת, וברירת המחדל שלו כבויה. הוא אינו משמש לשיוך תעודת זהות לשם בתמלול כתב יד. לתמלול כתב יד משתמשים רק בלשונית "מיפוי תמלול כתב יד" (תעודת זהות | שם מלא); לחיפוש קוד אישי משתמשים בלשונית "קודים אישיים".</p>
+          <p>הרישום מהעמדה הוא אפשרות נפרדת, וברירת המחדל שלו כבויה. הוא אינו משמש לשיוך תעודת זהות לשם בתמלול כתב יד. לתמלול כתב יד משתמשים רק בלשונית &quot;מיפוי תמלול כתב יד&quot; (תעודת זהות | שם מלא); לחיפוש קוד אישי משתמשים בלשונית &quot;קודים אישיים&quot;.</p>
           <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
             <div className="mb-1 text-xs font-bold text-slate-400">מזהה הגיליון השמור</div>
             <div className="break-all font-mono text-xs text-sky-200" dir="ltr">
