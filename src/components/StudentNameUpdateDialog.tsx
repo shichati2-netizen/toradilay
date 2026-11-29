@@ -31,6 +31,7 @@ export function StudentNameUpdateDialog({
     if (!open) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate editable fields whenever the dialog opens for a student.
     setFirstName(initialFirstName);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate editable fields whenever the dialog opens for a student.
     setLastName(initialLastName);
   }, [open, studentId, initialFirstName, initialLastName]);
 
