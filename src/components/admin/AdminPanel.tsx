@@ -87,6 +87,7 @@ export function AdminPanel({
   // איפוס בכל פתיחה
   useEffect(() => {
     if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setPinInput("");
     setPinError(null);
     setPin(null);
