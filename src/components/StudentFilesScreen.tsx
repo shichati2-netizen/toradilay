@@ -109,6 +109,7 @@ export function StudentFilesScreen({
   handwritingCopiedIds: Set<string>;
 }) {
   const [timeLeft, setTimeLeft] = useState(autoLogoutSeconds);
+  const [scanMenuOpen, setScanMenuOpen] = useState(false);
   const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(handwritingAccessAllowed ? "folders" : "audio");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the selected subfolder when the student/access changes.
@@ -191,6 +192,27 @@ export function StudentFilesScreen({
               <ArrowLeft className="h-4 w-4" /><span>חזרה לתיקיות</span>
             </FxButton>
           )}
+          <div className="relative">
+            <FxButton
+              variant="emerald"
+              onClick={() => setScanMenuOpen((open) => !open)}
+              className="h-12 px-4 text-sm"
+              aria-expanded={scanMenuOpen}
+              aria-haspopup="menu"
+            >
+              <PenLine className="h-4 w-4" /><span>סרוק קבצים</span>
+            </FxButton>
+            {scanMenuOpen && (
+              <div role="menu" className="absolute end-0 top-full z-50 mt-2 min-w-48 overflow-hidden rounded-2xl border border-white/15 bg-slate-950 p-1.5 shadow-2xl">
+                <button type="button" role="menuitem" onClick={() => setScanMenuOpen(false)} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-right text-sm font-bold text-white transition hover:bg-white/10">
+                  <FileText className="h-4 w-4 text-emerald-300" /><span>סריקה חדשה</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => setScanMenuOpen(false)} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-right text-sm font-bold text-white transition hover:bg-white/10">
+                  <PenLine className="h-4 w-4 text-amber-300" /><span>הגהה</span>
+                </button>
+              </div>
+            )}
+          </div>
           {activeFolder === "audio" && pendingTranscriptions > 0 && (
             <div className="flex h-10 items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/[0.07] px-3 text-xs font-bold text-amber-100"><Clock className="h-4 w-4" /> {pendingTranscriptions} בתהליך תמלול</div>
           )}
