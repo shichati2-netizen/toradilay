@@ -111,6 +111,7 @@ export function StudentFilesScreen({
   const [timeLeft, setTimeLeft] = useState(autoLogoutSeconds);
   const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(handwritingAccessAllowed ? "folders" : "audio");
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the selected subfolder when the student/access changes.
     setActiveFolder(handwritingAccessAllowed ? "folders" : "audio");
   }, [studentId, handwritingAccessAllowed]);
   const deadline = useRef(0);
