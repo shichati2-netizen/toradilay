@@ -8,14 +8,10 @@ import { logActivity } from "@/lib/server/activity";
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 
-function getRecipient(config: Awaited<ReturnType<typeof getStoredConfig>>): string {
-  // התמלול הקולי משתמש ביעד הקבוע היחיד שנשמר בעבר תחת מודל 1.
-  const configured = config.transcriptionAudioModelOneEmail;
-
-  // Extract only the email itself. A corrupted quote prefix such as â€œ
-  // is discarded even if its byte sequence differs from the known variants.
-  const emailMatch = configured.trim().match(/[A-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+/i);
-  return emailMatch ? emailMatch[0] : "";
+function getRecipient(_config: Awaited<ReturnType<typeof getStoredConfig>>): string {
+  // בענף הניסוי, בקשות תמלול טלפוני נשלחות לכתובת הייעודית של Alef Bot.
+  // כתובות השולח שמחזירות את תוצאות התמלול נשארות מוגדרות בנפרד בהגדרות.
+  return "transcriptions@mail.alef-bot.top";
 }
 
 function getMimeType(extension: string): string {
