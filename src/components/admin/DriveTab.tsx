@@ -224,7 +224,7 @@ export function DriveTab({
               type="text"
               value={draft.targetFolderName}
               onChange={(e) => update({ targetFolderName: e.target.value })}
-              placeholder="תורה דיליה"
+              placeholder="קנין דעת"
               className={inputClass}
             />
           </Field>
