@@ -58,6 +58,7 @@ export function TranscriptionDialog({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear previous browsing state before loading this student files.
     setDrive("");
     setRelativePath("");
     setBrowse(null);
