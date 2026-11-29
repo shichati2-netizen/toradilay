@@ -89,15 +89,25 @@ export function AdminPanel({
     if (!open) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setPinInput("");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setPinError(null);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setPin(null);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setTab("effects");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setDraft(config);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setNewPin("");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setWebhookUrl("");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setSavedWebhookUrl("");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setGoogleEmail(null);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setSaved(false);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setSaveError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
