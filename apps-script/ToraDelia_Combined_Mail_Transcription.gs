@@ -889,12 +889,103 @@ function doPost(e) {
   if (body && String(body.action || '').toLowerCase() === 'send') {
     return handleTranscriptionSend_(body);
   }
+  if (body && String(body.action || '').toLowerCase() === 'scan-incoming') {
+    return handleIncomingHandwritingScan_(body);
+  }
 
   const legacyAction = body && body.action
     ? body.action
     : (e && e.parameter && e.parameter.action ? e.parameter.action : 'emails');
   return handleLegacyWebAppAction_(legacyAction);
 }
+
+/**
+ * מסלול מבודד לקליטת סריקה חדשה מהסורק.
+ * אינו משנה את processEmails או את קליטת התמלולים הקוליים.
+ * הבקשה חייבת לכלול token תקף ו-folderId של תיקיית התלמיד.
+ */
+function handleIncomingHandwritingScan_(body) {
+  if (!isAuthorizedTranscriptionToken_(body.token)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
+  }
+
+  const requestId = String(body.requestId || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'מזהה בקשה לא תקין.' });
+  }
+
+  const folderId = String(body.folderId || '').trim();
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(folderId)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'תיקיית התלמיד לא נבחרה או שמזהה התיקייה אינו תקין.' });
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  const requestKey = 'TORADELIA_INCOMING_SCAN_' + requestId;
+  const prior = props.getProperty(requestKey);
+  if (prior) {
+    try {
+      const saved = JSON.parse(prior);
+      return transcriptionJsonOutput_({ ok: true, duplicate: true, requestId: requestId, files: saved.files || [] });
+    } catch (ignored) {
+      return transcriptionJsonOutput_({ ok: false, error: 'נמצאה בקשה קודמת שמצבה אינו תקין. פנה למנהל המערכת.' });
+    }
+  }
+
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(15000)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'סריקה אחרת נמצאת בתהליך. נסה שוב בעוד מספר שניות.' });
+  }
+
+  try {
+    const studentFolder = DriveApp.getFolderById(folderId);
+    const sortFolder = getOrCreateFolder(studentFolder, 'מיון');
+    const labelName = 'סריקת סורק - נשמרה';
+    const processedLabel = getOrCreateLabel(labelName);
+    const query = 'from:technoel@scans.co.il has:attachment -label:"' + labelName + '"';
+    const threads = GmailApp.search(query, 0, 10);
+    let newestMessage = null;
+    threads.forEach(function(thread) {
+      thread.getMessages().forEach(function(message) {
+        if (extractEmailAddress_(message.getFrom()) !== 'technoel@scans.co.il') return;
+        if (!message.getAttachments().length) return;
+        if (!newestMessage || message.getDate().getTime() > newestMessage.getDate().getTime()) {
+          newestMessage = message;
+        }
+      });
+    });
+
+    if (!newestMessage) {
+      return transcriptionJsonOutput_({ ok: true, requestId: requestId, files: [], message: 'לא נמצאה סריקה חדשה מהסורק.' });
+    }
+
+    const allowed = /\.(pdf|png|jpe?g|tiff?)$/i;
+    const files = [];
+    newestMessage.getAttachments({ includeInlineImages: false }).forEach(function(attachment, index) {
+      const originalName = String(attachment.getName() || '').trim();
+      if (!allowed.test(originalName)) return;
+      const safeName = originalName.replace(/[\\/:*?"<>|]/g, '_').slice(0, 150) || ('סריקה-' + (index + 1) + '.pdf');
+      const duplicate = sortFolder.getFilesByName(safeName);
+      if (duplicate.hasNext()) return;
+      const savedFile = sortFolder.createFile(attachment.copyBlob().setName(safeName));
+      files.push({ id: savedFile.getId(), name: savedFile.getName(), mimeType: savedFile.getMimeType(), size: savedFile.getSize() });
+    });
+
+    if (!files.length) {
+      return transcriptionJsonOutput_({ ok: false, requestId: requestId, error: 'נמצאה הודעה מהסורק, אך אין בה קובץ PDF או תמונה נתמכים.' });
+    }
+
+    newestMessage.getThread().addLabel(processedLabel);
+    const record = { files: files, messageDate: newestMessage.getDate().toISOString(), folderId: sortFolder.getId() };
+    props.setProperty(requestKey, JSON.stringify(record));
+    return transcriptionJsonOutput_({ ok: true, requestId: requestId, files: files, folderId: sortFolder.getId() });
+  } catch (error) {
+    Logger.log('קליטת סריקה מהסורק נכשלה: ' + (error && error.message ? error.message : String(error)));
+    return transcriptionJsonOutput_({ ok: false, requestId: requestId, error: error && error.message ? String(error.message).slice(0, 400) : 'שגיאה בקליטת הסריקה.' });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 
 function handleTranscriptionSend_(body) {
   if (!isAuthorizedTranscriptionToken_(body.token)) {
