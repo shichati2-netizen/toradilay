@@ -373,11 +373,14 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     }
   }, [addToast, studentId]);
 
-  const handleSubmitScan = useCallback(async (documentName: string) => {
-    if (!scannerFiles?.length || submittingScan) return;
+  const handleSubmitScan = useCallback(async (
+    documentName: string,
+    pages: Array<{ fileId: string; pageNumber: number }>,
+  ) => {
+    if (!scannerFiles?.length || !pages.length || submittingScan) return;
     setSubmittingScan(true);
     try {
-      const result = await submitScannerFilesApi(studentId, scannerFiles.map((file) => file.id), documentName);
+      const result = await submitScannerFilesApi(studentId, pages, documentName);
       if (!result.ok) {
         addToast({ type: "error", title: "שליחת הסריקה נכשלה", message: result.error || "לא ניתן לשלוח את הסריקה." });
         return;
@@ -387,7 +390,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       addToast({
         type: "success",
         title: "הסריקה נשלחה לתמלול",
-        message: "מסמך PDF מאוחד עם " + scannerFiles.length + " קובצי סריקה נשלח. מזהה בקשה: " + (result.requestId || ""),
+        message: "מסמך PDF מאוחד עם " + pages.length + " עמודים שנבחרו נשלח. מזהה בקשה: " + (result.requestId || ""),
       });
     } finally {
       setSubmittingScan(false);
