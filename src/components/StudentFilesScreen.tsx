@@ -63,8 +63,6 @@ export function StudentFilesScreen({
   onScanProofread,
   scannerFiles,
   onCloseScanner,
-  onRemoveScanFile,
-  onMoveScanFile,
   onSubmitScan,
   submittingScan,
   autoLogoutSeconds,
@@ -102,8 +100,6 @@ export function StudentFilesScreen({
   onScanProofread: () => void;
   scannerFiles: TranscriptionDriveFile[] | null;
   onCloseScanner: () => void;
-  onRemoveScanFile: (fileId: string) => void;
-  onMoveScanFile: (fileId: string, direction: -1 | 1) => void;
   onSubmitScan: (documentName: string, pages: { fileId: string; pageNumber: number }[]) => void;
   submittingScan: boolean;
   autoLogoutSeconds: number;
