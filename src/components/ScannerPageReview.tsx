@@ -20,18 +20,25 @@ export function ScannerPageReview({
   onClose,
   onSubmit,
   submitting,
+  mode = "new",
+  existingFiles = [],
+  onSubmitProofread,
 }: {
   studentId: string;
   files: TranscriptionDriveFile[];
   onClose: () => void;
   onSubmit: (documentName: string, pages: PageSelection[]) => void;
+  onSubmitProofread?: (targetFileId: string, pages: PageSelection[]) => void;
   submitting: boolean;
+  mode?: "new" | "proofread";
+  existingFiles?: TranscriptionDriveFile[];
 }) {
   const [pages, setPages] = useState<ScanPage[]>([]);
   const [allPages, setAllPages] = useState<ScanPage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [documentName, setDocumentName] = useState("");
+  const [targetFileId, setTargetFileId] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -110,7 +117,7 @@ export function ScannerPageReview({
         <header className="flex items-center justify-between border-b border-white/10 p-4 sm:p-5">
           <div>
             <h2 className="text-xl font-black text-white">בדיקת עמודי הסריקה</h2>
-            <p className="mt-1 text-sm text-slate-400">כל עמוד מוצג בנפרד. אפשר להסיר עמודים ולשנות את הסדר לפני השליחה</p>
+            <p className="mt-1 text-sm text-slate-400">{mode === "proofread" ? "בדוק את עמודי הסריקה ובחר את המסמך הקיים שאליו תשויך ההגהה" : "כל עמוד מוצג בנפרד. אפשר להסיר עמודים ולשנות את הסדר לפני השליחה"}</p>
           </div>
           <button type="button" onClick={onClose} disabled={submitting} aria-label="סגירה" className="rounded-xl p-2 text-slate-300 hover:bg-white/10 disabled:opacity-40"><X className="h-5 w-5" /></button>
         </header>
@@ -157,17 +164,34 @@ export function ScannerPageReview({
             <span className="text-sm text-slate-300">{pages.length} עמודים בבחירה</span>
             <button type="button" onClick={onClose} disabled={submitting} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">סגירה</button>
           </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="min-w-[220px] flex-1 text-sm font-bold text-white">
-              שם המסמך
-              <input value={documentName} onChange={(event) => setDocumentName(event.target.value)} maxLength={100} placeholder="לדוגמה: מסמך סריקה" className="mt-1.5 h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white outline-none focus:border-emerald-400" />
-            </label>
-            <button type="button" onClick={() => onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber }) => ({ fileId, pageNumber })))} disabled={submitting || loading || !!error || pages.length === 0 || documentName.trim().length < 2} className="flex h-12 items-center gap-2 rounded-xl bg-emerald-500 px-5 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
-              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-              שלח לתמלול
-            </button>
-          </div>
-          <p className="text-xs text-slate-400">העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך</p>
+          {mode === "proofread" ? (
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="min-w-[260px] flex-1 text-sm font-bold text-white">
+                המסמך הקיים שאליו תשויך ההגהה
+                <select value={targetFileId} onChange={(event) => setTargetFileId(event.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white outline-none focus:border-amber-400">
+                  <option value="">בחר מסמך קיים…</option>
+                  {existingFiles.map((file) => <option key={file.id} value={file.id}>{file.name}</option>)}
+                </select>
+              </label>
+              <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber }) => ({ fileId, pageNumber })))} disabled={submitting || loading || !!error || pages.length === 0 || !targetFileId || existingFiles.length === 0} className="flex h-12 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                שלח להגהה
+              </button>
+              {existingFiles.length === 0 && <p className="w-full text-xs text-rose-200">לא נמצאו מסמכים קיימים בתיקיית התלמיד</p>}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="min-w-[220px] flex-1 text-sm font-bold text-white">
+                שם המסמך
+                <input value={documentName} onChange={(event) => setDocumentName(event.target.value)} maxLength={100} placeholder="לדוגמה: מסמך סריקה" className="mt-1.5 h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white outline-none focus:border-emerald-400" />
+              </label>
+              <button type="button" onClick={() => onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber }) => ({ fileId, pageNumber })))} disabled={submitting || loading || !!error || pages.length === 0 || documentName.trim().length < 2} className="flex h-12 items-center gap-2 rounded-xl bg-emerald-500 px-5 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                שלח לתמלול
+              </button>
+            </div>
+          )}
+          <p className="text-xs text-slate-400">{mode === "proofread" ? "הסריקה תישלח ללא טופס סריקה ותשויך למסמך שבחרת" : "העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך"}</p>
         </footer>
       </section>
     </div>
