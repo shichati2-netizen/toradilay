@@ -18,7 +18,6 @@ import {
   fetchTranscriptionStatus,
   fetchTranscriptionAccess,
   fetchHandwritingFolderApi,
-  startScannerIntakeApi,
   submitScannerFilesApi,
   uploadScannedPagesApi,
   type DesktopScannerPage,
