@@ -22,12 +22,12 @@ export async function POST(req: Request) {
       documentName?: string;
       proofreadTargetFileId?: string;
     };
-    const studentId = String(body.studentId || "").replace(/\\D/g, "");
+    const studentId = String(body.studentId || "").replace(/\D/g, "");
     const pageSelections = Array.isArray(body.pageSelections) ? body.pageSelections : null;
     const fileIds = pageSelections
       ? [...new Set(pageSelections.map((page) => page?.fileId))]
       : Array.isArray(body.fileIds) ? body.fileIds : [];
-    const requestedDocumentName = String(body.documentName || "").replace(/[<>:"/\\\\|?*\\x00-\\x1F]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100);
+    const requestedDocumentName = String(body.documentName || "").replace(/[<>:"/\\|?*\x00-\x1F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
     const proofreadTargetFileId = String(body.proofreadTargetFileId || "").trim();
     const isProofread = proofreadTargetFileId.length > 0;
     if (!/^\d{9}$/.test(studentId)) return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
@@ -59,7 +59,7 @@ export async function POST(req: Request) {
       proofreadTarget.mimeType === "application/msword" ||
       proofreadTarget.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
       proofreadTarget.mimeType === "application/vnd.google-apps.document" ||
-      /\\.(pdf|docx?)$/i.test(proofreadTarget.name)
+      /\.(pdf|docx?)$/i.test(proofreadTarget.name)
     ))) {
       return Response.json({ ok: false, error: "המסמך שנבחר להגהה אינו נמצא בתיקיית התלמיד או שסוגו אינו נתמך." }, { status: 404 });
     }
