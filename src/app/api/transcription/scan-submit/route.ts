@@ -14,9 +14,17 @@ const MAX_BYTES = 20 * 1024 * 1024;
 export async function POST(req: Request) {
   let requestId = "";
   try {
-    const body = await req.json() as { studentId?: string; fileIds?: string[]; documentName?: string };
-    const studentId = String(body.studentId || "").replace(/\D/g, "");
-    const fileIds = Array.isArray(body.fileIds) ? body.fileIds : [];
+    const body = await req.json() as {
+      studentId?: string;
+      fileIds?: string[];
+      pageSelections?: Array<{ fileId: string; pageNumber: number }>;
+      documentName?: string;
+    };
+    const studentId = String(body.studentId || "").replace(/\\D/g, "");
+    const pageSelections = Array.isArray(body.pageSelections) ? body.pageSelections : null;
+    const fileIds = pageSelections
+      ? [...new Set(pageSelections.map((page) => page?.fileId))]
+      : Array.isArray(body.fileIds) ? body.fileIds : [];
     const documentName = String(body.documentName || "").replace(/[<>:"/\\\\|?*\\x00-\\x1F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
     if (!/^\d{9}$/.test(studentId)) return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
     if (documentName.length < 2) return Response.json({ ok: false, error: "יש להזין שם מסמך תקין." }, { status: 400 });
