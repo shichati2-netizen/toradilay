@@ -212,6 +212,80 @@ function waitForServer(url, maxAttempts = 100) {
 }
 
 
+function assertTrustedMainFrame(event) {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error("בקשת סורק לא מורשית.");
+  }
+}
+
+function getWiaScriptPath() {
+  return path.join(app.getAppPath(), "electron", "wia-scan.ps1");
+}
+
+async function runWiaScript(args, timeout = 180000) {
+  if (process.platform !== "win32") throw new Error("חיבור לסורק זמין בגרסת Windows בלבד.");
+  const script = getWiaScriptPath();
+  if (!fs.existsSync(script)) throw new Error("רכיב הסריקה של Windows חסר בהתקנה.");
+  const result = await execFileAsync("powershell.exe", [
+    "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...args
+  ], { windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 });
+  const output = String(result.stdout || "").trim().split(/\\r?\\n/).filter(Boolean).pop();
+  if (!output) throw new Error("רכיב הסריקה לא החזיר תשובה.");
+  const parsed = JSON.parse(output);
+  if (!parsed.ok) throw new Error(parsed.error || "פעולת הסורק נכשלה.");
+  return parsed;
+}
+
+ipcMain.handle("toradelia:scanner-list", async (event) => {
+  assertTrustedMainFrame(event);
+  try {
+    const result = await runWiaScript(["-Action", "list"], 30000);
+    writeDiagnosticLog("info", "scanner.devices.detected", { count: result.devices?.length || 0 });
+    return { ok: true, devices: result.devices || [] };
+  } catch (error) {
+    writeDiagnosticLog("error", "scanner.devices.failed", { error });
+    return { ok: false, devices: [], error: error instanceof Error ? error.message : "איתור הסורקים נכשל." };
+  }
+});
+
+ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
+  assertTrustedMainFrame(event);
+  let outputDirectory = "";
+  try {
+    const deviceId = String(payload?.deviceId || "").slice(0, 512);
+    const duplex = payload?.duplex === true;
+    const scale = Number(payload?.scale);
+    if (!deviceId) throw new Error("יש לבחור סורק.");
+    if (!Number.isInteger(scale) || scale < 50 || scale > 200) throw new Error("אחוז ההגדלה חייב להיות בין 50 ל-200.");
+    outputDirectory = path.join(app.getPath("temp"), "KinyanDaatScans", randomUUID());
+    fs.mkdirSync(outputDirectory, { recursive: true });
+    const result = await runWiaScript([
+      "-Action", "scan", "-DeviceId", deviceId, "-OutputDirectory", outputDirectory,
+      "-Duplex", duplex ? "true" : "false", "-Scale", String(scale)
+    ], 15 * 60 * 1000);
+    const files = [];
+    let totalBytes = 0;
+    for (const item of result.files || []) {
+      const filePath = path.join(outputDirectory, path.basename(String(item.name || "")));
+      if (!fs.existsSync(filePath)) continue;
+      const stat = fs.statSync(filePath);
+      totalBytes += stat.size;
+      if (stat.size <= 0 || totalBytes > 100 * 1024 * 1024) throw new Error("נפח הסריקה חורג ממגבלת 100MB.");
+      files.push({ name: path.basename(filePath), mimeType: "image/jpeg", base64: fs.readFileSync(filePath).toString("base64") });
+    }
+    if (!files.length) throw new Error("הסורק לא החזיר עמודים. בדוק שיש דפים במזין או במסך הסורק.");
+    writeDiagnosticLog("info", "scanner.scan.completed", { pageCount: files.length, totalBytes, duplex, scale });
+    return { ok: true, files, pageCount: files.length };
+  } catch (error) {
+    writeDiagnosticLog("error", "scanner.scan.failed", { error, duplex: payload?.duplex, scale: payload?.scale });
+    return { ok: false, files: [], error: error instanceof Error ? error.message : "הסריקה נכשלה." };
+  } finally {
+    if (outputDirectory && fs.existsSync(outputDirectory)) {
+      try { fs.rmSync(outputDirectory, { recursive: true, force: true }); } catch {}
+    }
+  }
+});
+
 ipcMain.handle("toradelia:select-folder", async () => {
   if (!mainWindow) return { canceled: true };
   const result = await dialog.showOpenDialog(mainWindow, {
