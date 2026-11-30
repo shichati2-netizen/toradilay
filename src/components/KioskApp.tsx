@@ -776,8 +776,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     onScanProofread={handleProofreadScan}
                     scannerFiles={scannerFiles}
                     onCloseScanner={handleCloseScanner}
-                    onRemoveScanFile={handleRemoveScanFile}
-                    onMoveScanFile={handleMoveScanFile}
                     onSubmitScan={handleSubmitScan}
                     submittingScan={submittingScan}
                     autoLogoutSeconds={active.autoLogoutSeconds}
