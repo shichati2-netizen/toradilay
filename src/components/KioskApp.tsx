@@ -367,7 +367,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         title: "הסריקה נקלטה",
         message: (result.files?.length || 0) + " קבצים נשמרו בתיקיית המיון: " + names,
       });
-      setHandwritingError("הסריקה נקלטה ונשמרה בתיקיית המיון. שלב תצוגת העמודים והעריכה עדיין בפיתוח.");
+      setHandwritingError(null);
     } finally {
       setHandwritingLoading(false);
     }
