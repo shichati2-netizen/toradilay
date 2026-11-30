@@ -674,14 +674,14 @@ export async function saveTranscriptionSettingsApi(
 
 export async function submitScannerFilesApi(
   studentId: string,
-  fileIds: string[],
+  pages: Array<{ fileId: string; pageNumber: number }>,
   documentName: string,
 ): Promise<{ ok: boolean; requestId?: string; error?: string; fileCount?: number }> {
   try {
     const res = await fetch("/api/transcription/scan-submit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ studentId, fileIds, documentName }),
+      body: JSON.stringify({ studentId, pageSelections: pages, documentName }),
       cache: "no-store",
     });
     const data = await json<{ ok?: boolean; requestId?: string; error?: string; fileCount?: number }>(res);
