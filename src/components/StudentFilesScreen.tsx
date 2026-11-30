@@ -185,7 +185,6 @@ export function StudentFilesScreen({
 }) {
   const [timeLeft, setTimeLeft] = useState(autoLogoutSeconds);
   const [scanMenuOpen, setScanMenuOpen] = useState(false);
-  const [scanDocumentName, setScanDocumentName] = useState("");
   const [printMenuDocumentId, setPrintMenuDocumentId] = useState<string | null>(null);
   const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(handwritingAccessAllowed ? "folders" : "audio");
   useEffect(() => {
