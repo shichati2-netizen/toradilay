@@ -64,7 +64,7 @@ export function ScannerPageReview({
               if (!context) throw new Error("לא ניתן ליצור תצוגה מקדימה לעמוד.");
               canvas.width = Math.ceil(viewport.width);
               canvas.height = Math.ceil(viewport.height);
-              await page.render({ canvas, canvasContext: context, viewport }).promise;
+              await page.render({ canvasContext: context, viewport }).promise;
               const previewUrl = canvas.toDataURL("image/jpeg", 0.82);
               createdUrls.push(previewUrl);
               result.push({ key: file.id + ":" + pageNumber, fileId: file.id, fileName: file.name, pageNumber, previewUrl });
