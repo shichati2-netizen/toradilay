@@ -401,22 +401,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     if (!submittingScan) setScannerFiles(null);
   }, [submittingScan]);
 
-  const handleRemoveScanFile = useCallback((fileId: string) => {
-    setScannerFiles((current) => current ? current.filter((file) => file.id !== fileId) : current);
-  }, []);
-
-  const handleMoveScanFile = useCallback((fileId: string, direction: -1 | 1) => {
-    setScannerFiles((current) => {
-      if (!current) return current;
-      const index = current.findIndex((file) => file.id === fileId);
-      const target = index + direction;
-      if (index < 0 || target < 0 || target >= current.length) return current;
-      const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
-  }, []);
-
   const handleProofreadScan = useCallback(() => {
     addToast({
       type: "info",
