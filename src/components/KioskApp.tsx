@@ -18,6 +18,7 @@ import {
   fetchTranscriptionStatus,
   fetchTranscriptionAccess,
   fetchHandwritingFolderApi,
+  startScannerIntakeApi,
 } from "@/lib/client/api";
 import { Background } from "./Background";
 import { ExitModal } from "./ExitModal";
@@ -339,6 +340,41 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const handleTranscription = useCallback(() => {
     setTranscriptionKind("audio");
   }, []);
+
+  const handleStartScannerIntake = useCallback(async () => {
+    setHandwritingLoading(true);
+    setHandwritingError(null);
+    addToast({
+      type: "info",
+      title: "מחפש סריקה חדשה",
+      message: "בודק הודעה חדשה מהסורק ושומר את הקבצים בתיקיית המיון.",
+    });
+    try {
+      const result = await startScannerIntakeApi(studentId);
+      if (!result.ok) {
+        setHandwritingError(result.error || "לא ניתן לקלוט את הסריקה.");
+        addToast({ type: "error", title: "קליטת הסריקה נכשלה", message: result.error || "לא נמצאה סריקה חדשה." });
+        return;
+      }
+      const names = (result.files || []).map((file) => file.name).join(", ");
+      addToast({
+        type: "success",
+        title: "הסריקה נקלטה",
+        message: (result.files?.length || 0) + " קבצים נשמרו בתיקיית המיון: " + names,
+      });
+      setHandwritingError("הסריקה נקלטה ונשמרה בתיקיית המיון. שלב תצוגת העמודים והעריכה עדיין בפיתוח.");
+    } finally {
+      setHandwritingLoading(false);
+    }
+  }, [addToast, studentId]);
+
+  const handleProofreadScan = useCallback(() => {
+    addToast({
+      type: "info",
+      title: "מסלול הגהה",
+      message: "מסלול ההגהה עדיין לא חובר. הוא יתווסף לאחר השלמת קליטת הסריקה ותצוגת העמודים.",
+    });
+  }, [addToast]);
 
   const handleOpenHandwriting = useCallback(async () => {
     setHandwritingLoading(true);
@@ -703,6 +739,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     pendingTranscriptions={pendingTranscriptions}
                     onTranscription={handleTranscription}
                     onOpenHandwriting={handleOpenHandwriting}
+                    onScanNew={handleStartScannerIntake}
+                    onScanProofread={handleProofreadScan}
                     autoLogoutSeconds={active.autoLogoutSeconds}
                     targetPath={targetPath}
                     targetDriveLetter={active.targetDriveLetter}
