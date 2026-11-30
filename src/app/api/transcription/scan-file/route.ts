@@ -38,7 +38,7 @@ export async function GET(req: Request) {
     const sortingContents = await scrapeFolder(sortingFolder.id, { fresh: true });
     if (!sortingContents.ok) throw new Error(sortingContents.authError || "לא ניתן לקרוא את תיקיית המיון.");
     const file = sortingContents.files.find((item) => item.id === fileId);
-    if (!file || !(/^(application\/pdf|image\/(png|jpeg|tiff))$/.test(file.mimeType) || /\.(pdf|png|jpe?g|tiff?)$/i.test(file.name))) {
+    if (!file || !(/^(application\/pdf|image\/(png|jpeg))$/.test(file.mimeType) || /\.(pdf|png|jpe?g)$/i.test(file.name))) {
       return Response.json({ error: "קובץ הסריקה אינו נמצא בתיקיית המיון או שסוגו אינו נתמך." }, { status: 404 });
     }
     const buffer = await getOriginalFileBuffer(file.id, file.mimeType);
