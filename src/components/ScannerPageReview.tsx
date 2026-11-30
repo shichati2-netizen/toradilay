@@ -28,6 +28,7 @@ export function ScannerPageReview({
   submitting: boolean;
 }) {
   const [pages, setPages] = useState<ScanPage[]>([]);
+  const [allPages, setAllPages] = useState<ScanPage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [documentName, setDocumentName] = useState("");
@@ -73,7 +74,7 @@ export function ScannerPageReview({
             await pdf.destroy();
           }
         }
-        if (!cancelled) setPages(result);
+        if (!cancelled) { setAllPages(result); setPages(result); }
       } catch (reason) {
         if (!cancelled) setError(reason instanceof Error ? reason.message : "טעינת עמודי הסריקה נכשלה.");
       } finally {
@@ -83,6 +84,15 @@ export function ScannerPageReview({
     void load();
     return () => { cancelled = true; };
   }, [files, studentId]);
+
+  const replacePage = (index: number, replacementKey: string) => {
+    const replacement = allPages.find((page) => page.key === replacementKey);
+    if (!replacement) return;
+    setPages((current) => {
+      if (current.some((page, pageIndex) => page.key === replacementKey && pageIndex !== index)) return current;
+      return current.map((page, pageIndex) => pageIndex === index ? replacement : page);
+    });
+  };
 
   const move = (index: number, delta: -1 | 1) => {
     setPages((current) => {
@@ -127,7 +137,15 @@ export function ScannerPageReview({
                       <button type="button" onClick={() => move(index, -1)} disabled={index === 0} aria-label="הזז למעלה" className="rounded-lg bg-white/10 p-2 text-white disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
                       <button type="button" onClick={() => move(index, 1)} disabled={index === pages.length - 1} aria-label="הזז למטה" className="rounded-lg bg-white/10 p-2 text-white disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
                     </div>
-                    <button type="button" onClick={() => setPages((current) => current.filter((item) => item.key !== page.key))} className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"><X className="h-4 w-4" /> הסר עמוד</button>
+                    <div className="flex items-center gap-2">
+                      <select aria-label={"החלף עמוד " + (index + 1)} value="" onChange={(event) => replacePage(index, event.target.value)} className="max-w-32 rounded-lg border border-white/10 bg-slate-800 px-2 py-2 text-xs text-white">
+                        <option value="">החלף בעמוד…</option>
+                        {allPages.filter((candidate) => candidate.key !== page.key && !pages.some((selected) => selected.key === candidate.key)).map((candidate) => (
+                          <option key={candidate.key} value={candidate.key}>{candidate.fileName} · {candidate.pageNumber}</option>
+                        ))}
+                      </select>
+                      <button type="button" onClick={() => setPages((current) => current.filter((item) => item.key !== page.key))} className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"><X className="h-4 w-4" /> הסר</button>
+                    </div>
                   </div>
                 </article>
               ))}
