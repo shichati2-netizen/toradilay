@@ -54,8 +54,10 @@ export async function POST(req: Request) {
     const chosen = fileIds.map((id) => {
       const file = sorting.files.find((item) => item.id === id);
       if (!file) throw new Error("קובץ שנבחר אינו נמצא עוד בתיקיית המיון. קלוט את הסריקה מחדש.");
-      if (file.mimeType !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
-        throw new Error("בשלב זה ניתן לשלוח קובצי PDF בלבד. יש לוודא שהסורק שומר את הסריקה כ-PDF.");
+      const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
+      const isImage = /^(image\/png|image\/jpeg)$/.test(file.mimeType) || /\.(png|jpe?g)$/i.test(file.name);
+      if (!isPdf && !isImage) {
+        throw new Error("סוג הקובץ אינו נתמך. ניתן לשלוח PDF, PNG או JPEG.");
       }
       return file;
     });
@@ -69,10 +71,21 @@ export async function POST(req: Request) {
       if (!buffer.length || totalBytes > MAX_BYTES) {
         throw new Error("הגודל הכולל של הסריקה חורג מ-20MB.");
       }
+      const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
       try {
-        sourcePdfs.set(file.id, await PDFDocument.load(buffer, { updateMetadata: false }));
+        if (isPdf) {
+          sourcePdfs.set(file.id, await PDFDocument.load(buffer, { updateMetadata: false }));
+        } else {
+          const imagePdf = await PDFDocument.create();
+          const image = /\.png$/i.test(file.name) || file.mimeType === "image/png"
+            ? await imagePdf.embedPng(buffer)
+            : await imagePdf.embedJpg(buffer);
+          const page = imagePdf.addPage([image.width, image.height]);
+          page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
+          sourcePdfs.set(file.id, imagePdf);
+        }
       } catch {
-        throw new Error('לא ניתן לפתוח את קובץ ה-PDF "' + file.name + '". יש לוודא שהקובץ אינו פגום או מוגן בסיסמה.');
+        throw new Error('לא ניתן לפתוח את קובץ הסריקה "' + file.name + '". יש לוודא שהקובץ אינו פגום או בפורמט PNG/JPEG תקין.');
       }
     }
 
