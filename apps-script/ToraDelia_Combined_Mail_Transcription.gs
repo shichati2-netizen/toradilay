@@ -892,6 +892,9 @@ function doPost(e) {
   if (body && String(body.action || '').toLowerCase() === 'scan-incoming') {
     return handleIncomingHandwritingScan_(body);
   }
+  if (body && String(body.action || '').toLowerCase() === 'scan-upload') {
+    return handleDirectScannerUpload_(body);
+  }
 
   const legacyAction = body && body.action
     ? body.action
@@ -1397,4 +1400,79 @@ function installTranscriptionReplyTrigger() {
 function testTranscriptionConfiguration() {
   validateTranscriptionConfig_();
   Logger.log('שתי כתובות השולח של התמלול הקולי התקבלו ונשמרו מ-ToraDelia.');
+}
+
+
+/**
+ * העלאת עמודים שנסרקו ישירות במחשב אל תיקיית "מיון" של התלמיד.
+ * הקבצים נשמרים ב-Drive באמצעות חשבון Apps Script, ללא הרשאות Drive נוספות בעמדה.
+ */
+function handleDirectScannerUpload_(body) {
+  if (!isAuthorizedTranscriptionToken_(body.token)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
+  }
+  const requestId = String(body.requestId || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'מזהה בקשה לא תקין.' });
+  }
+  const folderId = String(body.folderId || '').trim();
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(folderId)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'תיקיית התלמיד אינה תקינה.' });
+  }
+  const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+  if (!attachments.length || attachments.length > 200) {
+    return transcriptionJsonOutput_({ ok: false, error: 'יש להעלות בין עמוד אחד ל-200 עמודים.' });
+  }
+  const props = PropertiesService.getScriptProperties();
+  const requestKey = 'TORADELIA_DIRECT_SCAN_' + requestId;
+  const prior = props.getProperty(requestKey);
+  if (prior) {
+    try {
+      const saved = JSON.parse(prior);
+      return transcriptionJsonOutput_({ ok: true, duplicate: true, requestId: requestId, files: saved.files || [], folderId: saved.folderId || '' });
+    } catch (ignored) {
+      return transcriptionJsonOutput_({ ok: false, error: 'מצב בקשת הסריקה הקודמת אינו תקין.' });
+    }
+  }
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(15000)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'העלאת סריקה אחרת מתבצעת כעת. נסה שוב.' });
+  }
+  try {
+    const lockedPrior = props.getProperty(requestKey);
+    if (lockedPrior) {
+      const saved = JSON.parse(lockedPrior);
+      return transcriptionJsonOutput_({ ok: true, duplicate: true, requestId: requestId, files: saved.files || [], folderId: saved.folderId || '' });
+    }
+    const studentFolder = DriveApp.getFolderById(folderId);
+    const sortFolder = getOrCreateFolder(studentFolder, 'מיון');
+    const allowedMime = { 'image/jpeg': '.jpg', 'image/png': '.png' };
+    let totalBytes = 0;
+    const files = [];
+    attachments.forEach(function(item, index) {
+      const mimeType = String(item && item.mimeType || '').toLowerCase();
+      const extension = allowedMime[mimeType];
+      const base64 = String(item && item.base64 || '');
+      if (!extension || !base64 || base64.length > 14000000) {
+        throw new Error('עמוד ' + (index + 1) + ' בפורמט לא נתמך או גדול מדי.');
+      }
+      const bytes = Utilities.base64Decode(base64);
+      totalBytes += bytes.length;
+      if (!bytes.length || totalBytes > 20 * 1024 * 1024) {
+        throw new Error('הסריקה חורגת ממגבלת 20MB.');
+      }
+      const safeName = 'סריקה-' + requestId.slice(0, 8) + '-' + String(index + 1).padStart(3, '0') + extension;
+      const blob = Utilities.newBlob(bytes, mimeType, safeName);
+      const file = sortFolder.createFile(blob);
+      files.push({ id: file.getId(), name: file.getName(), mimeType: file.getMimeType(), size: file.getSize() });
+    });
+    const record = { files: files, folderId: sortFolder.getId(), createdAt: new Date().toISOString() };
+    props.setProperty(requestKey, JSON.stringify(record));
+    return transcriptionJsonOutput_({ ok: true, requestId: requestId, files: files, folderId: sortFolder.getId() });
+  } catch (error) {
+    Logger.log('העלאת סריקה ישירה נכשלה: ' + (error && error.message ? error.message : String(error)));
+    return transcriptionJsonOutput_({ ok: false, requestId: requestId, error: error && error.message ? String(error.message).slice(0, 400) : 'העלאת הסריקה נכשלה.' });
+  } finally {
+    lock.releaseLock();
+  }
 }
