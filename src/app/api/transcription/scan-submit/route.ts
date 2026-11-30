@@ -54,20 +54,40 @@ export async function POST(req: Request) {
 
     const mergedPdf = await PDFDocument.create();
     let totalBytes = 0;
+    const sourcePdfs = new Map<string, PDFDocument>();
     for (const file of chosen) {
       const buffer = await getOriginalFileBuffer(file.id, file.mimeType);
       totalBytes += buffer.length;
       if (!buffer.length || totalBytes > MAX_BYTES) {
         throw new Error("הגודל הכולל של הסריקה חורג מ-20MB.");
       }
-      let sourcePdf: PDFDocument;
       try {
-        sourcePdf = await PDFDocument.load(buffer, { updateMetadata: false });
+        sourcePdfs.set(file.id, await PDFDocument.load(buffer, { updateMetadata: false }));
       } catch {
         throw new Error('לא ניתן לפתוח את קובץ ה-PDF "' + file.name + '". יש לוודא שהקובץ אינו פגום או מוגן בסיסמה.');
       }
-      const pages = await mergedPdf.copyPages(sourcePdf, sourcePdf.getPageIndices());
-      pages.forEach((page) => mergedPdf.addPage(page));
+    }
+
+    if (pageSelections) {
+      if (!pageSelections.length || pageSelections.length > 200 ||
+          pageSelections.some((page) => !page || typeof page.fileId !== "string" ||
+            !fileIds.includes(page.fileId) || !Number.isInteger(page.pageNumber) || page.pageNumber < 1)) {
+        throw new Error("רשימת עמודי הסריקה אינה תקינה.");
+      }
+      for (const selection of pageSelections) {
+        const sourcePdf = sourcePdfs.get(selection.fileId);
+        if (!sourcePdf || selection.pageNumber > sourcePdf.getPageCount()) {
+          throw new Error("עמוד שנבחר אינו קיים עוד בקובץ הסריקה.");
+        }
+        const [page] = await mergedPdf.copyPages(sourcePdf, [selection.pageNumber - 1]);
+        mergedPdf.addPage(page);
+      }
+    } else {
+      for (const file of chosen) {
+        const sourcePdf = sourcePdfs.get(file.id)!;
+        const pages = await mergedPdf.copyPages(sourcePdf, sourcePdf.getPageIndices());
+        pages.forEach((page) => mergedPdf.addPage(page));
+      }
     }
     if (mergedPdf.getPageCount() === 0) throw new Error("קובצי הסריקה לא מכילים עמודים.");
     mergedPdf.setTitle(documentName);
