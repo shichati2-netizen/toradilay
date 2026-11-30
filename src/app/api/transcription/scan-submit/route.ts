@@ -27,7 +27,9 @@ export async function POST(req: Request) {
     const fileIds = pageSelections
       ? [...new Set(pageSelections.map((page) => page?.fileId))]
       : Array.isArray(body.fileIds) ? body.fileIds : [];
-    const documentName = String(body.documentName || "").replace(/[<>:"/\\\\|?*\\x00-\\x1F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+    const requestedDocumentName = String(body.documentName || "").replace(/[<>:"/\\\\|?*\\x00-\\x1F]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100);
+    const proofreadTargetFileId = String(body.proofreadTargetFileId || "").trim();
+    const isProofread = proofreadTargetFileId.length > 0;
     if (!/^\d{9}$/.test(studentId)) return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
     if (isProofread && !/^[A-Za-z0-9_-]{5,120}$/.test(proofreadTargetFileId)) return Response.json({ ok: false, error: "בחירת המסמך להגהה אינה תקינה." }, { status: 400 });
     if (!isProofread && requestedDocumentName.length < 2) return Response.json({ ok: false, error: "יש להזין שם מסמך תקין." }, { status: 400 });
