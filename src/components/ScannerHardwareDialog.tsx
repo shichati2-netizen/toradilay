@@ -50,7 +50,28 @@ export function ScannerHardwareDialog({
     }
   };
 
-  useEffect(() => { void loadDevices(); }, []);
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(async () => {
+      try {
+        if (!window.toradeliaDesktop?.listScanners) {
+          if (active) setError("חיבור הסורק זמין רק בתוכנת Windows המותקנת, ולא בדפדפן.");
+          return;
+        }
+        const result = await window.toradeliaDesktop.listScanners();
+        if (!active) return;
+        if (!result.ok) throw new Error(result.error || "איתור הסורקים נכשל.");
+        setDevices(result.devices || []);
+        setDeviceId(result.devices[0]?.id || "");
+        if (!result.devices?.length) setError("לא נמצא סורק WIA. בדוק שהסורק מחובר ושהתקן Windows שלו מותקן.");
+      } catch (reason) {
+        if (active) setError(reason instanceof Error ? reason.message : "לא ניתן לאתר סורקים.");
+      } finally {
+        if (active) setLoadingDevices(false);
+      }
+    });
+    return () => { active = false; };
+  }, []);
 
   const startScan = async () => {
     if (!deviceId || scanning) return;
