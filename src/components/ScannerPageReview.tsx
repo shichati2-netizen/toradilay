@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, CheckCircle2, Loader2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Plus, X } from "lucide-react";
 import type { TranscriptionDriveFile } from "@/lib/types";
 
 type ScanPage = {
@@ -126,12 +126,14 @@ export function ScannerPageReview({
             <div className="flex items-center justify-center gap-3 py-16 text-slate-300"><Loader2 className="h-6 w-6 animate-spin" /> מפענח את קובצי הסריקה לעמודים נפרדים…</div>
           ) : error ? (
             <p role="alert" className="rounded-xl bg-rose-500/10 p-4 text-center text-rose-200">{error}</p>
-          ) : pages.length === 0 ? (
-            <p className="py-12 text-center text-slate-300">לא נותרו עמודים בבחירה.</p>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {pages.map((page, index) => (
-                <article key={page.key} className="overflow-hidden rounded-2xl border border-white/10 bg-slate-950/70">
+            <>
+              {pages.length === 0 ? (
+                <p className="py-8 text-center text-slate-300">לא נותרו עמודים בבחירה. אפשר להוסיף עמודים מהרשימה שמתחת.</p>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {pages.map((page, index) => (
+                    <article key={page.key} className="overflow-hidden rounded-2xl border border-white/10 bg-slate-950/70">
                   <div className="flex items-center justify-between gap-2 p-3">
                     <span className="text-sm font-bold text-white">עמוד {index + 1}</span>
                     <span className="max-w-[65%] truncate text-xs text-slate-400" title={page.fileName}>{page.fileName} · מקור {page.pageNumber}</span>
@@ -155,8 +157,29 @@ export function ScannerPageReview({
                     </div>
                   </div>
                 </article>
-              ))}
-            </div>
+                  ))}
+                </div>
+              )}
+              {allPages.some((candidate) => !pages.some((selected) => selected.key === candidate.key)) && (
+                <section className="mt-6 rounded-2xl border border-dashed border-white/20 bg-white/[0.03] p-4">
+                  <h3 className="mb-3 text-sm font-bold text-white">עמודים זמינים להוספה</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {allPages.filter((candidate) => !pages.some((selected) => selected.key === candidate.key)).map((candidate) => (
+                      <button
+                        key={candidate.key}
+                        type="button"
+                        onClick={() => setPages((current) => [...current, candidate])}
+                        disabled={submitting || pages.length >= 200}
+                        className="inline-flex items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-100 hover:bg-emerald-500/20 disabled:opacity-40"
+                      >
+                        <Plus className="h-4 w-4" />
+                        {candidate.fileName} · עמוד {candidate.pageNumber}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
           )}
         </div>
         <footer className="flex flex-col gap-3 border-t border-white/10 p-4">
