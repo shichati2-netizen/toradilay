@@ -513,6 +513,9 @@ export interface TranscriptionStatusItem {
   createdAt: string;
   status: "pending" | "completed" | "failed";
   fileNames: string[];
+  purpose?: "initial" | "proofread";
+  targetFileId?: string;
+  targetFileName?: string;
   failureReason?: string;
 }
 export async function fetchTranscriptionAccess(studentId: string): Promise<TranscriptionAccess> {
