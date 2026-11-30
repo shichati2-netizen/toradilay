@@ -64,6 +64,8 @@ export function StudentFilesScreen({
   onCloseScanner,
   onRemoveScanFile,
   onMoveScanFile,
+  onSubmitScan,
+  submittingScan,
   autoLogoutSeconds,
   targetPath,
   targetDriveLetter,
@@ -101,6 +103,8 @@ export function StudentFilesScreen({
   onCloseScanner: () => void;
   onRemoveScanFile: (fileId: string) => void;
   onMoveScanFile: (fileId: string, direction: -1 | 1) => void;
+  onSubmitScan: (documentName: string) => void;
+  submittingScan: boolean;
   autoLogoutSeconds: number;
   targetPath: string;
   targetDriveLetter: string;
@@ -122,6 +126,7 @@ export function StudentFilesScreen({
 }) {
   const [timeLeft, setTimeLeft] = useState(autoLogoutSeconds);
   const [scanMenuOpen, setScanMenuOpen] = useState(false);
+  const [scanDocumentName, setScanDocumentName] = useState("");
   const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(handwritingAccessAllowed ? "folders" : "audio");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the selected subfolder when the student/access changes.
@@ -221,9 +226,22 @@ export function StudentFilesScreen({
               </div>
             )}
           </div>
-          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 p-4">
-            <span className="text-sm text-slate-300">{scannerFiles.length} עמודים בבחירה</span>
-            <button type="button" onClick={onCloseScanner} className="rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-slate-950 hover:bg-emerald-400">סיום בדיקה</button>
+          <footer className="flex flex-col gap-3 border-t border-white/10 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm text-slate-300">{scannerFiles.length} עמודים בבחירה</span>
+              <button type="button" onClick={onCloseScanner} disabled={submittingScan} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">סגירה</button>
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="min-w-[220px] flex-1 text-sm font-bold text-white">
+                שם המסמך
+                <input value={scanDocumentName} onChange={(event) => setScanDocumentName(event.target.value)} maxLength={100} placeholder="לדוגמה: מסמך סריקה" className="mt-1.5 h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white outline-none focus:border-emerald-400" />
+              </label>
+              <button type="button" onClick={() => onSubmitScan(scanDocumentName.trim())} disabled={submittingScan || scannerFiles.length === 0 || scanDocumentName.trim().length < 2} className="flex h-12 items-center gap-2 rounded-xl bg-emerald-500 px-5 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
+                {submittingScan ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                שלח לתמלול
+              </button>
+            </div>
+            <p className="text-xs text-slate-400">העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך</p>
           </footer>
         </section>
       </div>
