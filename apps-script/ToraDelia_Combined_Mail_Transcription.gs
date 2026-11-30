@@ -937,6 +937,18 @@ function handleIncomingHandwritingScan_(body) {
   }
 
   try {
+    // Re-check idempotency after acquiring the lock. Two simultaneous requests
+    // may both pass the optimistic check above; only the first may process mail.
+    const lockedPrior = props.getProperty(requestKey);
+    if (lockedPrior) {
+      try {
+        const saved = JSON.parse(lockedPrior);
+        return transcriptionJsonOutput_({ ok: true, duplicate: true, requestId: requestId, files: saved.files || [], folderId: saved.folderId || '' });
+      } catch (ignored) {
+        return transcriptionJsonOutput_({ ok: false, error: 'נמצאה בקשה קודמת שמצבה אינו תקין. פנה למנהל המערכת.' });
+      }
+    }
+
     const studentFolder = DriveApp.getFolderById(folderId);
     const sortFolder = getOrCreateFolder(studentFolder, 'מיון');
     const labelName = 'סריקת סורק - נשמרה';
