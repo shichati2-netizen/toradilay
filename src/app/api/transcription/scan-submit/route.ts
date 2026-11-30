@@ -1,0 +1,122 @@
+import crypto from "node:crypto";
+import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
+import { getHandwritingNameForStudent } from "@/lib/server/sheets";
+import { getOriginalFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
+import { addTranscriptionRequest, updateTranscriptionRequestStatus } from "@/lib/server/transcription-store";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 180;
+
+const RECIPIENT = "ocr+scan-4fhv8z3utwcadc87@ktavyad.com";
+const MAX_BYTES = 20 * 1024 * 1024;
+
+export async function POST(req: Request) {
+  let requestId = "";
+  try {
+    const body = await req.json() as { studentId?: string; fileIds?: string[]; documentName?: string };
+    const studentId = String(body.studentId || "").replace(/\\D/g, "");
+    const fileIds = Array.isArray(body.fileIds) ? body.fileIds : [];
+    const documentName = String(body.documentName || "").replace(/[<>:"/\\\\|?*\\x00-\\x1F]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100);
+    if (!/^\\d{9}$/.test(studentId)) return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
+    if (documentName.length < 2) return Response.json({ ok: false, error: "יש להזין שם מסמך תקין." }, { status: 400 });
+    if (!fileIds.length || fileIds.length > 20 || fileIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{5,120}$/.test(id))) {
+      return Response.json({ ok: false, error: "יש לבחור בין קובץ אחד ל-20 קובצי סריקה." }, { status: 400 });
+    }
+    if (new Set(fileIds).size !== fileIds.length) return Response.json({ ok: false, error: "נבחר קובץ כפול." }, { status: 400 });
+
+    const config = await getStoredConfig();
+    if (!isHandwritingAccessAllowed(studentId, config)) return Response.json({ ok: false, error: "אין הרשאה לשליחת סריקה בחשבון זה." }, { status: 403 });
+    if (config.localHandwritingSearchEnabled) return Response.json({ ok: false, error: "שליחת סריקה זמינה כרגע רק כאשר תיקיית כתב היד נמצאת ב-Google Drive." }, { status: 409 });
+    if (!config.transcriptionAppsScriptUrl || !config.transcriptionAppsScriptToken) return Response.json({ ok: false, error: "יש להגדיר חיבור Apps Script בהגדרות." }, { status: 503 });
+
+    const fullName = String(await getHandwritingNameForStudent(studentId) || "").replace(/\\s+/g, " ").trim();
+    if (!fullName) return Response.json({ ok: false, error: "לא נמצא שיוך שם לתלמיד." }, { status: 409 });
+    const root = await scrapeFolder(config.transcriptionHandwritingRootFolderId, { fresh: true });
+    if (!root.ok) throw new Error(root.authError || "לא ניתן לקרוא את תיקיית כתב היד.");
+    const studentFolder = root.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName(fullName));
+    if (!studentFolder) return Response.json({ ok: false, error: "תיקיית התלמיד לא נמצאה." }, { status: 404 });
+    const studentContents = await scrapeFolder(studentFolder.id, { fresh: true });
+    if (!studentContents.ok) throw new Error(studentContents.authError || "לא ניתן לקרוא את תיקיית התלמיד.");
+    const sortingFolder = studentContents.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName("מיון"));
+    if (!sortingFolder) return Response.json({ ok: false, error: "תיקיית המיון לא נמצאה." }, { status: 404 });
+    const sorting = await scrapeFolder(sortingFolder.id, { fresh: true });
+    if (!sorting.ok) throw new Error(sorting.authError || "לא ניתן לקרוא את תיקיית המיון.");
+
+    const chosen = fileIds.map((id) => {
+      const file = sorting.files.find((item) => item.id === id);
+      if (!file) throw new Error("קובץ שנבחר אינו נמצא עוד בתיקיית המיון. קלוט את הסריקה מחדש.");
+      if (file.mimeType !== "application/pdf" && !/\\.pdf$/i.test(file.name)) {
+        throw new Error("בשלב זה ניתן לשלוח קובצי PDF בלבד. יש לוודא שהסורק שומר את הסריקה כ-PDF.");
+      }
+      return file;
+    });
+
+    const attachments = [];
+    let totalBytes = 0;
+    for (let index = 0; index < chosen.length; index++) {
+      const file = chosen[index];
+      const buffer = await getOriginalFileBuffer(file.id, file.mimeType);
+      totalBytes += buffer.length;
+      if (!buffer.length || totalBytes > MAX_BYTES) throw new Error("הגודל הכולל של הסריקה חורג מ-20MB.");
+      attachments.push({
+        filename: studentId + (index ? "-" + (index + 1) : "") + ".pdf",
+        mimeType: "application/pdf",
+        base64: buffer.toString("base64"),
+      });
+    }
+
+    requestId = crypto.randomUUID();
+    addTranscriptionRequest({
+      id: requestId,
+      studentId,
+      folderId: studentFolder.id,
+      folderName: fullName,
+      source: "drive",
+      destinationPath: "",
+      kind: "handwriting",
+      model: "model1",
+      recipient: RECIPIENT,
+      createdAt: new Date().toISOString(),
+      status: "pending",
+      fileNames: attachments.map((item) => item.filename),
+    });
+
+    const response = await fetch(config.transcriptionAppsScriptUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "send",
+        token: config.transcriptionAppsScriptToken,
+        requestId,
+        studentId,
+        kind: "handwriting",
+        model: "model1",
+        recipient: RECIPIENT,
+        replySenders: {
+          audioModel1: config.transcriptionAudioModelOneReplyEmail,
+          audioModel2: config.transcriptionAudioModelTwoReplyEmail,
+          handwritingModel1: config.transcriptionHandwritingModelOneReplyEmail,
+          handwritingModel2: config.transcriptionHandwritingModelTwoReplyEmail,
+        },
+        folderId: studentFolder.id,
+        folderName: fullName,
+        attachments,
+      }),
+      redirect: "follow",
+      cache: "no-store",
+      signal: AbortSignal.timeout(150000),
+    });
+    const text = await response.text();
+    let result: { ok?: boolean; error?: string; requestId?: string };
+    try { result = JSON.parse(text) as typeof result; }
+    catch { throw new Error("Apps Script החזיר תשובה לא תקינה. יש לבדוק את פרסום הסקריפט."); }
+    if (!response.ok || result.ok !== true) throw new Error(result.error || "שליחת הסריקה נכשלה.");
+    if (result.requestId && result.requestId !== requestId) throw new Error("מזהה הבקשה שחזר אינו תואם.");
+    return Response.json({ ok: true, requestId, status: "pending", documentName, fileCount: attachments.length });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "שליחת הסריקה נכשלה.";
+    if (requestId) updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
+    console.error("[transcription/scan-submit] failed:", message);
+    return Response.json({ ok: false, error: message.slice(0, 500), requestId: requestId || undefined }, { status: 502 });
+  }
+}
