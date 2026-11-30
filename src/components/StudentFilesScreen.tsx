@@ -62,8 +62,10 @@ export function StudentFilesScreen({
   onScanNew,
   onScanProofread,
   scannerFiles,
+  scannerMode,
   onCloseScanner,
   onSubmitScan,
+  onSubmitProofread,
   submittingScan,
   autoLogoutSeconds,
   targetPath,
@@ -99,8 +101,10 @@ export function StudentFilesScreen({
   onScanNew: () => void;
   onScanProofread: () => void;
   scannerFiles: TranscriptionDriveFile[] | null;
+  scannerMode: "new" | "proofread";
   onCloseScanner: () => void;
   onSubmitScan: (documentName: string, pages: { fileId: string; pageNumber: number }[]) => void;
+  onSubmitProofread: (targetFileId: string, pages: { fileId: string; pageNumber: number }[]) => void;
   submittingScan: boolean;
   autoLogoutSeconds: number;
   targetPath: string;
@@ -183,8 +187,11 @@ export function StudentFilesScreen({
       <ScannerPageReview
         studentId={studentId}
         files={scannerFiles}
+        mode={scannerMode}
+        existingFiles={handwritingFiles}
         onClose={onCloseScanner}
         onSubmit={onSubmitScan}
+        onSubmitProofread={onSubmitProofread}
         submitting={submittingScan}
       />
     )}
