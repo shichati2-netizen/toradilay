@@ -548,6 +548,39 @@ export async function fetchHandwritingFolderApi(studentId: string): Promise<Hand
     return { needsAssociation: false, error: "שגיאת תקשורת בטעינת תיקיית כתב היד." };
   }
 }
+export async function startScannerIntakeApi(studentId: string): Promise<{
+  ok: boolean;
+  requestId?: string;
+  files?: TranscriptionDriveFile[];
+  studentName?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetch("/api/transcription/scan-incoming", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ studentId }),
+      cache: "no-store",
+    });
+    const data = await json<{
+      ok?: boolean;
+      requestId?: string;
+      files?: TranscriptionDriveFile[];
+      studentName?: string;
+      error?: string;
+    }>(res);
+    return {
+      ok: res.ok && data.ok === true,
+      requestId: data.requestId,
+      files: data.files ?? [],
+      studentName: data.studentName,
+      error: data.error,
+    };
+  } catch {
+    return { ok: false, error: "שגיאת תקשורת בעת פנייה לסורק." };
+  }
+}
+
 export async function saveHandwritingAssociationApi(
   studentId: string,
   fullName: string,
