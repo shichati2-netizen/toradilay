@@ -58,6 +58,8 @@ export function StudentFilesScreen({
   pendingTranscriptions,
   onTranscription,
   onOpenHandwriting,
+  onScanNew,
+  onScanProofread,
   autoLogoutSeconds,
   targetPath,
   targetDriveLetter,
@@ -89,6 +91,8 @@ export function StudentFilesScreen({
   pendingTranscriptions: number;
   onTranscription: () => void;
   onOpenHandwriting: () => void;
+  onScanNew: () => void;
+  onScanProofread: () => void;
   autoLogoutSeconds: number;
   targetPath: string;
   targetDriveLetter: string;
@@ -204,10 +208,10 @@ export function StudentFilesScreen({
             </FxButton>
             {scanMenuOpen && (
               <div role="menu" className="absolute end-0 top-full z-50 mt-2 min-w-48 overflow-hidden rounded-2xl border border-white/15 bg-slate-950 p-1.5 shadow-2xl">
-                <button type="button" role="menuitem" onClick={() => setScanMenuOpen(false)} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-right text-sm font-bold text-white transition hover:bg-white/10">
+                <button type="button" role="menuitem" onClick={() => { setScanMenuOpen(false); onScanNew(); }} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-right text-sm font-bold text-white transition hover:bg-white/10">
                   <FileText className="h-4 w-4 text-emerald-300" /><span>סריקה חדשה</span>
                 </button>
-                <button type="button" role="menuitem" onClick={() => setScanMenuOpen(false)} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-right text-sm font-bold text-white transition hover:bg-white/10">
+                <button type="button" role="menuitem" onClick={() => { setScanMenuOpen(false); onScanProofread(); }} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-right text-sm font-bold text-white transition hover:bg-white/10">
                   <PenLine className="h-4 w-4 text-amber-300" /><span>הגהה</span>
                 </button>
               </div>
