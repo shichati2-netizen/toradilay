@@ -2,14 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowUp, ArrowDown, CheckCircle2, Clock, Download, FileText, Folder, FolderOpen, Loader2,
-  LogOut, Mic, PenLine, Timer, Usb, Database, Printer, X
+  ArrowLeft, CheckCircle2, Clock, Download, FileText, Folder, FolderOpen, Loader2,
+  LogOut, Mic, PenLine, Timer, Usb, Database, Printer
 } from "lucide-react";
 import type { KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
 import { useFx } from "@/lib/client/fx";
 import { FileCard } from "./FileCard";
 import { FxButton } from "./FxButton";
 import { PdfTextPreview } from "./PdfTextPreview";
+import { ScannerPageReview } from "./ScannerPageReview";
 
 function CountdownRing({ timeLeft, total }: { timeLeft: number; total: number }) {
   const { on } = useFx();
@@ -103,7 +104,7 @@ export function StudentFilesScreen({
   onCloseScanner: () => void;
   onRemoveScanFile: (fileId: string) => void;
   onMoveScanFile: (fileId: string, direction: -1 | 1) => void;
-  onSubmitScan: (documentName: string) => void;
+  onSubmitScan: (documentName: string, pages: { fileId: string; pageNumber: number }[]) => void;
   submittingScan: boolean;
   autoLogoutSeconds: number;
   targetPath: string;
@@ -183,68 +184,13 @@ export function StudentFilesScreen({
   return (
     <>
     {scannerFiles && (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md sm:p-6">
-        <section dir="rtl" className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
-          <header className="flex items-center justify-between border-b border-white/10 p-4 sm:p-5">
-            <div>
-              <h2 className="text-xl font-black text-white">בדיקת עמודי הסריקה</h2>
-              <p className="mt-1 text-sm text-slate-400">אפשר להסיר עמודים ולשנות את הסדר לפני המשך התהליך</p>
-            </div>
-            <button type="button" onClick={onCloseScanner} aria-label="סגירה" className="rounded-xl p-2 text-slate-300 hover:bg-white/10"><X className="h-5 w-5" /></button>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            {scannerFiles.length === 0 ? (
-              <p className="py-12 text-center text-slate-300">לא נותרו עמודים בבחירה.</p>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {scannerFiles.map((file, index) => {
-                  const src = "/api/transcription/scan-file?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
-                  const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
-                  return (
-                    <article key={file.id} className="overflow-hidden rounded-2xl border border-white/10 bg-slate-950/70">
-                      <div className="flex items-center justify-between gap-2 p-3">
-                        <span className="text-sm font-bold text-white">עמוד {index + 1}</span>
-                        <span className="max-w-[65%] truncate text-xs text-slate-400" title={file.name}>{file.name}</span>
-                      </div>
-                      <div className="flex h-64 items-center justify-center bg-white">
-                        {isPdf ? (
-                          <iframe title={file.name} src={src + "#toolbar=0&navpanes=0"} className="h-full w-full" />
-                        ) : (
-                          <img src={src} alt={"תצוגת סריקה " + file.name} className="max-h-full max-w-full object-contain" />
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between gap-2 p-3">
-                        <div className="flex gap-2">
-                          <button type="button" onClick={() => onMoveScanFile(file.id, -1)} disabled={index === 0} aria-label="הזז למעלה" className="rounded-lg bg-white/10 p-2 text-white disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
-                          <button type="button" onClick={() => onMoveScanFile(file.id, 1)} disabled={index === scannerFiles.length - 1} aria-label="הזז למטה" className="rounded-lg bg-white/10 p-2 text-white disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
-                        </div>
-                        <button type="button" onClick={() => onRemoveScanFile(file.id)} className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"><X className="h-4 w-4" /> הסר עמוד</button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <footer className="flex flex-col gap-3 border-t border-white/10 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-sm text-slate-300">{scannerFiles.length} עמודים בבחירה</span>
-              <button type="button" onClick={onCloseScanner} disabled={submittingScan} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">סגירה</button>
-            </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="min-w-[220px] flex-1 text-sm font-bold text-white">
-                שם המסמך
-                <input value={scanDocumentName} onChange={(event) => setScanDocumentName(event.target.value)} maxLength={100} placeholder="לדוגמה: מסמך סריקה" className="mt-1.5 h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white outline-none focus:border-emerald-400" />
-              </label>
-              <button type="button" onClick={() => onSubmitScan(scanDocumentName.trim())} disabled={submittingScan || scannerFiles.length === 0 || scanDocumentName.trim().length < 2} className="flex h-12 items-center gap-2 rounded-xl bg-emerald-500 px-5 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
-                {submittingScan ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                שלח לתמלול
-              </button>
-            </div>
-            <p className="text-xs text-slate-400">העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך</p>
-          </footer>
-        </section>
-      </div>
+      <ScannerPageReview
+        studentId={studentId}
+        files={scannerFiles}
+        onClose={onCloseScanner}
+        onSubmit={onSubmitScan}
+        submitting={submittingScan}
+      />
     )}
     <div className="mx-auto flex w-full max-w-7xl flex-1 select-none flex-col gap-5 p-5">
       <div className="panel flex flex-wrap items-center justify-between gap-4 !rounded-2xl p-4">
