@@ -65,11 +65,14 @@ jobs:
       - name: Inspect scan form text positions
         run: node scripts/inspect-scan-form.mjs
 
+      - name: Validate populated Hebrew scan form
+        run: node scripts/test-scan-form-overlay.mjs
+
       - name: Render scan form preview for visual inspection
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq poppler-utils
-          pdftoppm -f 1 -l 1 -png -r 72 "טופס סריקה.pdf" /tmp/scan-form
+          pdftoppm -f 1 -l 1 -png -r 72 /tmp/scan-form-filled-test.pdf /tmp/scan-form
           echo "SCAN_FORM_PNG_BASE64_BEGIN"
           base64 -w0 /tmp/scan-form-1.png
           echo
