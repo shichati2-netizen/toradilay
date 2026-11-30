@@ -20,6 +20,8 @@ import {
   fetchHandwritingFolderApi,
   startScannerIntakeApi,
   submitScannerFilesApi,
+  uploadScannedPagesApi,
+  type DesktopScannerPage,
 } from "@/lib/client/api";
 import { Background } from "./Background";
 import { ExitModal } from "./ExitModal";
@@ -29,6 +31,7 @@ import { IdEntryScreen } from "./IdEntryScreen";
 import { PathLabel } from "./PathLabel";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
+import { ScannerHardwareDialog } from "./ScannerHardwareDialog";
 import { TranscriptionDialog } from "./TranscriptionDialog";
 import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { TorahLogo } from "./TorahLogo";
@@ -165,6 +168,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [handwritingFiles, setHandwritingFiles] = useState<TranscriptionDriveFile[]>([]);
   const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
   const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
+  const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
   const [submittingScan, setSubmittingScan] = useState(false);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
   const [handwritingLoading, setHandwritingLoading] = useState(false);
@@ -345,34 +349,24 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setTranscriptionKind("audio");
   }, []);
 
-  const handleStartScannerIntake = useCallback(async () => {
+  const handleStartScannerIntake = useCallback(() => {
     setScannerMode("new");
-    setHandwritingLoading(true);
     setHandwritingError(null);
-    addToast({
-      type: "info",
-      title: "מחפש סריקה חדשה",
-      message: "בודק הודעה חדשה מהסורק ושומר את הקבצים בתיקיית המיון.",
-    });
-    try {
-      const result = await startScannerIntakeApi(studentId);
-      if (!result.ok) {
-        setHandwritingError(result.error || "לא ניתן לקלוט את הסריקה.");
-        addToast({ type: "error", title: "קליטת הסריקה נכשלה", message: result.error || "לא נמצאה סריקה חדשה." });
-        return;
-      }
-      const receivedFiles = result.files || [];
-      setScannerFiles(receivedFiles);
-      const names = receivedFiles.map((file) => file.name).join(", ");
-      addToast({
-        type: "success",
-        title: "הסריקה נקלטה",
-        message: (result.files?.length || 0) + " קבצים נשמרו בתיקיית המיון: " + names,
-      });
-      setHandwritingError(null);
-    } finally {
-      setHandwritingLoading(false);
+    setScannerDialogOpen(true);
+  }, []);
+
+  const handleScannedPages = useCallback(async (pages: DesktopScannerPage[]) => {
+    const result = await uploadScannedPagesApi(studentId, pages);
+    if (!result.ok || !result.files?.length) {
+      throw new Error(result.error || "לא ניתן לשמור את עמודי הסריקה בתיקיית המיון.");
     }
+    setScannerFiles(result.files);
+    setScannerDialogOpen(false);
+    addToast({
+      type: "success",
+      title: "הסריקה נשמרה בתיקיית המיון",
+      message: result.files.length + " עמודים הועלו ל-Drive ומוכנים לבדיקה ולסידור.",
+    });
   }, [addToast, studentId]);
 
   const handleSubmitScan = useCallback(async (
@@ -433,11 +427,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const handleProofreadScan = useCallback(async () => {
     setHandwritingLoading(true);
     setHandwritingError(null);
-    addToast({
-      type: "info",
-      title: "הכנת הגהה",
-      message: "טוען את מסמכי התלמיד ומחפש את הסריקה האחרונה מהסורק.",
-    });
     try {
       const folderResult = await fetchHandwritingFolderApi(studentId);
       if (folderResult.quotaExceeded) {
@@ -455,20 +444,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         return;
       }
       setHandwritingFiles(folderResult.files);
-      const intake = await startScannerIntakeApi(studentId);
-      if (!intake.ok || !intake.files?.length) {
-        const message = intake.error || "לא נמצאה סריקה חדשה מהסורק.";
-        setHandwritingError(message);
-        addToast({ type: "error", title: "קליטת סריקת ההגהה נכשלה", message });
-        return;
-      }
       setScannerMode("proofread");
-      setScannerFiles(intake.files);
-      addToast({
-        type: "success",
-        title: "סריקת ההגהה נקלטה",
-        message: intake.files.length + " קובצי סריקה נקלטו. כעת בחר את המסמך הקיים שאליו תשויך ההגהה.",
-      });
+      setScannerDialogOpen(true);
     } catch (error) {
       const message = error instanceof Error ? error.message : "הכנת ההגהה נכשלה.";
       setHandwritingError(message);
@@ -529,6 +506,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setHandwritingFiles([]);
     setScannerFiles(null);
     setScannerMode("new");
+    setScannerDialogOpen(false);
     setHandwritingError(null);
     setHandwritingLoading(false);
     setErrorMessage(null);
@@ -799,6 +777,14 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           "--liquid-gel-glint-mid": (0.04 + 0.32 * gel).toFixed(2),
         } as CSSProperties}
       >
+        {scannerDialogOpen && (
+          <ScannerHardwareDialog
+            title={scannerMode === "proofread" ? "סריקת הגהה" : "סריקה חדשה"}
+            onClose={() => setScannerDialogOpen(false)}
+            onScanned={handleScannedPages}
+          />
+        )}
+
         <Background idle={isIdle} />
 
         {/* אזור לחיצה סודי זעיר לפתיחת הניהול; אפשר גם לפתוח עם F8 */}
