@@ -39,6 +39,64 @@ function CountdownRing({ timeLeft, total }: { timeLeft: number; total: number })
   );
 }
 
+
+type HandwritingDocumentGroup = {
+  key: string;
+  title: string;
+  wordFile?: TranscriptionDriveFile;
+  proofreadPdf?: TranscriptionDriveFile;
+  fallbackFile: TranscriptionDriveFile;
+};
+
+function isWordVersion(file: TranscriptionDriveFile): boolean {
+  return /\.(docx?)$/i.test(file.name) ||
+    file.mimeType === "application/msword" ||
+    file.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    file.mimeType === "application/vnd.google-apps.document";
+}
+
+function isPdfVersion(file: TranscriptionDriveFile): boolean {
+  return file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
+}
+
+function versionBaseName(name: string): string {
+  return name.replace(/\.[^.]+$/, "")
+    .replace(/\s*(?:[-_–—]\s*)?(?:סריקה|תמלול\s*ראשוני|הגהה(?:\s*\d+)?)\s*$/i, "")
+    .replace(/[\s_-]+$/g, "")
+    .trim();
+}
+
+function versionNumber(file: TranscriptionDriveFile): number {
+  const match = file.name.match(/הגהה\s*(\d+)/i);
+  return match ? Number(match[1]) : 0;
+}
+
+function latestByDate(files: TranscriptionDriveFile[]): TranscriptionDriveFile | undefined {
+  return [...files].sort((a, b) =>
+    String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || "")) ||
+    a.name.localeCompare(b.name, "he")
+  )[0];
+}
+
+function groupHandwritingDocuments(files: TranscriptionDriveFile[]): HandwritingDocumentGroup[] {
+  const groups = new Map<string, TranscriptionDriveFile[]>();
+  for (const file of files) {
+    const base = versionBaseName(file.name) || file.name.replace(/\.[^.]+$/, "");
+    const key = base.toLocaleLowerCase("he");
+    groups.set(key, [...(groups.get(key) || []), file]);
+  }
+  return [...groups.entries()].map(([key, items]) => {
+    const wordFile = latestByDate(items.filter(isWordVersion));
+    const proofreadPdfs = items.filter((file) => isPdfVersion(file) && /הגהה/i.test(file.name));
+    const proofreadPdf = [...proofreadPdfs].sort((a, b) =>
+      versionNumber(b) - versionNumber(a) ||
+      String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || ""))
+    )[0];
+    const fallbackFile = proofreadPdf || wordFile || latestByDate(items)!;
+    return { key, title: versionBaseName(fallbackFile.name) || fallbackFile.name.replace(/\.[^.]+$/, ""), wordFile, proofreadPdf, fallbackFile };
+  }).sort((a, b) => a.title.localeCompare(b.title, "he"));
+}
+
 function formatSize(bytes?: number) {
   if (!bytes) return "";
   if (bytes < 1024) return bytes + " B";
@@ -128,6 +186,7 @@ export function StudentFilesScreen({
   const [timeLeft, setTimeLeft] = useState(autoLogoutSeconds);
   const [scanMenuOpen, setScanMenuOpen] = useState(false);
   const [scanDocumentName, setScanDocumentName] = useState("");
+  const [printMenuDocumentId, setPrintMenuDocumentId] = useState<string | null>(null);
   const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(handwritingAccessAllowed ? "folders" : "audio");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the selected subfolder when the student/access changes.
@@ -345,22 +404,25 @@ export function StudentFilesScreen({
             <div className="panel mx-auto my-auto w-full max-w-xl p-8 text-center"><PenLine className="mx-auto mb-3 h-9 w-9 text-rose-300" /><p className="text-sm leading-relaxed text-rose-100">{handwritingError}</p></div>
           ) : handwritingFiles.length ? (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {handwritingFiles.map((file) => {
-                const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
+              {groupHandwritingDocuments(handwritingFiles).map((group) => {
+                const file = group.proofreadPdf || group.wordFile || group.fallbackFile;
+                const isPdf = isPdfVersion(file);
                 const ext = (file.name.match(/\.([^.]+)$/)?.[1] || (isPdf ? "pdf" : "docx")).toUpperCase();
-                const title = file.name.replace(/\.[^.]+$/, "");
+                const title = group.title;
                 const previewUrl =
                   "/api/transcription/handwriting-preview?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
+                const menuOpen = printMenuDocumentId === group.key;
                 return (
-                  <article key={file.id} className="panel flex h-full select-none flex-col rounded-3xl p-4">
+                  <article key={group.key} className="panel flex h-full select-none flex-col rounded-3xl p-4">
                     <div className="mb-3 flex items-start gap-3">
                       <div className={"flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border " + (isPdf ? "border-rose-300/20 bg-rose-400/10 text-rose-300" : "border-sky-300/20 bg-sky-400/10 text-sky-300")}>
                         <FileText className="h-5 w-5" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <h3 className="line-clamp-2 text-[15px] font-bold leading-snug text-white" title={file.name}>{title}</h3>
+                        <h3 className="line-clamp-2 text-[15px] font-bold leading-snug text-white" title={title}>{title}</h3>
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-slate-400">
                           <span className={"rounded px-1.5 py-px font-mono text-[10px] " + (isPdf ? "bg-rose-400/15 text-rose-200" : "bg-sky-400/15 text-sky-200")}>{ext}</span>
+                          {group.proofreadPdf ? <span className="text-emerald-200">גרסת הגהה עדכנית</span> : <span>תמלול ראשוני</span>}
                           {file.size ? <span>{formatSize(file.size)}</span> : null}
                           {file.modifiedTime ? <span>· עודכן {new Date(file.modifiedTime).toLocaleDateString("he-IL")}</span> : null}
                         </div>
@@ -368,26 +430,33 @@ export function StudentFilesScreen({
                     </div>
                     <div className="relative mb-3.5 h-64 w-full overflow-hidden rounded-xl bg-white ring-1 ring-white/10" aria-label={"תצוגה מקדימה של " + title}>
                       {isPdf ? (
-                        <PdfTextPreview
-                          src={handwritingUrl(file.id)}
-                          className="h-full w-full"
-                          title={"תצוגת טקסט: " + file.name}
-                        />
+                        <PdfTextPreview src={handwritingUrl(file.id)} className="h-full w-full" title={"תצוגת טקסט: " + file.name} />
                       ) : (
                         <iframe title={"תצוגה מקדימה: " + file.name} src={previewUrl} scrolling="no" className="h-full w-full border-0 bg-white" />
                       )}
                       <div className="absolute left-2 top-2 z-10 flex flex-col gap-1.5">
-                        {handwritingCopiedIds.has(file.id) && <span className="flex items-center gap-1 rounded-lg border border-emerald-300/50 bg-emerald-500/90 px-2 py-0.5 text-[11px] font-bold text-white shadow-lg"><CheckCircle2 className="h-3.5 w-3.5" /> הועתק</span>}
+                        {group.wordFile && handwritingCopiedIds.has(group.wordFile.id) && <span className="flex items-center gap-1 rounded-lg border border-emerald-300/50 bg-emerald-500/90 px-2 py-0.5 text-[11px] font-bold text-white shadow-lg"><CheckCircle2 className="h-3.5 w-3.5" /> הועתק</span>}
                       </div>
                     </div>
-                    <div className="mt-auto grid grid-cols-[1fr_1.45fr] gap-2.5">
-                      <FxButton variant="navy" disabled={handwritingPrintingId === file.id} onClick={() => onPrintHandwriting(file)} className="h-12 px-2 text-[13px] leading-tight">
-                        {handwritingPrintingId === file.id ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Printer className="h-4 w-4 shrink-0" />}
-                        <span>{handwritingPrintingId === file.id ? "שולח..." : "הדפסה"}</span>
-                      </FxButton>
-                      <FxButton variant={handwritingCopiedIds.has(file.id) ? "done" : "emerald"} disabled={handwritingCopyingId === file.id} onClick={() => onCopyHandwriting(file)} className="h-12 px-2 text-[13px] leading-tight" title={"העתק לדיסק און קי (כונן " + targetDriveLetter + ":)"}>
-                        {handwritingCopyingId === file.id ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Usb className="h-4 w-4 shrink-0" />}
-                        <span>{handwritingCopyingId === file.id ? "מעתיק..." : handwritingCopiedIds.has(file.id) ? "הועתק" : "העתק לדיסק און קי"}</span>
+                    <div className="mt-auto grid grid-cols-2 gap-2.5">
+                      <div className="relative">
+                        <FxButton variant="navy" disabled={handwritingPrintingId !== null} onClick={() => {
+                          if (group.wordFile && group.proofreadPdf) setPrintMenuDocumentId(menuOpen ? null : group.key);
+                          else onPrintHandwriting(group.proofreadPdf || group.wordFile || group.fallbackFile);
+                        }} className="h-12 w-full px-2 text-[13px] leading-tight">
+                          {handwritingPrintingId ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Printer className="h-4 w-4 shrink-0" />}
+                          <span>הדפסה</span>
+                        </FxButton>
+                        {menuOpen && group.wordFile && group.proofreadPdf && (
+                          <div className="absolute bottom-full z-30 mb-2 w-56 overflow-hidden rounded-xl border border-white/15 bg-slate-900 p-1 shadow-2xl">
+                            <button type="button" onClick={() => { setPrintMenuDocumentId(null); onPrintHandwriting(group.wordFile!); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10">הדפסה רגילה (Word)</button>
+                            <button type="button" onClick={() => { setPrintMenuDocumentId(null); onPrintHandwriting(group.proofreadPdf!); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10">הדפסת הגהה (PDF)</button>
+                          </div>
+                        )}
+                      </div>
+                      <FxButton variant={group.wordFile && handwritingCopiedIds.has(group.wordFile.id) ? "done" : "emerald"} disabled={!group.wordFile || handwritingCopyingId === group.wordFile.id} onClick={() => group.wordFile && onCopyHandwriting(group.wordFile)} className="h-12 px-2 text-[13px] leading-tight" title={"העתק קובץ Word לדיסק און קי (כונן " + targetDriveLetter + ":)"}>
+                        {group.wordFile && handwritingCopyingId === group.wordFile.id ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Usb className="h-4 w-4 shrink-0" />}
+                        <span>{group.wordFile && handwritingCopiedIds.has(group.wordFile.id) ? "הועתק" : "העתק Word ל-USB"}</span>
                       </FxButton>
                     </div>
                   </article>
