@@ -88,6 +88,9 @@ jobs:
           grep -q 'if (!isProofread) await appendScanFormPage' src/app/api/transcription/scan-submit/route.ts
           echo "Initial scan and proofread PDF paths found"
 
+      - name: Validate scanner integration invariants
+        run: node scripts/validate-scanner-integration.mjs
+
       - name: Run lint
         run: npm run lint
 
