@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { PDFDocument } from "pdf-lib";
+import { appendScanFormPage } from "@/lib/server/scan-form";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import { getOriginalFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
     });
 
     const mergedPdf = await PDFDocument.create();
+    await appendScanFormPage(mergedPdf, { studentName: fullName, studentId, documentName });
     let totalBytes = 0;
     const sourcePdfs = new Map<string, PDFDocument>();
     for (const file of chosen) {
