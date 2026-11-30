@@ -162,6 +162,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
   const [handwritingFiles, setHandwritingFiles] = useState<TranscriptionDriveFile[]>([]);
+  const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
   const [handwritingLoading, setHandwritingLoading] = useState(false);
   const [handwritingError, setHandwritingError] = useState<string | null>(null);
@@ -356,7 +357,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         addToast({ type: "error", title: "קליטת הסריקה נכשלה", message: result.error || "לא נמצאה סריקה חדשה." });
         return;
       }
-      const names = (result.files || []).map((file) => file.name).join(", ");
+      const receivedFiles = result.files || [];
+      setScannerFiles(receivedFiles);
+      const names = receivedFiles.map((file) => file.name).join(", ");
       addToast({
         type: "success",
         title: "הסריקה נקלטה",
@@ -367,6 +370,26 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       setHandwritingLoading(false);
     }
   }, [addToast, studentId]);
+
+  const handleCloseScanner = useCallback(() => {
+    setScannerFiles(null);
+  }, []);
+
+  const handleRemoveScanFile = useCallback((fileId: string) => {
+    setScannerFiles((current) => current ? current.filter((file) => file.id !== fileId) : current);
+  }, []);
+
+  const handleMoveScanFile = useCallback((fileId: string, direction: -1 | 1) => {
+    setScannerFiles((current) => {
+      if (!current) return current;
+      const index = current.findIndex((file) => file.id === fileId);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }, []);
 
   const handleProofreadScan = useCallback(() => {
     addToast({
@@ -741,6 +764,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     onOpenHandwriting={handleOpenHandwriting}
                     onScanNew={handleStartScannerIntake}
                     onScanProofread={handleProofreadScan}
+                    scannerFiles={scannerFiles}
+                    onCloseScanner={handleCloseScanner}
+                    onRemoveScanFile={handleRemoveScanFile}
+                    onMoveScanFile={handleMoveScanFile}
                     autoLogoutSeconds={active.autoLogoutSeconds}
                     targetPath={targetPath}
                     targetDriveLetter={active.targetDriveLetter}
