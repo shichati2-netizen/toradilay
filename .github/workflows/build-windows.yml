@@ -4,6 +4,12 @@ on:
   push:
     branches: ["**"]
   workflow_dispatch:
+    inputs:
+      build_portable:
+        description: "Build and upload the full portable Windows ZIP"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,6 +59,7 @@ jobs:
         run: npm run build:app
 
       - name: Download and verify portable SumatraPDF for PDF printing
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
         shell: pwsh
         run: |
           $version = "3.6.1"
@@ -71,9 +78,11 @@ jobs:
           Write-Host "Verified and staged SumatraPDF $version for bundled PDF printing."
 
       - name: Build unpacked Portable Windows application
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
         run: npx electron-builder --win --x64 --dir --publish never
 
       - name: Verify and package the complete Portable folder as ZIP
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
         shell: pwsh
         run: |
           $app = "dist-electron/win-unpacked"
@@ -99,6 +108,7 @@ jobs:
           Write-Host "ZIP size: $([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB"
 
       - name: Upload complete Portable ZIP artifact
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
         uses: actions/upload-artifact@v4
         with:
           name: Kinyan-Daat-Portable-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
