@@ -39,6 +39,26 @@ jobs:
       - name: Verify PDF merge dependency
         run: node -e "require.resolve('pdf-lib'); console.log('pdf-lib is installed')"
 
+      - name: Inspect scan and proofreading PDF templates
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import { PDFDocument } from "pdf-lib";
+          const files = ["טופס סריקה.pdf", "הוראות להגהה.pdf"];
+          for (const file of files) {
+            if (!fs.existsSync(file)) throw new Error(`Missing required PDF template: ${file}`);
+            const bytes = fs.readFileSync(file);
+            const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+            const fields = pdf.getForm().getFields();
+            console.log(JSON.stringify({
+              file,
+              bytes: bytes.length,
+              pages: pdf.getPageCount(),
+              acroFormFields: fields.map((field) => field.getName())
+            }, null, 2));
+          }
+          NODE
+
       - name: Verify scanner submit route uses PDF merge
         shell: bash
         run: |
