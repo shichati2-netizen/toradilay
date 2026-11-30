@@ -5,20 +5,20 @@ import { normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 export const dynamic = "force-dynamic";
 
 function cleanStudentId(value: unknown): string {
-  return String(value ?? "").replace(/\\D/g, "").slice(0, 12);
+  return String(value ?? "").replace(/\D/g, "").slice(0, 12);
 }
 
 function usableStudentName(value: unknown): string | null {
-  const name = String(value ?? "").replace(/\\s+/g, " ").trim().slice(0, 120);
+  const name = String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
   const parts = name.split(" ").filter((part) => part.length >= 2);
-  return parts.length >= 2 && /[\\p{L}]{2}/u.test(name) ? name : null;
+  return parts.length >= 2 && /[\p{L}]{2}/u.test(name) ? name : null;
 }
 
 export async function POST(req: Request) {
   try {
     const body = await req.json() as { studentId?: string };
     const studentId = cleanStudentId(body.studentId);
-    if (!/^\\d{9}$/.test(studentId)) {
+    if (!/^\d{9}$/.test(studentId)) {
       return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
     }
 
