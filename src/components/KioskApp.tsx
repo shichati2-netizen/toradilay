@@ -164,6 +164,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
   const [handwritingFiles, setHandwritingFiles] = useState<TranscriptionDriveFile[]>([]);
   const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
+  const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
   const [submittingScan, setSubmittingScan] = useState(false);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
   const [handwritingLoading, setHandwritingLoading] = useState(false);
@@ -345,6 +346,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, []);
 
   const handleStartScannerIntake = useCallback(async () => {
+    setScannerMode("new");
     setHandwritingLoading(true);
     setHandwritingError(null);
     addToast({
@@ -397,17 +399,84 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     }
   }, [addToast, scannerFiles, studentId, submittingScan]);
 
+  const handleSubmitProofread = useCallback(async (
+    targetFileId: string,
+    pages: Array<{ fileId: string; pageNumber: number }>,
+  ) => {
+    if (!scannerFiles?.length || !targetFileId || !pages.length || submittingScan) return;
+    setSubmittingScan(true);
+    try {
+      const result = await submitScannerFilesApi(studentId, pages, "", targetFileId);
+      if (!result.ok) {
+        addToast({ type: "error", title: "שליחת ההגהה נכשלה", message: result.error || "לא ניתן לשלוח את ההגהה." });
+        return;
+      }
+      setScannerFiles(null);
+      setPendingTranscriptions((count) => count + 1);
+      addToast({
+        type: "success",
+        title: "ההגהה נשלחה לתמלול",
+        message: "הסריקה נשלחה ללא טופס ושויכה למסמך " + (result.targetFileName || "") + ". מזהה בקשה: " + (result.requestId || ""),
+      });
+    } finally {
+      setSubmittingScan(false);
+    }
+  }, [addToast, scannerFiles, studentId, submittingScan]);
+
   const handleCloseScanner = useCallback(() => {
-    if (!submittingScan) setScannerFiles(null);
+    if (!submittingScan) {
+      setScannerFiles(null);
+      setScannerMode("new");
+    }
   }, [submittingScan]);
 
-  const handleProofreadScan = useCallback(() => {
+  const handleProofreadScan = useCallback(async () => {
+    setHandwritingLoading(true);
+    setHandwritingError(null);
     addToast({
       type: "info",
-      title: "מסלול הגהה",
-      message: "מסלול ההגהה עדיין לא חובר. הוא יתווסף לאחר השלמת קליטת הסריקה ותצוגת העמודים.",
+      title: "הכנת הגהה",
+      message: "טוען את מסמכי התלמיד ומחפש את הסריקה האחרונה מהסורק.",
     });
-  }, [addToast]);
+    try {
+      const folderResult = await fetchHandwritingFolderApi(studentId);
+      if (folderResult.quotaExceeded) {
+        addToast({ type: "error", title: "חריגה ממכסת Google", message: "לא ניתן לטעון כעת את מסמכי התלמיד. נסה שוב מאוחר יותר." });
+        return;
+      }
+      if (folderResult.needsAssociation) {
+        setHandwritingAssociationOpen(true);
+        return;
+      }
+      if (folderResult.error || folderResult.folderMissing || !folderResult.files?.length) {
+        const message = folderResult.error || folderResult.message || "לא נמצאו מסמכים קיימים בתיקיית התלמיד.";
+        setHandwritingError(message);
+        addToast({ type: "error", title: "לא ניתן להתחיל הגהה", message });
+        return;
+      }
+      setHandwritingFiles(folderResult.files);
+      const intake = await startScannerIntakeApi(studentId);
+      if (!intake.ok || !intake.files?.length) {
+        const message = intake.error || "לא נמצאה סריקה חדשה מהסורק.";
+        setHandwritingError(message);
+        addToast({ type: "error", title: "קליטת סריקת ההגהה נכשלה", message });
+        return;
+      }
+      setScannerMode("proofread");
+      setScannerFiles(intake.files);
+      addToast({
+        type: "success",
+        title: "סריקת ההגהה נקלטה",
+        message: intake.files.length + " קובצי סריקה נקלטו. כעת בחר את המסמך הקיים שאליו תשויך ההגהה.",
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "הכנת ההגהה נכשלה.";
+      setHandwritingError(message);
+      addToast({ type: "error", title: "הכנת ההגהה נכשלה", message });
+    } finally {
+      setHandwritingLoading(false);
+    }
+  }, [addToast, studentId]);
 
   const handleOpenHandwriting = useCallback(async () => {
     setHandwritingLoading(true);
@@ -458,6 +527,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setTranscriptionKind(null);
     setHandwritingAssociationOpen(false);
     setHandwritingFiles([]);
+    setScannerFiles(null);
+    setScannerMode("new");
     setHandwritingError(null);
     setHandwritingLoading(false);
     setErrorMessage(null);
@@ -775,8 +846,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     onScanNew={handleStartScannerIntake}
                     onScanProofread={handleProofreadScan}
                     scannerFiles={scannerFiles}
+                    scannerMode={scannerMode}
                     onCloseScanner={handleCloseScanner}
                     onSubmitScan={handleSubmitScan}
+                    onSubmitProofread={handleSubmitProofread}
                     submittingScan={submittingScan}
                     autoLogoutSeconds={active.autoLogoutSeconds}
                     targetPath={targetPath}
