@@ -60,6 +60,9 @@ jobs:
           }
           NODE
 
+      - name: Inspect scan form text positions
+        run: node scripts/inspect-scan-form.mjs
+
       - name: Verify scanner submit route uses PDF merge
         shell: bash
         run: |
