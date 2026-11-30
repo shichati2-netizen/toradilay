@@ -1,0 +1,59 @@
+name: Scanner pipeline validation
+
+on:
+  push:
+    branches:
+      - feature/scanner-stage-a-end-to-end
+    paths:
+      - "src/app/api/transcription/**"
+      - "src/components/**"
+      - "public/**"
+      - "*.pdf"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/scanner-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scanner-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-scanner:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Verify PDF merge dependency
+        run: node -e "require.resolve('pdf-lib'); console.log('pdf-lib is installed')"
+
+      - name: Verify scanner submit route uses PDF merge
+        shell: bash
+        run: |
+          grep -q 'PDFDocument.create' src/app/api/transcription/scan-submit/route.ts
+          grep -q 'copyPages' src/app/api/transcription/scan-submit/route.ts
+          echo "PDF merge implementation found"
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Run TypeScript checks
+        run: npm run typecheck
+
+      - name: Build application
+        run: npm run build:app
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
