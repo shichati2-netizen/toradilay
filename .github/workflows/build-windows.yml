@@ -47,6 +47,18 @@ jobs:
           node --check electron/main.cjs
           node --check electron/preload.cjs
 
+      - name: Validate Windows WIA scanner script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "electron/wia-scan.ps1"), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw "Windows WIA scanner script contains PowerShell syntax errors."
+          }
+          Write-Host "Windows WIA scanner script syntax is valid."
+
       - name: Set a unique application version for this build
         shell: pwsh
         run: |
