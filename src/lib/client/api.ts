@@ -671,3 +671,22 @@ export async function saveTranscriptionSettingsApi(
     return await json(res);
   } catch { return { ok: false, error: "שגיאת תקשורת בשמירת הגדרות התמלול." }; }
 }
+
+export async function submitScannerFilesApi(
+  studentId: string,
+  fileIds: string[],
+  documentName: string,
+): Promise<{ ok: boolean; requestId?: string; error?: string; fileCount?: number }> {
+  try {
+    const res = await fetch("/api/transcription/scan-submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ studentId, fileIds, documentName }),
+      cache: "no-store",
+    });
+    const data = await json<{ ok?: boolean; requestId?: string; error?: string; fileCount?: number }>(res);
+    return { ok: res.ok && data.ok === true, requestId: data.requestId, error: data.error, fileCount: data.fileCount };
+  } catch {
+    return { ok: false, error: "שגיאת תקשורת בעת שליחת הסריקה." };
+  }
+}
