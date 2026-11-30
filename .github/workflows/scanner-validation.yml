@@ -9,6 +9,7 @@ on:
       - "src/components/**"
       - "public/**"
       - "*.pdf"
+      - "docs/**"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/scanner-validation.yml"
