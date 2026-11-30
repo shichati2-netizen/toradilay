@@ -1026,6 +1026,12 @@ function handleTranscriptionSend_(body) {
     const recipient = normalizeRecipientEmail_(body.recipient);
     const folderId = String(body.folderId || '').slice(0, 200);
     const folderName = String(body.folderName || studentId).slice(0, 160);
+    // Keep request metadata for a future verified reply-correlation flow.
+    // Do not put these values in the OCR email until the provider contract is confirmed.
+    const purpose = body.purpose === 'initial' || body.purpose === 'proofread'
+      ? body.purpose : '';
+    const targetFileId = String(body.targetFileId || '').slice(0, 200);
+    const targetFileName = String(body.targetFileName || '').slice(0, 160);
     const attachmentsInput = Array.isArray(body.attachments) ? body.attachments : [];
 
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId)) {
@@ -1116,7 +1122,19 @@ function handleTranscriptionSend_(body) {
     saveTranscriptionReplyStatus_(requestId, {
       status: 'pending',
       savedFileNames: [],
-      error: ''
+      error: '',
+      request: {
+        kind: kind,
+        model: model,
+        purpose: purpose,
+        studentId: studentId,
+        folderId: folderId,
+        folderName: folderName,
+        targetFileId: targetFileId,
+        targetFileName: targetFileName,
+        recipient: recipient,
+        createdAt: new Date().toISOString()
+      }
     });
     return transcriptionJsonOutput_({
       ok: true,
@@ -1269,6 +1287,21 @@ function saveTranscriptionReplyStatus_(requestId, value) {
     error: String(value.error || '').slice(0, 500),
     updatedAt: new Date().toISOString()
   };
+  if (value.request && typeof value.request === 'object') {
+    const request = value.request;
+    record.request = {
+      kind: String(request.kind || '').slice(0, 30),
+      model: String(request.model || '').slice(0, 30),
+      purpose: request.purpose === 'initial' || request.purpose === 'proofread' ? request.purpose : '',
+      studentId: String(request.studentId || '').replace(/\\D/g, '').slice(0, 9),
+      folderId: String(request.folderId || '').slice(0, 200),
+      folderName: String(request.folderName || '').slice(0, 160),
+      targetFileId: String(request.targetFileId || '').slice(0, 200),
+      targetFileName: String(request.targetFileName || '').slice(0, 160),
+      recipient: String(request.recipient || '').slice(0, 254),
+      createdAt: String(request.createdAt || '').slice(0, 40)
+    };
+  }
   PropertiesService.getScriptProperties()
     .setProperty(transcriptionStatusKey_(requestId), JSON.stringify(record));
 }
