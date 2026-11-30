@@ -676,16 +676,17 @@ export async function submitScannerFilesApi(
   studentId: string,
   pages: Array<{ fileId: string; pageNumber: number }>,
   documentName: string,
-): Promise<{ ok: boolean; requestId?: string; error?: string; fileCount?: number }> {
+  proofreadTargetFileId?: string,
+): Promise<{ ok: boolean; requestId?: string; error?: string; fileCount?: number; purpose?: "initial" | "proofread"; targetFileName?: string }> {
   try {
     const res = await fetch("/api/transcription/scan-submit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ studentId, pageSelections: pages, documentName }),
+      body: JSON.stringify({ studentId, pageSelections: pages, documentName, proofreadTargetFileId }),
       cache: "no-store",
     });
-    const data = await json<{ ok?: boolean; requestId?: string; error?: string; fileCount?: number }>(res);
-    return { ok: res.ok && data.ok === true, requestId: data.requestId, error: data.error, fileCount: data.fileCount };
+    const data = await json<{ ok?: boolean; requestId?: string; error?: string; fileCount?: number; purpose?: "initial" | "proofread"; targetFileName?: string }>(res);
+    return { ok: res.ok && data.ok === true, requestId: data.requestId, error: data.error, fileCount: data.fileCount, purpose: data.purpose, targetFileName: data.targetFileName };
   } catch {
     return { ok: false, error: "שגיאת תקשורת בעת שליחת הסריקה." };
   }
