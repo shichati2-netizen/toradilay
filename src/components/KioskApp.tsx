@@ -19,6 +19,7 @@ import {
   fetchTranscriptionAccess,
   fetchHandwritingFolderApi,
   startScannerIntakeApi,
+  submitScannerFilesApi,
 } from "@/lib/client/api";
 import { Background } from "./Background";
 import { ExitModal } from "./ExitModal";
@@ -163,6 +164,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
   const [handwritingFiles, setHandwritingFiles] = useState<TranscriptionDriveFile[]>([]);
   const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
+  const [submittingScan, setSubmittingScan] = useState(false);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
   const [handwritingLoading, setHandwritingLoading] = useState(false);
   const [handwritingError, setHandwritingError] = useState<string | null>(null);
@@ -371,9 +373,30 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     }
   }, [addToast, studentId]);
 
+  const handleSubmitScan = useCallback(async (documentName: string) => {
+    if (!scannerFiles?.length || submittingScan) return;
+    setSubmittingScan(true);
+    try {
+      const result = await submitScannerFilesApi(studentId, scannerFiles.map((file) => file.id), documentName);
+      if (!result.ok) {
+        addToast({ type: "error", title: "שליחת הסריקה נכשלה", message: result.error || "לא ניתן לשלוח את הסריקה." });
+        return;
+      }
+      setScannerFiles(null);
+      setPendingTranscriptions((count) => count + 1);
+      addToast({
+        type: "success",
+        title: "הסריקה נשלחה לתמלול",
+        message: (result.fileCount || scannerFiles.length) + " קובצי PDF נשלחו. מזהה בקשה: " + (result.requestId || ""),
+      });
+    } finally {
+      setSubmittingScan(false);
+    }
+  }, [addToast, scannerFiles, studentId, submittingScan]);
+
   const handleCloseScanner = useCallback(() => {
-    setScannerFiles(null);
-  }, []);
+    if (!submittingScan) setScannerFiles(null);
+  }, [submittingScan]);
 
   const handleRemoveScanFile = useCallback((fileId: string) => {
     setScannerFiles((current) => current ? current.filter((file) => file.id !== fileId) : current);
@@ -768,6 +791,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     onCloseScanner={handleCloseScanner}
                     onRemoveScanFile={handleRemoveScanFile}
                     onMoveScanFile={handleMoveScanFile}
+                    onSubmitScan={handleSubmitScan}
+                    submittingScan={submittingScan}
                     autoLogoutSeconds={active.autoLogoutSeconds}
                     targetPath={targetPath}
                     targetDriveLetter={active.targetDriveLetter}
