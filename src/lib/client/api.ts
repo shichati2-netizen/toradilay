@@ -694,3 +694,27 @@ export async function submitScannerFilesApi(
     return { ok: false, error: "שגיאת תקשורת בעת שליחת הסריקה." };
   }
 }
+
+export interface DesktopScannerPage {
+  name: string;
+  mimeType: "image/jpeg" | "image/png";
+  base64: string;
+}
+
+export async function uploadScannedPagesApi(
+  studentId: string,
+  pages: DesktopScannerPage[],
+): Promise<{ ok: boolean; requestId?: string; files?: TranscriptionDriveFile[]; studentName?: string; error?: string }> {
+  try {
+    const res = await fetch("/api/transcription/scan-upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ studentId, pages }),
+      cache: "no-store",
+    });
+    const data = await json<{ ok?: boolean; requestId?: string; files?: TranscriptionDriveFile[]; studentName?: string; error?: string }>(res);
+    return { ok: res.ok && data.ok === true, requestId: data.requestId, files: data.files ?? [], studentName: data.studentName, error: data.error };
+  } catch {
+    return { ok: false, error: "שגיאת תקשורת בעת העלאת עמודי הסריקה ל-Drive." };
+  }
+}
