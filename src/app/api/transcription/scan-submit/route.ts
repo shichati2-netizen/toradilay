@@ -14,10 +14,10 @@ export async function POST(req: Request) {
   let requestId = "";
   try {
     const body = await req.json() as { studentId?: string; fileIds?: string[]; documentName?: string };
-    const studentId = String(body.studentId || "").replace(/\\D/g, "");
+    const studentId = String(body.studentId || "").replace(/\D/g, "");
     const fileIds = Array.isArray(body.fileIds) ? body.fileIds : [];
-    const documentName = String(body.documentName || "").replace(/[<>:"/\\\\|?*\\x00-\\x1F]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100);
-    if (!/^\\d{9}$/.test(studentId)) return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
+    const documentName = String(body.documentName || "").replace(/[<>:"/\\\\|?*\\x00-\\x1F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+    if (!/^\d{9}$/.test(studentId)) return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
     if (documentName.length < 2) return Response.json({ ok: false, error: "יש להזין שם מסמך תקין." }, { status: 400 });
     if (!fileIds.length || fileIds.length > 20 || fileIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{5,120}$/.test(id))) {
       return Response.json({ ok: false, error: "יש לבחור בין קובץ אחד ל-20 קובצי סריקה." }, { status: 400 });
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
     if (config.localHandwritingSearchEnabled) return Response.json({ ok: false, error: "שליחת סריקה זמינה כרגע רק כאשר תיקיית כתב היד נמצאת ב-Google Drive." }, { status: 409 });
     if (!config.transcriptionAppsScriptUrl || !config.transcriptionAppsScriptToken) return Response.json({ ok: false, error: "יש להגדיר חיבור Apps Script בהגדרות." }, { status: 503 });
 
-    const fullName = String(await getHandwritingNameForStudent(studentId) || "").replace(/\\s+/g, " ").trim();
+    const fullName = String(await getHandwritingNameForStudent(studentId) || "").replace(/\s+/g, " ").trim();
     if (!fullName) return Response.json({ ok: false, error: "לא נמצא שיוך שם לתלמיד." }, { status: 409 });
     const root = await scrapeFolder(config.transcriptionHandwritingRootFolderId, { fresh: true });
     if (!root.ok) throw new Error(root.authError || "לא ניתן לקרוא את תיקיית כתב היד.");
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
     const chosen = fileIds.map((id) => {
       const file = sorting.files.find((item) => item.id === id);
       if (!file) throw new Error("קובץ שנבחר אינו נמצא עוד בתיקיית המיון. קלוט את הסריקה מחדש.");
-      if (file.mimeType !== "application/pdf" && !/\\.pdf$/i.test(file.name)) {
+      if (file.mimeType !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
         throw new Error("בשלב זה ניתן לשלוח קובצי PDF בלבד. יש לוודא שהסורק שומר את הסריקה כ-PDF.");
       }
       return file;
