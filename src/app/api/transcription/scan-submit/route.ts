@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { PDFDocument } from "pdf-lib";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import { getOriginalFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
@@ -51,19 +52,34 @@ export async function POST(req: Request) {
       return file;
     });
 
-    const attachments = [];
+    const mergedPdf = await PDFDocument.create();
     let totalBytes = 0;
-    for (let index = 0; index < chosen.length; index++) {
-      const file = chosen[index];
+    for (const file of chosen) {
       const buffer = await getOriginalFileBuffer(file.id, file.mimeType);
       totalBytes += buffer.length;
-      if (!buffer.length || totalBytes > MAX_BYTES) throw new Error("הגודל הכולל של הסריקה חורג מ-20MB.");
-      attachments.push({
-        filename: studentId + (index ? "-" + (index + 1) : "") + ".pdf",
-        mimeType: "application/pdf",
-        base64: buffer.toString("base64"),
-      });
+      if (!buffer.length || totalBytes > MAX_BYTES) {
+        throw new Error("הגודל הכולל של הסריקה חורג מ-20MB.");
+      }
+      let sourcePdf: PDFDocument;
+      try {
+        sourcePdf = await PDFDocument.load(buffer, { updateMetadata: false });
+      } catch {
+        throw new Error('לא ניתן לפתוח את קובץ ה-PDF "' + file.name + '". יש לוודא שהקובץ אינו פגום או מוגן בסיסמה.');
+      }
+      const pages = await mergedPdf.copyPages(sourcePdf, sourcePdf.getPageIndices());
+      pages.forEach((page) => mergedPdf.addPage(page));
     }
+    if (mergedPdf.getPageCount() === 0) throw new Error("קובצי הסריקה לא מכילים עמודים.");
+    mergedPdf.setTitle(documentName);
+    mergedPdf.setAuthor(fullName);
+    mergedPdf.setSubject("סריקה לתמלול | " + studentId + " | " + documentName);
+    const mergedBytes = await mergedPdf.save({ useObjectStreams: true });
+    if (mergedBytes.length > MAX_BYTES) throw new Error("קובץ ה-PDF המאוחד חורג מ-20MB.");
+    const attachments = [{
+      filename: studentId + ".pdf",
+      mimeType: "application/pdf",
+      base64: Buffer.from(mergedBytes).toString("base64"),
+    }];
 
     requestId = crypto.randomUUID();
     addTranscriptionRequest({
