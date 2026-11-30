@@ -387,7 +387,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       addToast({
         type: "success",
         title: "הסריקה נשלחה לתמלול",
-        message: (result.fileCount || scannerFiles.length) + " קובצי PDF נשלחו. מזהה בקשה: " + (result.requestId || ""),
+        message: "מסמך PDF מאוחד עם " + scannerFiles.length + " קובצי סריקה נשלח. מזהה בקשה: " + (result.requestId || ""),
       });
     } finally {
       setSubmittingScan(false);
