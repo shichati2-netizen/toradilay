@@ -20,6 +20,7 @@ export async function POST(req: Request) {
       fileIds?: string[];
       pageSelections?: Array<{ fileId: string; pageNumber: number }>;
       documentName?: string;
+      proofreadTargetFileId?: string;
     };
     const studentId = String(body.studentId || "").replace(/\\D/g, "");
     const pageSelections = Array.isArray(body.pageSelections) ? body.pageSelections : null;
@@ -28,7 +29,8 @@ export async function POST(req: Request) {
       : Array.isArray(body.fileIds) ? body.fileIds : [];
     const documentName = String(body.documentName || "").replace(/[<>:"/\\\\|?*\\x00-\\x1F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
     if (!/^\d{9}$/.test(studentId)) return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
-    if (documentName.length < 2) return Response.json({ ok: false, error: "יש להזין שם מסמך תקין." }, { status: 400 });
+    if (isProofread && !/^[A-Za-z0-9_-]{5,120}$/.test(proofreadTargetFileId)) return Response.json({ ok: false, error: "בחירת המסמך להגהה אינה תקינה." }, { status: 400 });
+    if (!isProofread && requestedDocumentName.length < 2) return Response.json({ ok: false, error: "יש להזין שם מסמך תקין." }, { status: 400 });
     if (!fileIds.length || fileIds.length > 20 || fileIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{5,120}$/.test(id))) {
       return Response.json({ ok: false, error: "יש לבחור בין קובץ אחד ל-20 קובצי סריקה." }, { status: 400 });
     }
@@ -47,6 +49,19 @@ export async function POST(req: Request) {
     if (!studentFolder) return Response.json({ ok: false, error: "תיקיית התלמיד לא נמצאה." }, { status: 404 });
     const studentContents = await scrapeFolder(studentFolder.id, { fresh: true });
     if (!studentContents.ok) throw new Error(studentContents.authError || "לא ניתן לקרוא את תיקיית התלמיד.");
+    const proofreadTarget = isProofread
+      ? studentContents.files.find((item) => item.id === proofreadTargetFileId)
+      : null;
+    if (isProofread && (!proofreadTarget || !(
+      proofreadTarget.mimeType === "application/pdf" ||
+      proofreadTarget.mimeType === "application/msword" ||
+      proofreadTarget.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      proofreadTarget.mimeType === "application/vnd.google-apps.document" ||
+      /\\.(pdf|docx?)$/i.test(proofreadTarget.name)
+    ))) {
+      return Response.json({ ok: false, error: "המסמך שנבחר להגהה אינו נמצא בתיקיית התלמיד או שסוגו אינו נתמך." }, { status: 404 });
+    }
+    const documentName = isProofread ? String(proofreadTarget?.name || "מסמך להגהה") : requestedDocumentName;
     const sortingFolder = studentContents.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName("מיון"));
     if (!sortingFolder) return Response.json({ ok: false, error: "תיקיית המיון לא נמצאה." }, { status: 404 });
     const sorting = await scrapeFolder(sortingFolder.id, { fresh: true });
@@ -64,7 +79,7 @@ export async function POST(req: Request) {
     });
 
     const mergedPdf = await PDFDocument.create();
-    await appendScanFormPage(mergedPdf, { studentName: fullName, studentId, documentName });
+    if (!isProofread) await appendScanFormPage(mergedPdf, { studentName: fullName, studentId, documentName });
     let totalBytes = 0;
     const sourcePdfs = new Map<string, PDFDocument>();
     for (const file of chosen) {
@@ -138,6 +153,9 @@ export async function POST(req: Request) {
       createdAt: new Date().toISOString(),
       status: "pending",
       fileNames: attachments.map((item) => item.filename),
+      purpose: isProofread ? "proofread" : "initial",
+      targetFileId: isProofread ? proofreadTargetFileId : undefined,
+      targetFileName: isProofread ? documentName : undefined,
     });
 
     const response = await fetch(config.transcriptionAppsScriptUrl, {
@@ -150,6 +168,9 @@ export async function POST(req: Request) {
         studentId,
         kind: "handwriting",
         model: "model1",
+        purpose: isProofread ? "proofread" : "initial",
+        targetFileId: isProofread ? proofreadTargetFileId : undefined,
+        targetFileName: isProofread ? documentName : undefined,
         recipient: RECIPIENT,
         replySenders: {
           audioModel1: config.transcriptionAudioModelOneReplyEmail,
@@ -171,7 +192,7 @@ export async function POST(req: Request) {
     catch { throw new Error("Apps Script החזיר תשובה לא תקינה. יש לבדוק את פרסום הסקריפט."); }
     if (!response.ok || result.ok !== true) throw new Error(result.error || "שליחת הסריקה נכשלה.");
     if (result.requestId && result.requestId !== requestId) throw new Error("מזהה הבקשה שחזר אינו תואם.");
-    return Response.json({ ok: true, requestId, status: "pending", documentName, fileCount: attachments.length });
+    return Response.json({ ok: true, requestId, status: "pending", documentName, purpose: isProofread ? "proofread" : "initial", targetFileName: isProofread ? documentName : undefined, fileCount: attachments.length });
   } catch (error) {
     const message = error instanceof Error ? error.message : "שליחת הסריקה נכשלה.";
     if (requestId) updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
