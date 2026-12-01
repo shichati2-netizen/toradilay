@@ -17,7 +17,7 @@ function Set-WiaProperty($bag, [int]$id, $value) {
   if ($null -ne $property) { try { $property.Value = $value; return $true } catch {} }
   return $false
 }
-function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 100) {
+function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 100, [int]$FrameIndex = 0) {
   $header = New-Object byte[] 3
   $stream = [System.IO.File]::OpenRead($Source)
   try {
@@ -33,6 +33,9 @@ function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 10
   Add-Type -AssemblyName System.Drawing
   $bitmap = [System.Drawing.Image]::FromFile($Source)
   try {
+    if ($FrameIndex -gt 0) {
+      [void]$bitmap.SelectActiveFrame([System.Drawing.Imaging.FrameDimension]::Page, $FrameIndex)
+    }
     if ($ScalePercent -eq 100) {
       $bitmap.Save($Target, [System.Drawing.Imaging.ImageFormat]::Jpeg)
       return
@@ -54,6 +57,20 @@ function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 10
   } finally {
     $bitmap.Dispose()
   }
+}
+function Find-WiaFeeder($items) {
+  $feederCategory = "{FE131934-F84C-42AD-8DA4-6129CDDD7288}"
+  foreach ($candidate in $items) {
+    try {
+      $category = Get-WiaProperty $candidate.Properties 4125
+      if ($null -ne $category -and [string]$category.Value -eq $feederCategory) {
+        return $candidate
+      }
+    } catch {
+      # Legacy automation drivers may not marshal the WIA 2 item category.
+    }
+  }
+  return $null
 }
 try {
   $manager = New-Object -ComObject WIA.DeviceManager
@@ -77,17 +94,29 @@ try {
   $device = $info.Connect()
   if ($device.Items.Count -lt 1) { throw "הסורק לא הציג מקור סריקה זמין." }
   $item = $device.Items.Item(1)
-  $props = $item.Properties
-  [void](Set-WiaProperty $props 6147 300)
-  [void](Set-WiaProperty $props 6148 300)
   $duplexRequested = ($Duplex -eq "true")
   $feederEnabled = $false
   $duplexEnabled = $false
-  $handling = Get-WiaProperty $device.Properties 3088
+  $itemHandling = $null
+  if ($duplexRequested) {
+    $feeder = Find-WiaFeeder $device.Items
+    if ($null -ne $feeder) {
+      $item = $feeder
+      $itemHandling = Get-WiaProperty $item.Properties 3088
+    }
+  }
+  $props = $item.Properties
+  [void](Set-WiaProperty $props 6147 300)
+  [void](Set-WiaProperty $props 6148 300)
+  $handling = $itemHandling
+  if ($null -eq $handling) { $handling = Get-WiaProperty $device.Properties 3088 }
   if ($null -ne $handling) {
     try {
       $desired = 1
-      if ($duplexRequested) { $desired = 5 }
+      if ($duplexRequested) {
+        $desired = 5 # Legacy device-level flags: FEEDER | DUPLEX.
+        if ($null -ne $itemHandling) { $desired = 4 } # Feeder item is already the selected source.
+      }
       $handling.Value = $desired
       if ($duplexRequested -and (([int]$handling.Value -band 4) -eq 0)) { throw "הדרייבר לא הפעיל את מצב הסריקה הדו-צדדית." }
       $feederEnabled = $true
@@ -99,9 +128,11 @@ try {
     throw "הסורק אינו מדווח על תמיכה בהגדרת דו-צדדי דרך WIA."
   }
   $format = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"
+  if ($duplexEnabled) { $format = "{00000000-0000-0000-0000-000000000000}" }
   $files = @()
   $maxPages = 200
-  for ($page = 1; $page -le $maxPages; $page++) {
+  while ($files.Count -lt $maxPages) {
+    $page = $files.Count + 1
     try {
       $image = $item.Transfer($format)
     } catch {
@@ -111,8 +142,6 @@ try {
       throw ("הסריקה נעצרה בעמוד {0}: {1}" -f $page, $cause.Message)
     }
 
-    $name = ("scan-{0:D3}.jpg" -f $page)
-    $path = Join-Path $OutputDirectory $name
     $rawPath = Join-Path $OutputDirectory ("raw-{0:D3}.img" -f $page)
     try {
       [void]$image.SaveFile($rawPath)
@@ -120,13 +149,29 @@ try {
       throw ("לא ניתן לשמור את עמוד הסריקה {0}: {1}" -f $page, $_.Exception.Message)
     }
     try {
-      Save-ScanJpeg $rawPath $path $Scale
+      $frameCount = 1
+      if ($duplexEnabled) {
+        Add-Type -AssemblyName System.Drawing
+        $capture = [System.Drawing.Image]::FromFile($rawPath)
+        try {
+          $pageDimension = [System.Drawing.Imaging.FrameDimension]::Page
+          if ($capture.FrameDimensionsList -contains $pageDimension.Guid) {
+            $frameCount = $capture.GetFrameCount($pageDimension)
+          }
+        } finally { $capture.Dispose() }
+      }
+      if ($files.Count + $frameCount -gt $maxPages) { throw "הסריקה כוללת יותר מ־200 עמודים." }
+      for ($frame = 0; $frame -lt $frameCount; $frame++) {
+        $name = "scan-{0:D3}.jpg" -f ($files.Count + 1)
+        $path = Join-Path $OutputDirectory $name
+        Save-ScanJpeg $rawPath $path $Scale $frame
+        $files += @{ name = $name }
+      }
     } catch {
       throw ("לא ניתן להמיר את עמוד הסריקה {0} ל-JPEG: {1}" -f $page, $_.Exception.Message)
     } finally {
       Remove-Item -LiteralPath $rawPath -ErrorAction SilentlyContinue
     }
-    $files += @{ name = $name }
     if (-not $feederEnabled) { break }
   }
   if ($files.Count -eq 0) { throw "לא התקבלו עמודים מהסורק." }
