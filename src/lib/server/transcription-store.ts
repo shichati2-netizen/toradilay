@@ -60,6 +60,7 @@ function writeAll(items: TranscriptionRequestRecord[]) {
 
 export function addTranscriptionRequest(record: TranscriptionRequestRecord) {
   const items = readAll();
+  if (items.some((item) => item.id === record.id)) return;
   items.push(record);
   writeAll(items);
 }

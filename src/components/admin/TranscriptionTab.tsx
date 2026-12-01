@@ -6,6 +6,7 @@ import type { TranscriptionSettings, TranscriptionSettingsInput } from "@/lib/ty
 import {
   fetchTranscriptionSettingsApi,
   saveTranscriptionSettingsApi,
+  testScanConnectionApi,
   saveTranscriptionHandwritingDriveAccountApi,
   testTranscriptionHandwritingDriveAccessApi,
 } from "@/lib/client/api";
@@ -38,6 +39,8 @@ export function TranscriptionTab({ pin }: { pin: string }) {
   const [handwritingAllowedIdsText, setHandwritingAllowedIdsText] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testingScanConnection, setTestingScanConnection] = useState(false);
+  const [scanConnection, setScanConnection] = useState<{ ok: boolean; error?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [handwritingDriveJson, setHandwritingDriveJson] = useState("");
@@ -66,12 +69,14 @@ export function TranscriptionTab({ pin }: { pin: string }) {
 
   const update = (patch: Partial<TranscriptionSettings>) => {
     setSettings((current) => ({ ...current, ...patch }));
+    setScanConnection(null);
     setSaved(false);
     setError(null);
   };
 
   const save = async () => {
     setSaving(true);
+    setScanConnection(null);
     setError(null);
     setSaved(false);
     const input: TranscriptionSettingsInput = {
@@ -102,6 +107,13 @@ export function TranscriptionTab({ pin }: { pin: string }) {
     setAppsScriptToken("");
     setSaved(true);
     setError(result.settings.saveWarning || null);
+  };
+
+  const testScanConnection = async () => {
+    setTestingScanConnection(true);
+    setScanConnection(null);
+    setScanConnection(await testScanConnectionApi(pin));
+    setTestingScanConnection(false);
   };
 
   const saveHandwritingDriveAccount = async (clear = false) => {
@@ -339,7 +351,7 @@ export function TranscriptionTab({ pin }: { pin: string }) {
               type="password"
               autoComplete="new-password"
               value={appsScriptToken}
-              onChange={(event) => { setAppsScriptToken(event.target.value); setSaved(false); setError(null); }}
+              onChange={(event) => { setAppsScriptToken(event.target.value); setSaved(false); setError(null); setScanConnection(null); }}
               placeholder={settings.appsScriptTokenConfigured ? "מפתח שמור – השאר ריק כדי לא לשנות" : "הדבק מפתח אקראי ארוך"}
               className={inputClass}
               dir="ltr"
@@ -348,6 +360,17 @@ export function TranscriptionTab({ pin }: { pin: string }) {
           {settings.appsScriptTokenConfigured && (
             <p className="text-[11px] text-emerald-300">מפתח חיבור כבר שמור ואינו מוצג בחזרה. השאר ריק כדי לשמור אותו.</p>
           )}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={testScanConnection} disabled={testingScanConnection || saving} className="flex items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-sm font-bold text-white disabled:opacity-40">
+              {testingScanConnection ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlugZap className="h-4 w-4" />}
+              בדוק את החיבור השמור
+            </button>
+            {scanConnection && (
+              <span role="status" className={scanConnection.ok ? "text-xs text-emerald-300" : "text-xs text-red-300"}>
+                {scanConnection.ok ? "Apps Script הגיב, המפתח תואם והפריסה תומכת במיון מקומי." : scanConnection.error}
+              </span>
+            )}
+          </div>
           <p className="text-[11px] leading-relaxed text-slate-500">
             יש לשמור את אותו מפתח גם ב-Google Apps Script תחת Project Settings → Script Properties, בשם TORADELIA_INTEGRATION_TOKEN. הסקריפט משמש לשליחת בקשות התמלול. תוצאות כתב היד עולות ישירות לתיקיית התלמיד בדרייב.
           </p>

@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
+import { stageScanPages, discardLocalScanPages, readLocalScanPage } from "../src/lib/server/local-scans.ts";
 import { groupHandwritingDocuments } from "../src/lib/handwriting-documents.ts";
 
 const read = (file) => fs.readFileSync(file, "utf8");
@@ -57,5 +60,27 @@ assert.ok(appsScript.includes("targetFileId: targetFileId"), "Apps Script must p
 assert.ok(appsScript.includes("targetFileName: targetFileName"), "Apps Script must persist target file name");
 assert.ok(appsScript.includes("value.request && typeof value.request === 'object'"), "New request metadata must be an object");
 assert.ok(appsScript.includes("existingRequest"), "Request metadata must survive later OCR status updates");
+
+const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "scanner-staging-test-"));
+const previousDataDirectory = process.env.KIOSK_DATA_DIR;
+process.env.KIOSK_DATA_DIR = dataDirectory;
+try {
+  const studentId = "000000001";
+  const requestId = "11111111-0000-4000-8000-000000000000";
+  const pages = ["fixture-page-one", "fixture-page-two"].map((text) => ({
+    mimeType: "image/jpeg", base64: Buffer.from(text).toString("base64"),
+  }));
+  const [first, second] = await stageScanPages(studentId, requestId, pages);
+  assert.deepEqual(await stageScanPages(studentId, requestId, pages), [first, second]);
+  assert.equal((await readLocalScanPage(studentId, second.id))?.buffer.toString(), "fixture-page-two");
+  assert.equal(await readLocalScanPage("000000002", first.id), null);
+  await assert.rejects(stageScanPages(studentId, requestId, pages.toReversed()));
+  await discardLocalScanPages(studentId, [first.id, second.id]);
+  assert.equal(await readLocalScanPage(studentId, first.id), null);
+} finally {
+  if (previousDataDirectory === undefined) delete process.env.KIOSK_DATA_DIR;
+  else process.env.KIOSK_DATA_DIR = previousDataDirectory;
+  fs.rmSync(dataDirectory, { recursive: true, force: true });
+}
 
 console.log("Scanner integration invariants validated.");

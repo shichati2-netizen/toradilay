@@ -19,7 +19,8 @@ import {
   fetchTranscriptionAccess,
   fetchHandwritingFolderApi,
   submitScannerFilesApi,
-  uploadScannedPagesApi,
+  stageScannedPagesApi,
+  discardStagedScanApi,
   type DesktopScannerPage,
 } from "@/lib/client/api";
 import { Background } from "./Background";
@@ -364,17 +365,17 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     if (pages.length + (scannerFiles?.length ?? 0) > 200) {
       throw new Error("ניתן להוסיף עד 200 עמודים לסריקה אחת.");
     }
-    const result = await uploadScannedPagesApi(studentId, pages, requestId);
+    const result = await stageScannedPagesApi(studentId, pages, requestId);
     if (!result.ok || !result.files?.length) {
       throw new Error(result.error || "לא ניתן לשמור את עמודי הסריקה בתיקיית המיון.");
     }
-    const uploadedFiles = result.files;
-    setScannerFiles((current) => [...(current ?? []), ...uploadedFiles]);
+    const stagedFiles = result.files;
+    setScannerFiles((current) => [...(current ?? []), ...stagedFiles]);
     setScannerDialogOpen(false);
     addToast({
       type: "success",
       title: "הסריקה נשמרה בתיקיית המיון",
-      message: result.files.length + " עמודים הועלו ל-Drive ומוכנים לבדיקה ולסידור.",
+      message: result.files.length + " עמודים נשמרו בעמדה ומוכנים לבדיקה ולסידור.",
     });
   }, [addToast, scannerFiles, studentId]);
 
@@ -390,7 +391,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         addToast({ type: "error", title: "שליחת הסריקה נכשלה", message: result.error || "לא ניתן לשלוח את הסריקה." });
         return;
       }
+      void discardStagedScanApi(studentId, scannerFiles);
       setScannerFiles(null);
+      const refreshed = await fetchHandwritingFolderApi(studentId);
+      if (refreshed.files) setHandwritingFiles(refreshed.files);
       addToast({
         type: "success",
         title: "הסריקה נשלחה לתמלול",
@@ -413,6 +417,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         addToast({ type: "error", title: "שליחת ההגהה נכשלה", message: result.error || "לא ניתן לשלוח את ההגהה." });
         return;
       }
+      void discardStagedScanApi(studentId, scannerFiles);
       setScannerFiles(null);
       addToast({
         type: "success",
@@ -426,10 +431,11 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
   const handleCloseScanner = useCallback(() => {
     if (!submittingScan) {
+      if (scannerFiles) void discardStagedScanApi(studentId, scannerFiles);
       setScannerFiles(null);
       setScannerMode("new");
     }
-  }, [submittingScan]);
+  }, [scannerFiles, studentId, submittingScan]);
 
   const handleProofreadScan = useCallback(async () => {
     setHandwritingLoading(true);
@@ -511,13 +517,14 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setTranscriptionKind(null);
     setHandwritingAssociationOpen(false);
     setHandwritingFiles([]);
+    if (scannerFiles) void discardStagedScanApi(studentId, scannerFiles);
     setScannerFiles(null);
     setScannerMode("new");
     setScannerDialogOpen(false);
     setHandwritingError(null);
     setHandwritingLoading(false);
     setErrorMessage(null);
-  }, []);
+  }, [scannerFiles, studentId]);
 
   /* ------------------------------ הדפסה ------------------------------ */
 

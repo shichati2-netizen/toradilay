@@ -23,6 +23,7 @@ The kiosk does not connect to SMTP. It sends selected files to this Google Apps 
 - Apps Script validates the shared token, student ID, request UUID, file extensions and 20MB total limit.
 - \`GmailApp.sendEmail\` sends the attachments from the Gmail account that owns the script.
 - Outbound requests send the attached files with an empty subject and body.
+- Handwriting scans are staged on the kiosk. After confirmation, `action: scan-submit` archives the single reviewed PDF in the student’s Drive folder and sends the attachment. The settings check uses `action: scan-check` to verify the Web App version and token without sending mail.
 - The audio reply processor uses the student's 9-digit ID in the attachment filename. The handwriting service writes its results directly to the student's Drive folder. The kiosk groups those files by document name and version suffix.
 
 ## Reply sender addresses

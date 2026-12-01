@@ -5,6 +5,7 @@ import { appendScanFormPage } from "@/lib/server/scan-form";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import { getOriginalFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
+import { isLocalScanPage, readLocalScanPage } from "@/lib/server/local-scans";
 import { addTranscriptionRequest, updateTranscriptionRequestStatus } from "@/lib/server/transcription-store";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ const MAX_BYTES = 20 * 1024 * 1024;
 
 export async function POST(req: Request) {
   let requestId = "";
+  let localScan = false;
   try {
     const body = await req.json() as {
       studentId?: string;
@@ -52,11 +54,17 @@ export async function POST(req: Request) {
       }
     }
 
+    localScan = fileIds.every(isLocalScanPage);
+    if (!localScan && fileIds.some(isLocalScanPage)) {
+      return Response.json({ ok: false, error: "יש לבחור עמודים מאותו מקור סריקה." }, { status: 400 });
+    }
     const config = await getStoredConfig();
     const recipient = config.transcriptionHandwritingModelOneEmail || DEFAULT_SCAN_RECIPIENT;
     if (!isHandwritingAccessAllowed(studentId, config)) return Response.json({ ok: false, error: "אין הרשאה לשליחת סריקה בחשבון זה." }, { status: 403 });
     if (config.localHandwritingSearchEnabled) return Response.json({ ok: false, error: "שליחת סריקה זמינה כרגע רק כאשר תיקיית כתב היד נמצאת ב-Google Drive." }, { status: 409 });
-    if (!config.transcriptionAppsScriptUrl || !config.transcriptionAppsScriptToken) return Response.json({ ok: false, error: "יש להגדיר חיבור Apps Script בהגדרות." }, { status: 503 });
+    if (!config.transcriptionAppsScriptUrl) return Response.json({ ok: false, error: "כתובת Web App של Apps Script לא נשמרה בעמדה. בדוק את הכתובת שמסתיימת ב־/exec בהגדרות התמלול." }, { status: 503 });
+    if (!config.transcriptionAppsScriptToken) return Response.json({ ok: false, error: "מפתח החיבור המשותף של Apps Script לא נשמר בעמדה. הזן אותו בהגדרות התמלול." }, { status: 503 });
+    if (!config.transcriptionHandwritingRootFolderId) return Response.json({ ok: false, error: "תיקיית האב של תמלולי כתב היד לא הוגדרה." }, { status: 503 });
 
     const fullName = String(await getHandwritingNameForStudent(studentId) || "").replace(/\s+/g, " ").trim();
     if (!fullName) return Response.json({ ok: false, error: "לא נמצא שיוך שם לתלמיד." }, { status: 409 });
@@ -79,33 +87,31 @@ export async function POST(req: Request) {
       return Response.json({ ok: false, error: "המסמך שנבחר להגהה אינו נמצא בתיקיית התלמיד או שסוגו אינו נתמך." }, { status: 404 });
     }
     const documentName = isProofread ? handwritingDocumentTitle(proofreadTarget?.name || "מסמך להגהה") : requestedDocumentName;
-    const sortingFolder = studentContents.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName("מיון"));
-    if (!sortingFolder) return Response.json({ ok: false, error: "תיקיית המיון לא נמצאה." }, { status: 404 });
-    const sorting = await scrapeFolder(sortingFolder.id, { fresh: true });
-    if (!sorting.ok) throw new Error(sorting.authError || "לא ניתן לקרוא את תיקיית המיון.");
-
-    const chosen = fileIds.map((id) => {
-      const file = sorting.files.find((item) => item.id === id);
-      if (!file) throw new Error("קובץ שנבחר אינו נמצא עוד בתיקיית המיון. קלוט את הסריקה מחדש.");
-      const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
-      const isImage = /^(image\/png|image\/jpeg)$/.test(file.mimeType) || /\.(png|jpe?g)$/i.test(file.name);
-      if (!isPdf && !isImage) {
-        throw new Error("סוג הקובץ אינו נתמך. ניתן לשלוח PDF, PNG או JPEG.");
-      }
-      return file;
-    });
+    let driveFiles: typeof studentContents.files = [];
+    if (!localScan) {
+      const sortingFolder = studentContents.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName("מיון"));
+      if (!sortingFolder) return Response.json({ ok: false, error: "תיקיית המיון לא נמצאה." }, { status: 404 });
+      const sorting = await scrapeFolder(sortingFolder.id, { fresh: true });
+      if (!sorting.ok) throw new Error(sorting.authError || "לא ניתן לקרוא את תיקיית המיון.");
+      driveFiles = sorting.files;
+    }
 
     const mergedPdf = await PDFDocument.create();
     if (!isProofread) await appendScanFormPage(mergedPdf, { studentName: fullName, studentId, documentName });
     let totalBytes = 0;
     const sourcePdfs = new Map<string, PDFDocument>();
-    for (const file of chosen) {
-      const buffer = await getOriginalFileBuffer(file.id, file.mimeType);
+    for (const fileId of fileIds) {
+      const local = localScan ? await readLocalScanPage(studentId, fileId) : null;
+      const file = localScan ? local?.file : driveFiles.find((item) => item.id === fileId);
+      if (!file) throw new Error("עמוד שנבחר אינו זמין בתיקיית המיון.");
+      const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
+      const isImage = /^(image\/png|image\/jpeg)$/.test(file.mimeType) || /\.(png|jpe?g)$/i.test(file.name);
+      if (!isPdf && !isImage) throw new Error("סוג הקובץ אינו נתמך. ניתן לשלוח PDF, PNG או JPEG.");
+      const buffer = local?.buffer ?? await getOriginalFileBuffer(file.id, file.mimeType);
       totalBytes += buffer.length;
       if (!buffer.length || totalBytes > MAX_BYTES) {
         throw new Error("הגודל הכולל של הסריקה חורג מ-20MB.");
       }
-      const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
       try {
         if (isPdf) {
           sourcePdfs.set(file.id, await PDFDocument.load(buffer, { updateMetadata: false }));
@@ -133,8 +139,8 @@ export async function POST(req: Request) {
         mergedPdf.addPage(page);
       }
     } else {
-      for (const file of chosen) {
-        const sourcePdf = sourcePdfs.get(file.id)!;
+      for (const fileId of fileIds) {
+        const sourcePdf = sourcePdfs.get(fileId)!;
         const pages = await mergedPdf.copyPages(sourcePdf, sourcePdf.getPageIndices());
         pages.forEach((page) => mergedPdf.addPage(page));
       }
@@ -151,7 +157,13 @@ export async function POST(req: Request) {
       base64: Buffer.from(mergedBytes).toString("base64"),
     }];
 
-    requestId = crypto.randomUUID();
+    const submissionHash = localScan
+      ? crypto.createHash("sha256").update(JSON.stringify([studentId, studentFolder.id, documentName, proofreadTargetFileId, pageSelections ?? fileIds])).digest("hex")
+      : "";
+    // Repeating the exact form after a timeout uses the same Apps Script request.
+    requestId = submissionHash
+      ? [submissionHash.slice(0, 8), submissionHash.slice(8, 12), submissionHash.slice(12, 16), submissionHash.slice(16, 20), submissionHash.slice(20, 32)].join("-")
+      : crypto.randomUUID();
     addTranscriptionRequest({
       id: requestId,
       studentId,
@@ -175,7 +187,7 @@ export async function POST(req: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "send",
+        action: localScan ? "scan-submit" : "send",
         token: config.transcriptionAppsScriptToken,
         requestId,
         studentId,
@@ -201,15 +213,17 @@ export async function POST(req: Request) {
       signal: AbortSignal.timeout(150000),
     });
     const text = await response.text();
-    let result: { ok?: boolean; error?: string; requestId?: string };
+    let result: { ok?: boolean; error?: string; requestId?: string; archivedFileId?: string };
     try { result = JSON.parse(text) as typeof result; }
     catch { throw new Error("Apps Script החזיר תשובה לא תקינה. יש לבדוק את פרסום הסקריפט."); }
     if (!response.ok || result.ok !== true) throw new Error(result.error || "שליחת הסריקה נכשלה.");
     if (result.requestId && result.requestId !== requestId) throw new Error("מזהה הבקשה שחזר אינו תואם.");
+    if (localScan && !result.archivedFileId) throw new Error("Apps Script לא אישר שמירה ב־Drive. פרוס את הגרסה המעודכנת של הסקריפט.");
+    if (localScan) updateTranscriptionRequestStatus(requestId, "completed");
     return Response.json({ ok: true, requestId, status: "pending", documentName, purpose: isProofread ? "proofread" : "initial", targetFileName: isProofread ? documentName : undefined, fileCount: attachments.length });
   } catch (error) {
     const message = error instanceof Error ? error.message : "שליחת הסריקה נכשלה.";
-    if (requestId) updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
+    if (requestId && !localScan) updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
     console.error("[transcription/scan-submit] failed:", message);
     return Response.json({ ok: false, error: message.slice(0, 500), requestId: requestId || undefined }, { status: 502 });
   }

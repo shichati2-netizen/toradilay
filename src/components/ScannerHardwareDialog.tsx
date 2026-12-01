@@ -130,7 +130,7 @@ export function ScannerHardwareDialog({
           <button type="button" onClick={onClose} disabled={scanning} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white disabled:opacity-40">ביטול</button>
           <button type="button" onClick={() => void startScan()} disabled={!deviceId || loadingDevices || scanning} className="flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-black text-slate-950 disabled:opacity-40">
             {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
-            {scanning ? (batch ? "מעלה לדרייב…" : "סורק…") : batch ? "נסה להעלות שוב" : "התחל סריקה"}
+            {scanning ? (batch ? "שומר בעמדה…" : "סורק…") : batch ? "נסה לשמור שוב" : "התחל סריקה"}
           </button>
         </footer>
       </section>

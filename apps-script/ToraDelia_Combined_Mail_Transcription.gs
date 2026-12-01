@@ -886,6 +886,14 @@ function doPost(e) {
     }
   }
 
+  if (body && body.action === 'scan-check') {
+    return isAuthorizedTranscriptionToken_(body.token)
+      ? transcriptionJsonOutput_({ ok: true, localScanSubmission: true })
+      : transcriptionJsonOutput_({ ok: false, code: 'invalid-token', error: 'מפתח החיבור אינו תקין.' });
+  }
+  if (body && body.action === 'scan-submit') {
+    return handleTranscriptionSend_(body, true);
+  }
   if (body && String(body.action || '').toLowerCase() === 'send') {
     return handleTranscriptionSend_(body);
   }
@@ -1002,7 +1010,29 @@ function handleIncomingHandwritingScan_(body) {
 }
 
 
-function handleTranscriptionSend_(body) {
+function saveApprovedScan_(folderId, requestId, title, purpose, pdf) {
+  const studentFolder = DriveApp.getFolderById(folderId);
+  const folder = purpose === 'proofread' ? getOrCreateFolder(studentFolder, 'סריקות להגהה') : studentFolder;
+  const titleSuffix = purpose === 'proofread' ? ' - סריקת הגהה.pdf' : ' - סריקה.pdf';
+  const name = title.trim() + titleSuffix;
+  const marker = 'Kinyan Daat scan ' + requestId;
+  const named = folder.getFilesByName(name);
+  while (named.hasNext()) {
+    const file = named.next();
+    if (file.getDescription() === marker) return file.getId();
+  }
+  // Use a unique temporary name so a retry can recover even if Drive failed
+  // between creating the file and setting its final name.
+  const temporaryName = 'kinyan-daat-' + requestId + '.pdf';
+  const temporary = folder.getFilesByName(temporaryName);
+  const file = temporary.hasNext() ? temporary.next() : folder.createFile(pdf.copyBlob().setName(temporaryName));
+  file.setDescription(marker);
+  file.setName(name);
+  return file.getId();
+}
+
+
+function handleTranscriptionSend_(body, archiveScan) {
   if (!isAuthorizedTranscriptionToken_(body.token)) {
     return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
   }
@@ -1057,6 +1087,10 @@ function handleTranscriptionSend_(body) {
         });
       }
     }
+    if (archiveScan && (kind !== 'handwriting' || !purpose || !targetFileName.trim() ||
+        !/^[A-Za-z0-9_-]{10,200}$/.test(folderId) || attachmentsInput.length !== 1)) {
+      return transcriptionJsonOutput_({ ok: false, error: 'פרטי הסריקה המאושרת אינם תקינים.' });
+    }
     // Pass the configured destination address directly to GmailApp without rewriting it.
     if (attachmentsInput.length < 1 || attachmentsInput.length > 20) {
       return transcriptionJsonOutput_({ ok: false, error: 'יש לצרף בין קובץ אחד ל-20 קבצים.' });
@@ -1064,12 +1098,15 @@ function handleTranscriptionSend_(body) {
 
     const properties = PropertiesService.getScriptProperties();
     const sentKey = transcriptionSentKey_(requestId);
+    const archiveKey = 'TORADELIA_SCAN_ARCHIVE_' + requestId;
+    let archivedFileId = archiveScan ? properties.getProperty(archiveKey) : '';
     const existing = properties.getProperty(sentKey);
     if (existing) {
       return transcriptionJsonOutput_({
         ok: true,
         duplicate: true,
         requestId: requestId,
+        archivedFileId: archivedFileId || undefined,
         status: 'pending'
       });
     }
@@ -1103,6 +1140,11 @@ function handleTranscriptionSend_(body) {
     // המייל נשלח ללא נושא וללא טקסט בגוף. רק הקבצים המצורפים נשלחים.
     const subject = '';
     const bodyText = '';
+
+    if (archiveScan && !archivedFileId) {
+      archivedFileId = saveApprovedScan_(folderId, requestId, targetFileName, purpose, attachments[0]);
+      properties.setProperty(archiveKey, archivedFileId);
+    }
 
     const gmailSendStartedAt = Date.now();
     Logger.log(
@@ -1141,6 +1183,7 @@ function handleTranscriptionSend_(body) {
       ok: true,
       requestId: requestId,
       status: 'pending',
+      archivedFileId: archivedFileId || undefined,
       recipient: recipient
     });
   } catch (error) {

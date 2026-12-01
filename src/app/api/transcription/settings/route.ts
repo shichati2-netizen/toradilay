@@ -1,5 +1,5 @@
 import { checkAdmin } from "@/lib/server/guard";
-import { getTranscriptionSettings, saveTranscriptionSettings } from "@/lib/server/settings";
+import { getStoredConfig, getTranscriptionSettings, saveTranscriptionSettings } from "@/lib/server/settings";
 import type { TranscriptionSettingsInput } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -23,5 +23,30 @@ export async function PUT(req: Request) {
   } catch (error) {
     console.error("[transcription/settings] save failed:", error);
     return Response.json({ error: "שמירת הגדרות התמלול נכשלה." }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  const check = await checkAdmin(req.headers.get("x-admin-pin"));
+  if (!check.ok) return Response.json({ ok: false, error: check.error }, { status: check.status });
+  const config = await getStoredConfig();
+  if (!config.transcriptionAppsScriptUrl) return Response.json({ ok: false, error: "כתובת Web App לא נשמרה. הזן כתובת שמסתיימת ב־/exec ושמור." });
+  if (!config.transcriptionAppsScriptToken) return Response.json({ ok: false, error: "מפתח החיבור לא נשמר. הזן את המפתח מפרויקט Apps Script ושמור." });
+
+  try {
+    const response = await fetch(config.transcriptionAppsScriptUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "scan-check", token: config.transcriptionAppsScriptToken }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+    const result = await response.json().catch(() => null) as { ok?: boolean; code?: string; localScanSubmission?: boolean } | null;
+    if (!response.ok || !result) return Response.json({ ok: false, error: "הכתובת לא החזירה תשובה של Apps Script. בדוק את כתובת הפריסה ואת הרשאת הגישה אליה." });
+    if (result.code === "invalid-token") return Response.json({ ok: false, error: "Apps Script הגיב, אך מפתח החיבור לא תואם לערך ב־Script Properties." });
+    if (!result.ok || !result.localScanSubmission) return Response.json({ ok: false, error: "הפריסה מגיבה, אך אינה תומכת בשליחה ממיון מקומי. יש לעדכן את הפריסה לגרסה האחרונה." });
+    return Response.json({ ok: true });
+  } catch {
+    return Response.json({ ok: false, error: "לא ניתן להתחבר ל־Apps Script מהעמדה. בדוק את החיבור לרשת ונסה שוב." });
   }
 }

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import { normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
+import { discardLocalScanPages, scanBatchIdPattern, stageScanPages } from "@/lib/server/local-scans";
 import type { TranscriptionDriveFile } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -15,12 +16,12 @@ function cleanStudentId(value: unknown): string {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json() as { studentId?: string; pages?: IncomingPage[]; requestId?: string };
+    const body = await req.json() as { studentId?: string; pages?: IncomingPage[]; requestId?: string; storage?: "local" };
     const studentId = cleanStudentId(body.studentId);
     // Keep a caller-supplied UUID stable across retries so Apps Script can resume
     // an interrupted multi-page upload without creating duplicate Drive files.
     const suppliedRequestId = String(body.requestId || "").trim().toLowerCase();
-    if (suppliedRequestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(suppliedRequestId)) {
+    if (suppliedRequestId && !scanBatchIdPattern.test(suppliedRequestId)) {
       return Response.json({ ok: false, error: "מזהה בקשת הסריקה אינו תקין." }, { status: 400 });
     }
     const pages = Array.isArray(body.pages) ? body.pages : [];
@@ -51,6 +52,11 @@ export async function POST(req: Request) {
     if (!isHandwritingAccessAllowed(studentId, config)) {
       return Response.json({ ok: false, error: "הגישה לתמלול כתב יד מוגבלת לחשבונות מורשים בלבד." }, { status: 403 });
     }
+    const requestId = suppliedRequestId || crypto.randomUUID();
+    if (body.storage === "local") {
+      const files = await stageScanPages(studentId, requestId, attachments);
+      return Response.json({ ok: true, requestId, files });
+    }
     if (config.localHandwritingSearchEnabled) {
       return Response.json({ ok: false, error: "סריקה ישירה ל-Drive אינה זמינה כאשר חיפוש כתב היד מוגדר לתיקייה מקומית." }, { status: 409 });
     }
@@ -70,7 +76,6 @@ export async function POST(req: Request) {
     const studentFolder = root.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName(fullName));
     if (!studentFolder) return Response.json({ ok: false, error: "תיקיית התלמיד לא נמצאה ב-Drive." }, { status: 404 });
 
-    const requestId = suppliedRequestId || crypto.randomUUID();
     const upstream = await fetch(config.transcriptionAppsScriptUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -97,4 +102,18 @@ export async function POST(req: Request) {
     console.error("[transcription/scan-upload] failed:", message);
     return Response.json({ ok: false, error: message.slice(0, 450) }, { status: 502 });
   }
+}
+
+export async function DELETE(req: Request) {
+  const body = await req.json().catch(() => null) as { studentId?: string; fileIds?: string[] } | null;
+  const studentId = cleanStudentId(body?.studentId);
+  const fileIds = body?.fileIds;
+  if (!/^\d{9}$/.test(studentId) || !Array.isArray(fileIds) || fileIds.length > 200 || fileIds.some((id) => typeof id !== "string")) {
+    return Response.json({ ok: false }, { status: 400 });
+  }
+  if (!isHandwritingAccessAllowed(studentId, await getStoredConfig())) {
+    return Response.json({ ok: false }, { status: 403 });
+  }
+  await discardLocalScanPages(studentId, fileIds);
+  return Response.json({ ok: true });
 }

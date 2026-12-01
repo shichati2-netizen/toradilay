@@ -678,6 +678,19 @@ export async function saveTranscriptionSettingsApi(
   } catch { return { ok: false, error: "שגיאת תקשורת בשמירת הגדרות התמלול." }; }
 }
 
+export async function testScanConnectionApi(pin: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/transcription/settings", {
+      method: "POST",
+      headers: { "x-admin-pin": pin },
+      cache: "no-store",
+    });
+    return await json(res);
+  } catch {
+    return { ok: false, error: "לא ניתן להשלים את בדיקת החיבור." };
+  }
+}
+
 export async function submitScannerFilesApi(
   studentId: string,
   pages: Array<{ fileId: string; pageNumber: number }>,
@@ -704,7 +717,7 @@ export interface DesktopScannerPage {
   base64: string;
 }
 
-export async function uploadScannedPagesApi(
+export async function stageScannedPagesApi(
   studentId: string,
   pages: DesktopScannerPage[],
   requestId: string,
@@ -713,12 +726,21 @@ export async function uploadScannedPagesApi(
     const res = await fetch("/api/transcription/scan-upload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ studentId, pages, requestId }),
+      body: JSON.stringify({ studentId, pages, requestId, storage: "local" }),
       cache: "no-store",
     });
     const data = await json<{ ok?: boolean; requestId?: string; files?: TranscriptionDriveFile[]; studentName?: string; error?: string }>(res);
     return { ok: res.ok && data.ok === true, requestId: data.requestId, files: data.files ?? [], studentName: data.studentName, error: data.error };
   } catch {
-    return { ok: false, error: "שגיאת תקשורת בעת העלאת עמודי הסריקה ל-Drive." };
+    return { ok: false, error: "לא ניתן לשמור את עמודי הסריקה בתיקיית המיון בעמדה." };
   }
+}
+
+export async function discardStagedScanApi(studentId: string, files: TranscriptionDriveFile[]): Promise<void> {
+  await fetch("/api/transcription/scan-upload", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ studentId, fileIds: files.map((file) => file.id) }),
+    keepalive: true,
+  }).catch(() => {});
 }
