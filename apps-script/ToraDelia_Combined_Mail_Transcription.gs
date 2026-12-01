@@ -1062,6 +1062,9 @@ function handleTranscriptionSend_(body, archiveScan) {
     const targetFileId = String(body.targetFileId || '').slice(0, 200);
     const targetFileName = String(body.targetFileName || '').slice(0, 160);
     const attachmentsInput = Array.isArray(body.attachments) ? body.attachments : [];
+    const scanTitle = kind === 'handwriting' && purpose && attachmentsInput.length === 1
+      ? targetFileName.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, ' ').trim().replace(/\.pdf$/i, '').trim()
+      : '';
 
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId)) {
       return transcriptionJsonOutput_({ ok: false, error: 'מזהה בקשה לא תקין.' });
@@ -1087,8 +1090,8 @@ function handleTranscriptionSend_(body, archiveScan) {
         });
       }
     }
-    if (archiveScan && (kind !== 'handwriting' || !purpose || !targetFileName.trim() ||
-        !/^[A-Za-z0-9_-]{10,200}$/.test(folderId) || attachmentsInput.length !== 1)) {
+    if (archiveScan && (!scanTitle ||
+        !/^[A-Za-z0-9_-]{10,200}$/.test(folderId))) {
       return transcriptionJsonOutput_({ ok: false, error: 'פרטי הסריקה המאושרת אינם תקינים.' });
     }
     if (archiveScan && !recipient) {
@@ -1140,7 +1143,8 @@ function handleTranscriptionSend_(body, archiveScan) {
       if (bytes.length <= 0 || bytes.length > 20 * 1024 * 1024 || totalBytes > 20 * 1024 * 1024) {
         throw new Error('הגודל הכולל של הקבצים חורג מ-20MB.');
       }
-      return Utilities.newBlob(bytes, mimeType, filename);
+      // Keep the kiosk transport name for validation; use the document name in Gmail.
+      return Utilities.newBlob(bytes, mimeType, scanTitle ? scanTitle + '.pdf' : filename);
     });
 
     // המייל נשלח ללא נושא וללא טקסט בגוף. רק הקבצים המצורפים נשלחים.
