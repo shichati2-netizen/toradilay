@@ -567,7 +567,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     [addToast, celebrate, studentId],
   );
 
-  const handlePrintHandwriting = useCallback(async (file: TranscriptionDriveFile) => {
+  const handlePrintHandwriting = useCallback(async (file: TranscriptionDriveFile, displayName = file.name) => {
     setHandwritingPrintingId(file.id);
     try {
       const originalUrl =
@@ -575,7 +575,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         "&fileId=" + encodeURIComponent(file.id) + "&download=1";
       // Print the original handwriting file, not extracted text or preview HTML.
       await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
-      addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: file.name, actionType: "print" });
+      addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: displayName, actionType: "print" });
     } catch {
       logClientActivity({
         type: "print",

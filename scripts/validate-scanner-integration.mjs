@@ -5,7 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import { embedScannerImage } from "../src/lib/server/scan-image.ts";
 import path from "node:path";
 import { stageScanPages, discardLocalScanPages, readLocalScanPage } from "../src/lib/server/local-scans.ts";
-import { groupHandwritingDocuments } from "../src/lib/handwriting-documents.ts";
+import { groupHandwritingDocuments, handwritingDocumentTitle } from "../src/lib/handwriting-documents.ts";
 
 const read = (file) => fs.readFileSync(file, "utf8");
 const route = read("src/app/api/transcription/scan-submit/route.ts");
@@ -76,6 +76,37 @@ assert.equal(versions.activeFile.id, "proof-ten");
 assert.equal(versions.wordFile.id, "transcription");
 assert.equal(versions.scanPdf?.id, "original");
 assert.equal(versions.proofreadNumber, 10);
+
+const work = "2026-12-01 - מסמך לדוגמה";
+const modernFiles = [
+  file("modern-scan", work + " - סריקה.pdf", pdf),
+  file("modern-initial", work + " - תמלול ראשוני.docx", word),
+  file("sheet-1", work + " - דף הגהה 1.pdf", pdf),
+  file("sheet-9", work + " - דף הגהה 9.pdf", pdf, "2026-12-01"),
+  file("sheet-10", work + " - דף הגהה 10.pdf", pdf, "2026-11-30"),
+  file("corrected-2", work + " - דף מוגה, גירסא 2.docx", word, "2026-12-01"),
+  file("corrected-11", work + " - דף מוגה, גירסא 11.docx", word, "2026-11-30"),
+];
+const modern = groupHandwritingDocuments(modernFiles);
+assert.equal(modern.length, 1);
+assert.equal(modern[0].title, work);
+assert.equal(modern[0].activeFile.id, "corrected-11");
+assert.equal(modern[0].regularFile.id, "corrected-11");
+assert.equal(modern[0].proofreadPdf.id, "sheet-10");
+assert.equal(modern[0].wordFile.id, "modern-initial");
+assert.equal(modern[0].scanPdf.id, "modern-scan");
+assert.equal(handwritingDocumentTitle(modern[0].activeFile.name), work);
+
+const beforeCorrection = groupHandwritingDocuments(modernFiles.slice(0, 5));
+assert.equal(beforeCorrection[0].activeFile.id, "modern-initial");
+assert.equal(beforeCorrection[0].regularFile.id, "modern-initial");
+assert.equal(beforeCorrection[0].proofreadPdf.id, "sheet-10");
+assert.equal(groupHandwritingDocuments([modernFiles[0], modernFiles[2]]).length, 0);
+assert.equal(groupHandwritingDocuments([
+  ...modernFiles,
+  file("other-day", "2026-12-02 - מסמך לדוגמה - תמלול ראשוני.docx", word),
+]).length, 2);
+
 
 const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "scanner-staging-test-"));
 const previousDataDirectory = process.env.KIOSK_DATA_DIR;

@@ -125,7 +125,7 @@ export function StudentFilesScreen({
   onPrint: (f: KioskFile) => void;
   onCopy: (f: KioskFile) => void;
   onCopyAll: () => void;
-  onPrintHandwriting: (file: TranscriptionDriveFile) => void;
+  onPrintHandwriting: (file: TranscriptionDriveFile, displayName?: string) => void;
   onCopyHandwriting: (file: TranscriptionDriveFile) => void;
   handwritingPrintingId: string | null;
   handwritingCopyingId: string | null;
@@ -308,7 +308,7 @@ export function StudentFilesScreen({
                 <PdfTextPreview
                   src={audioPdfUrl(file.id, true)}
                   className="h-72 w-full"
-                  title={"תצוגת טקסט: " + file.name}
+                  title={"תצוגת טקסט: " + title}
                 />
                 <div className="flex justify-end">
                   <a href={audioPdfUrl(file.id, false) + "&name=" + encodeURIComponent(file.name)} className="flex h-10 items-center justify-center gap-2 rounded-xl bg-sky-400/15 px-3 text-sm font-bold text-sky-100 hover:bg-sky-400/25"><Download className="h-4 w-4" /> הורדת קובץ PDF</a>
@@ -366,9 +366,9 @@ export function StudentFilesScreen({
                   "/api/transcription/handwriting-preview?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
                 const menuOpen = printMenuDocumentId === group.key;
                 const printOptions = [
-                  { file: group.wordFile, label: "רגילה (Word)" },
-                  { file: group.scanPdf, label: "סריקה מקורית (PDF)" },
-                  { file: group.proofreadPdf, label: "הגהה (PDF)" },
+                  { file: group.regularFile, label: group.regularFile && isHandwritingPdf(group.regularFile) ? "רגילה (PDF)" : "רגילה (Word)", displayName: title },
+                  { file: group.scanPdf, label: "סריקה מקורית (PDF)", displayName: undefined },
+                  { file: group.proofreadPdf, label: "הגהה (PDF)", displayName: undefined },
                 ].filter((option) => option.file);
                 return (
                   <article key={group.key} className="panel flex h-full select-none flex-col rounded-3xl p-4">
@@ -388,9 +388,9 @@ export function StudentFilesScreen({
                     </div>
                     <div className="relative mb-3.5 h-64 w-full overflow-hidden rounded-xl bg-white ring-1 ring-white/10" aria-label={"תצוגה מקדימה של " + title}>
                       {isPdf ? (
-                        <PdfTextPreview src={handwritingUrl(file.id)} className="h-full w-full" title={"תצוגת טקסט: " + file.name} />
+                        <PdfTextPreview src={handwritingUrl(file.id)} className="h-full w-full" title={"תצוגת טקסט: " + title} />
                       ) : (
-                        <iframe title={"תצוגה מקדימה: " + file.name} src={previewUrl} scrolling="no" className="h-full w-full border-0 bg-white" />
+                        <iframe title={"תצוגה מקדימה: " + title} src={previewUrl} scrolling="no" className="h-full w-full border-0 bg-white" />
                       )}
                       <div className="absolute left-2 top-2 z-10 flex flex-col gap-1.5">
                         {group.wordFile && handwritingCopiedIds.has(group.wordFile.id) && <span className="flex items-center gap-1 rounded-lg border border-emerald-300/50 bg-emerald-500/90 px-2 py-0.5 text-[11px] font-bold text-white shadow-lg"><CheckCircle2 className="h-3.5 w-3.5" /> הועתק</span>}
@@ -412,9 +412,9 @@ export function StudentFilesScreen({
                       </FxButton>
                       {menuOpen && (
                         <div role="group" aria-label="אפשרויות הדפסה" className="col-span-2 flex gap-2">
-                          {printOptions.map(({ file, label }) => file && (
+                          {printOptions.map(({ file, label, displayName }) => file && (
                             <FxButton key={label} variant="navy" disabled={handwritingPrintingId !== null}
-                              onClick={() => { setPrintMenuDocumentId(null); onPrintHandwriting(file); }}
+                              onClick={() => { setPrintMenuDocumentId(null); onPrintHandwriting(file, displayName); }}
                               className="min-h-10 min-w-0 flex-1 px-1 py-2 text-xs leading-tight">
                               {label}
                             </FxButton>
