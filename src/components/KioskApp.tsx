@@ -235,6 +235,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         ).length;
         const handwritingFiles = handwritingResult?.files ?? [];
         const handwritingHasFiles = handwritingFiles.length > 0;
+        const handwritingDriveFolderExists = Boolean(
+          handwritingResult?.folderId && !handwritingResult.folderId.startsWith("local:"),
+        );
         const needsNameAssociation = canOpenHandwriting && handwritingResult?.needsAssociation === true;
         const handwritingQuotaExceeded = handwritingResult?.quotaExceeded === true;
 
@@ -247,8 +250,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           return false;
         }
 
-        // Missing mapping is a first-use state: open the workspace and request the name there.
-        if (!audioDocumentCount && !handwritingHasFiles && !needsNameAssociation) {
+        // An empty Drive folder can receive a first scan, and a missing name can be filled in the workspace.
+        if (!audioDocumentCount && !handwritingHasFiles && !handwritingDriveFolderExists && !needsNameAssociation) {
           setHandwritingFiles([]);
           setHandwritingLoading(false);
           setHandwritingAssociationOpen(false);
