@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory=$true)][ValidateSet("list","scan")][string]$Action,
   [string]$DeviceId = "",
   [string]$OutputDirectory = "",
@@ -6,6 +6,8 @@ param(
   [int]$Scale = 100
 )
 $ErrorActionPreference = "Stop"
+# The Electron process reads the scanner JSON as UTF-8.
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 function Get-WiaProperty($bag, [int]$id) {
   foreach ($property in $bag) { if ([int]$property.PropertyID -eq $id) { return $property } }
   return $null

@@ -47,12 +47,17 @@ jobs:
           node --check electron/main.cjs
           node --check electron/preload.cjs
 
-      - name: Validate Windows WIA scanner script syntax
-        shell: pwsh
+      - name: Validate WIA scanner script with Windows PowerShell
+        shell: powershell
         run: |
+          $scannerPath = (Resolve-Path "electron/wia-scan.ps1").Path
+          $bytes = [System.IO.File]::ReadAllBytes($scannerPath)
+          if ($bytes.Length -lt 3 -or $bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191) {
+            throw "The WIA scanner script must include a UTF-8 BOM for Windows PowerShell 5.1."
+          }
           $tokens = $null
           $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "electron/wia-scan.ps1"), [ref]$tokens, [ref]$errors) | Out-Null
+          [System.Management.Automation.Language.Parser]::ParseFile($scannerPath, [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) {
             $errors | ForEach-Object { Write-Error $_.Message }
             throw "Windows WIA scanner script contains PowerShell syntax errors."
