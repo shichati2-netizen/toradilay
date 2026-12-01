@@ -162,6 +162,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
+  const displayedScanResults = useRef(new Set<string>());
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
   const [handwritingFiles, setHandwritingFiles] = useState<TranscriptionDriveFile[]>([]);
@@ -263,6 +264,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         const displayName = handwritingResult?.studentName || audioResult.folder?.name || id;
         const folderForScreen = audioResult.folder ?? { id: "student:" + id, name: displayName };
         setHandwritingAccessAllowed(canOpenHandwriting);
+        displayedScanResults.current = new Set(requests
+          .filter((item) => item.kind === "handwriting" && item.purpose && item.status === "completed")
+          .map((item) => item.id));
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
         setHandwritingFiles(handwritingFiles);
         setHandwritingError(
@@ -326,9 +330,19 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       checking = true;
       try {
         const requests = await fetchTranscriptionStatus(studentId);
-        if (!cancelled) {
-          setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
+        if (cancelled || !requests.length) return;
+        const completedScans = handwritingAccessAllowed ? requests.filter((item) =>
+          item.kind === "handwriting" && item.purpose && item.status === "completed" &&
+          !displayedScanResults.current.has(item.id),
+        ) : [];
+        if (completedScans.length) {
+          const result = await fetchHandwritingFolderApi(studentId);
+          if (cancelled || result.error || result.quotaExceeded || !result.files) return;
+          setHandwritingFiles(result.files);
+          setHandwritingError(null);
+          completedScans.forEach((item) => displayedScanResults.current.add(item.id));
         }
+        setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
       } catch {
         // Keep the current pending badge during temporary network failures.
       } finally {
@@ -341,7 +355,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [view, studentId, pendingTranscriptions]);
+  }, [view, studentId, pendingTranscriptions, handwritingAccessAllowed]);
 
 
   const handleTranscription = useCallback(() => {

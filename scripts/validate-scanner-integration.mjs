@@ -37,7 +37,7 @@ contains(appsScript, /\[senders\.audioModel1,\s*senders\.audioModel2\]/, "Handwr
 assert.ok(appsScript.includes("purpose: purpose"), "Apps Script must persist request purpose");
 assert.ok(appsScript.includes("targetFileId: targetFileId"), "Apps Script must persist target file ID");
 assert.ok(appsScript.includes("targetFileName: targetFileName"), "Apps Script must persist target file name");
-assert.ok(appsScript.includes("if (value.request && typeof value.request === 'object')"), "Request metadata must be stored only when supplied");
+assert.ok(appsScript.includes("value.request && typeof value.request === 'object'"), "New request metadata must be an object");
 assert.ok(appsScript.includes("existingRequest"), "Request metadata must survive later OCR status updates");
 
 console.log("Scanner integration invariants validated.");

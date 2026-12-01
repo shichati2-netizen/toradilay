@@ -33,10 +33,23 @@ export async function POST(req: Request) {
     if (!/^\d{9}$/.test(studentId)) return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
     if (isProofread && !/^[A-Za-z0-9_-]{5,120}$/.test(proofreadTargetFileId)) return Response.json({ ok: false, error: "בחירת המסמך להגהה אינה תקינה." }, { status: 400 });
     if (!isProofread && requestedDocumentName.length < 2) return Response.json({ ok: false, error: "יש להזין שם מסמך תקין." }, { status: 400 });
-    if (!fileIds.length || fileIds.length > 20 || fileIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{5,120}$/.test(id))) {
-      return Response.json({ ok: false, error: "יש לבחור בין קובץ אחד ל-20 קובצי סריקה." }, { status: 400 });
+    const maxFiles = pageSelections ? 200 : 20;
+    if (!fileIds.length || fileIds.length > maxFiles || fileIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{5,120}$/.test(id))) {
+      return Response.json({ ok: false, error: "יש לבחור בין קובץ אחד ל-" + maxFiles + " קובצי סריקה." }, { status: 400 });
     }
     if (new Set(fileIds).size !== fileIds.length) return Response.json({ ok: false, error: "נבחר קובץ כפול." }, { status: 400 });
+
+    if (pageSelections) {
+      if (!pageSelections.length || pageSelections.length > 200 ||
+          pageSelections.some((page) => !page || typeof page.fileId !== "string" ||
+            !Number.isInteger(page.pageNumber) || page.pageNumber < 1)) {
+        return Response.json({ ok: false, error: "רשימת עמודי הסריקה אינה תקינה." }, { status: 400 });
+      }
+      const selectedPageKeys = pageSelections.map((page) => page.fileId + ":" + page.pageNumber);
+      if (new Set(selectedPageKeys).size !== selectedPageKeys.length) {
+        return Response.json({ ok: false, error: "אותו עמוד נבחר יותר מפעם אחת. יש להסיר את הכפילות לפני השליחה." }, { status: 400 });
+      }
+    }
 
     const config = await getStoredConfig();
     if (!isHandwritingAccessAllowed(studentId, config)) return Response.json({ ok: false, error: "אין הרשאה לשליחת סריקה בחשבון זה." }, { status: 403 });
@@ -109,15 +122,6 @@ export async function POST(req: Request) {
     }
 
     if (pageSelections) {
-      if (!pageSelections.length || pageSelections.length > 200 ||
-          pageSelections.some((page) => !page || typeof page.fileId !== "string" ||
-            !fileIds.includes(page.fileId) || !Number.isInteger(page.pageNumber) || page.pageNumber < 1)) {
-        throw new Error("רשימת עמודי הסריקה אינה תקינה.");
-      }
-      const selectedPageKeys = pageSelections.map((page) => page.fileId + ":" + page.pageNumber);
-      if (new Set(selectedPageKeys).size !== selectedPageKeys.length) {
-        throw new Error("אותו עמוד נבחר יותר מפעם אחת. יש להסיר את הכפילות לפני השליחה.");
-      }
       for (const selection of pageSelections) {
         const sourcePdf = sourcePdfs.get(selection.fileId);
         if (!sourcePdf || selection.pageNumber > sourcePdf.getPageCount()) {
