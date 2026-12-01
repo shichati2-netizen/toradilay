@@ -9,6 +9,7 @@ const { promisify } = require("node:util");
 const execFileAsync = promisify(execFile);
 
 // Keep existing settings/logs under the original userData directory after rebranding.
+// Keep existing settings/logs under the original userData directory after rebranding.
 app.setPath("userData", path.join(app.getPath("appData"), "ToraDeliaKiosk"));
 app.setName("Kinyan Daat");
 

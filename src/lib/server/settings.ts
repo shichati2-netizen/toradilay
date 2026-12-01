@@ -95,6 +95,7 @@ async function mergeStoredFields(patch: Record<string, unknown>): Promise<void> 
     googleAccount: null,
     googleServiceAccountJson: null,
     transcriptionEnabled: false,
+    transcriptionPhoneUploadEnabled: false,
     transcriptionAllowedStudentIds: [],
     transcriptionHandwritingAccessRestricted: false,
     transcriptionHandwritingAllowedStudentIds: [],
@@ -140,6 +141,7 @@ export async function getStoredConfig(): Promise<StoredConfig> {
           ? raw.transcriptionHandwritingDriveServiceAccountJson.slice(0, 100_000)
           : "",
       transcriptionEnabled: raw.transcriptionEnabled === true,
+      transcriptionPhoneUploadEnabled: raw.transcriptionPhoneUploadEnabled === true,
       transcriptionHandwritingAccessRestricted: raw.transcriptionHandwritingAccessRestricted === true,
       transcriptionHandwritingAllowedStudentIds: Array.isArray(raw.transcriptionHandwritingAllowedStudentIds)
         ? [...new Set(raw.transcriptionHandwritingAllowedStudentIds
@@ -197,6 +199,7 @@ export async function getStoredConfig(): Promise<StoredConfig> {
       googleAccount: null,
       googleServiceAccountJson: null,
       transcriptionEnabled: false,
+      transcriptionPhoneUploadEnabled: false,
       transcriptionAllowedStudentIds: [],
       transcriptionHandwritingAccessRestricted: false,
       transcriptionHandwritingAllowedStudentIds: [],
@@ -225,6 +228,7 @@ export async function getPublicConfig(): Promise<KioskConfig> {
     googleAccount: _account,
     googleServiceAccountJson: _serviceAccountJson,
     transcriptionEnabled: _transcriptionEnabled,
+    transcriptionPhoneUploadEnabled: _phoneUploadEnabled,
     transcriptionAllowedStudentIds: _transcriptionAllowedStudentIds,
     transcriptionAudioModelOneEmail: _transcriptionAudioModelOneEmail,
     transcriptionAudioModelTwoEmail: _transcriptionAudioModelTwoEmail,
@@ -246,6 +250,7 @@ export async function getPublicConfig(): Promise<KioskConfig> {
   void _account;
   void _serviceAccountJson;
   void _transcriptionEnabled;
+  void _phoneUploadEnabled;
   void _transcriptionAllowedStudentIds;
   void _transcriptionAudioModelOneEmail;
   void _transcriptionAudioModelTwoEmail;
@@ -366,6 +371,7 @@ export async function getTranscriptionSettings(): Promise<TranscriptionSettings>
   const stored = await getStoredConfig();
   return {
     enabled: stored.transcriptionEnabled,
+    phoneUploadEnabled: stored.transcriptionPhoneUploadEnabled,
     handwritingAccessRestricted: stored.transcriptionHandwritingAccessRestricted,
     handwritingAllowedStudentIds: stored.transcriptionHandwritingAllowedStudentIds,
     allowedStudentIds: stored.transcriptionAllowedStudentIds,
@@ -451,6 +457,7 @@ export async function saveTranscriptionSettings(
 
   await mergeStoredFields({
     transcriptionEnabled: input.enabled === true,
+    transcriptionPhoneUploadEnabled: input.phoneUploadEnabled ?? current.transcriptionPhoneUploadEnabled,
     transcriptionHandwritingAccessRestricted: input.handwritingAccessRestricted === true,
     transcriptionHandwritingAllowedStudentIds: handwritingAllowedStudentIds,
     transcriptionAllowedStudentIds: allowedStudentIds,

@@ -162,6 +162,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
+  const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
   const [handwritingFiles, setHandwritingFiles] = useState<TranscriptionDriveFile[]>([]);
@@ -264,6 +265,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         const displayName = handwritingResult?.studentName || audioResult.folder?.name || id;
         const folderForScreen = audioResult.folder ?? { id: "student:" + id, name: displayName };
         setHandwritingAccessAllowed(canOpenHandwriting);
+        setPhoneUploadEnabled(access.phoneUploadEnabled === true);
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
         setHandwritingFiles(handwritingFiles);
         setHandwritingError(
@@ -831,6 +833,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     handwritingError={handwritingError}
                     pendingTranscriptions={pendingTranscriptions}
                     onTranscription={handleTranscription}
+                    phoneUploadEnabled={phoneUploadEnabled}
                     onOpenHandwriting={handleOpenHandwriting}
                     onScanNew={handleStartScannerIntake}
                     onScanProofread={handleProofreadScan}

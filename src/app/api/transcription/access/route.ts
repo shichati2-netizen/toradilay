@@ -19,6 +19,7 @@ export async function POST(req: Request) {
     return Response.json({
       enabled: valid,
       allowed: valid,
+      phoneUploadEnabled: valid && config.transcriptionPhoneUploadEnabled,
       handwritingConfigured,
       handwritingAllowed,
       handwritingRestricted: config.transcriptionHandwritingAccessRestricted,

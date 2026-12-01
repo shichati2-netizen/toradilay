@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/scanner-stage-a-end-to-end
+      - integration/kinyan-daat-release
     paths:
       - "src/app/api/transcription/**"
       - "src/components/**"
@@ -16,6 +17,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/scanner-validation.yml"
+      - "electron/**"
   workflow_dispatch:
 
 permissions:

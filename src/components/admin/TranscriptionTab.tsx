@@ -13,6 +13,7 @@ import { Field, SectionCard, inputClass } from "./ui";
 
 const EMPTY: TranscriptionSettings = {
   enabled: true,
+  phoneUploadEnabled: false,
   handwritingAccessRestricted: false,
   handwritingAllowedStudentIds: [],
   allowedStudentIds: [],
@@ -75,6 +76,7 @@ export function TranscriptionTab({ pin }: { pin: string }) {
     setSaved(false);
     const input: TranscriptionSettingsInput = {
       enabled: true,
+      phoneUploadEnabled: settings.phoneUploadEnabled,
       handwritingAccessRestricted: settings.handwritingAccessRestricted,
       handwritingAllowedStudentIds: handwritingAllowedIdsText.split(/[\s,;]+/).map((value) => value.replace(/\D/g, "")).filter((value) => value.length === 9),
       allowedStudentIds: [],
@@ -322,6 +324,10 @@ export function TranscriptionTab({ pin }: { pin: string }) {
         hint="הקבצים מועברים דרך Google Apps Script ליעד התמלול הקבוע בעמדה. אין בחירת מודול במהלך העבודה."
       >
         <div className="space-y-3">
+          <label className="flex items-center gap-3 text-sm font-bold text-slate-100">
+            <input type="checkbox" checked={settings.phoneUploadEnabled} onChange={(event) => update({ phoneUploadEnabled: event.target.checked })} className="h-4 w-4 accent-emerald-400" />
+            אפשר העלאת קבצים לתמלול טלפוני דרך Alef Bot
+          </label>
           <Field label="כתובת יעד לסריקות כתב יד">
             <input type="email" value={settings.handwritingModelOneEmail} onChange={(event) => update({ handwritingModelOneEmail: event.target.value })} placeholder="כתובת הסריקה הקיימת" className={inputClass} dir="ltr" />
           </Field>

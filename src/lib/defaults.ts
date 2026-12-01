@@ -66,6 +66,7 @@ export const DEFAULT_STORED_CONFIG: StoredConfig = {
   adminPin: DEFAULT_ADMIN_PIN,
   sheetsWebhookUrl: "",
   transcriptionEnabled: false,
+  transcriptionPhoneUploadEnabled: false,
   transcriptionAllowedStudentIds: [],
   transcriptionHandwritingAccessRestricted: false,
   transcriptionHandwritingAllowedStudentIds: [],

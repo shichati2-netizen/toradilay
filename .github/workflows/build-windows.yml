@@ -71,7 +71,7 @@ jobs:
         run: npm run build:app
 
       - name: Download and verify portable SumatraPDF for PDF printing
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         shell: pwsh
         run: |
           $version = "3.6.1"
@@ -90,11 +90,11 @@ jobs:
           Write-Host "Verified and staged SumatraPDF $version for bundled PDF printing."
 
       - name: Build unpacked Portable Windows application
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         run: npx electron-builder --win --x64 --dir --publish never
 
       - name: Verify and package the complete Portable folder as ZIP
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         shell: pwsh
         run: |
           $app = "dist-electron/win-unpacked"
@@ -111,7 +111,7 @@ jobs:
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
           try {
             $names = @($archive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") })
-            foreach ($requiredEntry in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs")) {
+            foreach ($requiredEntry in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs", "resources/app/electron/wia-scan.ps1")) {
               if ($names -notcontains $requiredEntry) { throw "ZIP is missing required entry: $requiredEntry" }
             }
             if ($archive.Entries.Count -lt 20) { throw "ZIP does not look like a complete application folder: only $($archive.Entries.Count) entries found" }
@@ -120,7 +120,7 @@ jobs:
           Write-Host "ZIP size: $([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB"
 
       - name: Upload complete Portable ZIP artifact
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         uses: actions/upload-artifact@v4
         with:
           name: Kinyan-Daat-Portable-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}

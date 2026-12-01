@@ -97,6 +97,7 @@ export interface TranscriptionDriveFile {
 
 export interface TranscriptionSettings {
   enabled: boolean;
+  phoneUploadEnabled: boolean;
   handwritingAccessRestricted: boolean;
   handwritingAllowedStudentIds: string[];
   allowedStudentIds: string[];
@@ -121,6 +122,7 @@ export interface TranscriptionSettings {
 
 export interface TranscriptionSettingsInput {
   enabled: boolean;
+  phoneUploadEnabled?: boolean;
   handwritingAccessRestricted: boolean;
   handwritingAllowedStudentIds: string[];
   allowedStudentIds: string[];
@@ -162,6 +164,7 @@ export interface StoredConfig extends KioskConfig {
   /** מפתח JSON של חשבון שירות ל-Google Sheets/Drive שנשמר מקומית בלבד */
   googleServiceAccountJson?: string | null;
   transcriptionEnabled: boolean;
+  transcriptionPhoneUploadEnabled: boolean;
   transcriptionHandwritingAccessRestricted: boolean;
   transcriptionHandwritingAllowedStudentIds: string[];
   transcriptionAllowedStudentIds: string[];
