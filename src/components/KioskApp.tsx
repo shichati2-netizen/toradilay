@@ -6,7 +6,7 @@ import type { CSSProperties } from "react";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { RotateCcw } from "lucide-react";
+import { CheckCircle2, RotateCcw } from "lucide-react";
 import type { KioskConfig, KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
 import { FxProvider, effectClasses, fireConfetti } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
@@ -174,7 +174,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
   const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
   const [scannerBusy, setScannerBusy] = useState(false);
-  const [scanConfirmation, setScanConfirmation] = useState<{ recipient?: string; requestId?: string } | null>(null);
+  const [scanConfirmation, setScanConfirmation] = useState(false);
+  const [scanSendingInBackground, setScanSendingInBackground] = useState(false);
+  const scanSession = useRef(0);
+  const activeScanSend = useRef<number | null>(null);
   const [submittingScan, setSubmittingScan] = useState(false);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
   const [handwritingLoading, setHandwritingLoading] = useState(false);
@@ -383,47 +386,40 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     });
   }, [addToast, scannerFiles, studentId]);
 
-  const handleSubmitScan = useCallback(async (
-    documentName: string,
-    pages: ScanPageSelection[],
-  ) => {
-    if (!scannerFiles?.length || !pages.length || submittingScan) return;
+  const sendScan = useCallback(async (documentName: string, pages: ScanPageSelection[], targetFileId?: string) => {
+    if (!scannerFiles?.length || !pages.length || activeScanSend.current === scanSession.current) return;
+    const session = scanSession.current;
+    activeScanSend.current = session;
     setSubmittingScan(true);
     try {
-      const result = await submitScannerFilesApi(studentId, pages, documentName);
-      if (!result.ok) {
-        addToast({ type: "error", title: "שליחת הסריקה נכשלה", message: result.error || "לא ניתן לשלוח את הסריקה." });
-        return;
-      }
+      const result = await submitScannerFilesApi(studentId, pages, documentName, targetFileId);
+      if (!result.ok) throw new Error(result.error || "לא ניתן לשלוח את הסריקה.");
       void discardStagedScanApi(studentId, scannerFiles);
-      setScannerFiles(null);
-      setScanConfirmation({ recipient: result.recipient, requestId: result.requestId });
-      const refreshed = await fetchHandwritingFolderApi(studentId);
-      if (refreshed.files) setHandwritingFiles(refreshed.files);
+      if (scanSession.current === session) {
+        setScannerFiles(null);
+        setScanConfirmation(true);
+      }
+    } catch (error) {
+      if (scanSession.current === session) {
+        addToast({
+          type: "error", title: "שליחת הסריקה נכשלה",
+          message: error instanceof Error ? error.message : "לא ניתן לשלוח את הסריקה.",
+        });
+      } else {
+        void discardStagedScanApi(studentId, scannerFiles);
+      }
     } finally {
-      setSubmittingScan(false);
+      if (activeScanSend.current === session) activeScanSend.current = null;
+      if (scanSession.current === session) {
+        setScanSendingInBackground(false);
+        setSubmittingScan(false);
+      }
     }
-  }, [addToast, scannerFiles, studentId, submittingScan]);
+  }, [addToast, scannerFiles, studentId]);
 
-  const handleSubmitProofread = useCallback(async (
-    targetFileId: string,
-    pages: ScanPageSelection[],
-  ) => {
-    if (!scannerFiles?.length || !targetFileId || !pages.length || submittingScan) return;
-    setSubmittingScan(true);
-    try {
-      const result = await submitScannerFilesApi(studentId, pages, "", targetFileId);
-      if (!result.ok) {
-        addToast({ type: "error", title: "שליחת ההגהה נכשלה", message: result.error || "לא ניתן לשלוח את ההגהה." });
-        return;
-      }
-      void discardStagedScanApi(studentId, scannerFiles);
-      setScannerFiles(null);
-      setScanConfirmation({ recipient: result.recipient, requestId: result.requestId });
-    } finally {
-      setSubmittingScan(false);
-    }
-  }, [addToast, scannerFiles, studentId, submittingScan]);
+  const handleSubmitProofread = useCallback((targetFileId: string, pages: ScanPageSelection[]) => {
+    if (targetFileId) void sendScan("", pages, targetFileId);
+  }, [sendScan]);
 
   const handleCloseScanner = useCallback(() => {
     if (!submittingScan) {
@@ -506,6 +502,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, []);
 
   const handleBack = useCallback(() => {
+    const wasSending = activeScanSend.current === scanSession.current;
+    scanSession.current++;
+    setSubmittingScan(false);
+    setScanSendingInBackground(false);
     setView("id-entry");
     setFolder(null);
     setFiles([]);
@@ -513,11 +513,11 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setTranscriptionKind(null);
     setHandwritingAssociationOpen(false);
     setHandwritingFiles([]);
-    if (scannerFiles) void discardStagedScanApi(studentId, scannerFiles);
+    if (scannerFiles && !wasSending) void discardStagedScanApi(studentId, scannerFiles);
     setScannerFiles(null);
     setScannerMode("new");
     setScannerDialogOpen(false);
-    setScanConfirmation(null);
+    setScanConfirmation(false);
     setHandwritingError(null);
     setHandwritingLoading(false);
     setErrorMessage(null);
@@ -534,6 +534,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           "&name=" + encodeURIComponent(file.name);
         // Print original Drive bytes, never transformed preview HTML.
         await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
+
 
         setPrintedIds((prev) => new Set(prev).add(file.id));
         logClientActivity({ type: "print", studentId, fileName: file.name });
@@ -567,7 +568,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     [addToast, celebrate, studentId],
   );
 
-  const handlePrintHandwriting = useCallback(async (file: TranscriptionDriveFile, displayName = file.name) => {
+  const handlePrintHandwriting = useCallback(async (file: TranscriptionDriveFile, displayName = file.name, includeInstructions = false) => {
     setHandwritingPrintingId(file.id);
     try {
       const originalUrl =
@@ -575,6 +576,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         "&fileId=" + encodeURIComponent(file.id) + "&download=1";
       // Print the original handwriting file, not extracted text or preview HTML.
       await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
+      if (includeInstructions) {
+        const filename = "הוראות להגהה.pdf";
+        await printOriginalFileFromUrl("/" + encodeURIComponent(filename), filename, "application/pdf");
+      }
       addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: displayName, actionType: "print" });
     } catch {
       logClientActivity({
@@ -849,9 +854,11 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     scannerMode={scannerMode}
                     onCloseScanner={handleCloseScanner}
                     onScanMore={() => setScannerDialogOpen(true)}
-                    onSubmitScan={handleSubmitScan}
+                    onSubmitScan={sendScan}
                     onSubmitProofread={handleSubmitProofread}
                     submittingScan={submittingScan}
+                    scanSendingInBackground={scanSendingInBackground}
+                    onContinueWhileSending={() => setScanSendingInBackground(true)}
                     autoLogoutSeconds={active.autoLogoutSeconds}
                     targetPath={targetPath}
                     targetDriveLetter={active.targetDriveLetter}
@@ -939,12 +946,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         />
 
         {scanConfirmation && (
-          <ScanModal title="התמלול נשלח בהצלחה!" onClose={() => setScanConfirmation(null)}>
-            <div className="mt-3 space-y-1 text-sm text-slate-300">
-              {scanConfirmation.recipient && <p>יעד השליחה <bdi>{scanConfirmation.recipient}</bdi></p>}
-              {scanConfirmation.requestId && <p>מזהה בקשה <bdi>{scanConfirmation.requestId}</bdi></p>}
-            </div>
-          </ScanModal>
+          <ScanModal title="הכתבים נשלחו לתמלול בהצלחה!" compact
+            icon={<CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-400" aria-hidden="true" />}
+            onClose={() => setScanConfirmation(false)} />
         )}
 
         <Toasts toasts={toasts} onDismiss={removeToast} />

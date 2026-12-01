@@ -18,6 +18,7 @@ if (fs.existsSync(staticSource)) {
 }
 const publicSource = path.join(root, "public");
 if (fs.existsSync(publicSource)) fs.cpSync(publicSource, path.join(target, "public"), { recursive: true });
+fs.copyFileSync(path.join(root, "הוראות להגהה.pdf"), path.join(target, "public", "הוראות להגהה.pdf"));
 // PDF.js loads its worker dynamically at runtime. Ensure the worker is present
 // in the Portable standalone package even when Next's file tracer omits it.
 const pdfWorkerRelative = path.join("node_modules", "pdfjs-dist", "legacy", "build", "pdf.worker.mjs");

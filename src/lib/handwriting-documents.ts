@@ -16,7 +16,7 @@ function describeVersion(name: string) {
     .replace(/\.(?:docx?|pdf)$/i, "").trim();
   const numbered = "(?:[\\s_#-]*\\d+)?";
   const proofreadSheet = "דף[\\s_-]+הגהה" + numbered;
-  const corrected = "דף[\\s_-]+מוגה[\\s,]+גי?רס[אה]" + numbered;
+  const corrected = "דף[\\s_-]+מוגה(?:ה)?[\\s,_-]+גי?רס[אה]" + numbered;
   const versionLabel = "(" + [corrected, proofreadSheet, "סריקה", "תמלול[\\s_-]+ראשוני", "הגהה" + numbered].join("|") + ")";
   const suffix = stem.match(new RegExp("^(.+?)(?:[\\s_\\-–—־:]+|(?=\\())(?:\\(\\s*" + versionLabel + "\\s*\\)|" + versionLabel + ")$"));
   const prefix = suffix ? null : stem.match(new RegExp("^" + versionLabel + "\\s*[-–—־:]\\s*(.+)$"));
@@ -35,6 +35,26 @@ export function handwritingDocumentTitle(name: string): string {
   return describeVersion(name).title;
 }
 
+export function handwritingDownloadName(file: Pick<TranscriptionDriveFile, "name" | "mimeType">): string {
+  const extension = file.mimeType === "application/vnd.google-apps.document"
+    ? ".docx" : file.name.match(/\.(?:docx?|pdf)$/i)?.[0] ?? "";
+  return handwritingDocumentTitle(file.name) + extension;
+}
+
+type HandwritingDocument = {
+  key: string;
+  title: string;
+  activeFile: TranscriptionDriveFile;
+  activeVersion: ReturnType<typeof describeVersion>["kind"];
+  wordFile?: TranscriptionDriveFile;
+  downloadWordFile?: TranscriptionDriveFile;
+  regularFile?: TranscriptionDriveFile;
+  scanPdf?: TranscriptionDriveFile;
+  proofreadPdf?: TranscriptionDriveFile;
+  proofreadNumber?: number;
+  ambiguous?: boolean;
+};
+
 export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
   const groups = new Map<string, Array<{ file: TranscriptionDriveFile; version: ReturnType<typeof describeVersion> }>>();
   for (const file of files) {
@@ -45,11 +65,39 @@ export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
     else groups.set(key, [{ file, version }]);
   }
 
-  return [...groups.entries()].flatMap(([key, items]) => {
+  return [...groups.entries()].flatMap<HandwritingDocument>(([key, items]) => {
     items.sort((a, b) =>
       String(b.file.modifiedTime || "").localeCompare(String(a.file.modifiedTime || "")) ||
       a.file.name.localeCompare(b.file.name, "he") || a.file.id.localeCompare(b.file.id),
     );
+    const slots = new Set<string>();
+    const ambiguous = items.some(({ file, version }) => {
+      const format = isHandwritingPdf(file) ? "pdf" : isHandwritingWord(file) ? "word" : "other";
+      const slot = [version.kind, version.number, format].join(":");
+      if (slots.has(slot)) return true;
+      slots.add(slot);
+      return false;
+    });
+    if (ambiguous) {
+      return items.flatMap(({ file, version }, index) => {
+        const proof = isHandwritingPdf(file) && (version.kind === "proofread-sheet" || version.kind === "proofread");
+        const word = isHandwritingWord(file) ? file : undefined;
+        if (version.kind === "scan" || (!word && !isHandwritingPdf(file))) return [];
+        return [{
+          key: key + ":" + file.id,
+          ambiguous: true,
+          title: `${file.name} · ${index + 1}`,
+          activeFile: file,
+          activeVersion: version.kind,
+          wordFile: word,
+          downloadWordFile: word,
+          regularFile: proof ? undefined : file,
+          scanPdf: undefined,
+          proofreadPdf: proof ? file : undefined,
+          proofreadNumber: proof ? version.number : undefined,
+        }];
+      });
+    }
     const words = items.filter(({ file, version }) => isHandwritingWord(file) && (version.kind === "initial" || version.kind === "other"));
     const word = words.find(({ version }) => version.kind === "initial") ?? words[0];
     const correctedVersions = items

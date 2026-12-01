@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { scanPreviewHeight } from "@/lib/client/scan-preview-edge";
-import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Maximize2, Plus, RotateCw, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Maximize2, Minus, Plus, RotateCcw, RotateCw, X } from "lucide-react";
 import type { ScanPageSelection, TranscriptionDriveFile } from "@/lib/types";
 import { ScanModal } from "./ScanModal";
 
@@ -18,17 +18,17 @@ type ScanPage = {
 };
 
 
-function ScanPageImage({ page, label, enlarged = false }: { page: ScanPage; label: string; enlarged?: boolean }) {
+function ScanPageImage({ page, label, enlarged = false, zoom = 100 }: { page: ScanPage; label: string; enlarged?: boolean; zoom?: number }) {
   const [size, setSize] = useState<{ width: number; height: number }>();
   const rotation = page.rotation ?? 0;
   const sideways = rotation % 180 !== 0;
   const aspectRatio = size && (sideways ? size.height / size.width : size.width / size.height);
   const displayWidth = aspectRatio
-    ? enlarged ? `min(100%, ${100 * aspectRatio}cqh)` : `min(100%, ${26 * aspectRatio}dvh)`
+    ? enlarged ? `min(${zoom}cqw, ${zoom * aspectRatio}cqh)` : `min(100%, ${26 * aspectRatio}dvh)`
     : "100%";
 
   return (
-    <div className="relative mx-auto overflow-hidden [container-type:inline-size]" style={{ aspectRatio, width: displayWidth }}>
+    <div className="relative m-auto shrink-0 overflow-hidden [container-type:inline-size]" style={{ aspectRatio, width: displayWidth }}>
       <div className={size ? "absolute left-1/2 top-1/2 overflow-hidden" : ""} style={size && aspectRatio ? {
         aspectRatio: size.width / size.height,
         width: sideways ? `${100 / aspectRatio}cqw` : "100cqw",
@@ -52,6 +52,8 @@ export function ScannerPageReview({
   onSubmit,
   onScanMore,
   submitting,
+  hidden,
+  onContinueWhileSending,
   mode = "new",
   existingDocuments = [],
   onSubmitProofread,
@@ -63,9 +65,14 @@ export function ScannerPageReview({
   onSubmit: (documentName: string, pages: ScanPageSelection[]) => void;
   onSubmitProofread?: (targetFileId: string, pages: ScanPageSelection[]) => void;
   submitting: boolean;
+  hidden: boolean;
+  onContinueWhileSending: () => void;
   mode?: "new" | "proofread";
   existingDocuments?: Array<{ title: string; activeFile: TranscriptionDriveFile }>;
 }) {
+  const [zoom, setZoom] = useState(100);
+  const changeZoom = useCallback((delta: number) => setZoom((current) => Math.max(100, Math.min(300, current + delta))), []);
+  const zoomViewport = useRef<HTMLDivElement>(null);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [pages, setPages] = useState<ScanPage[]>([]);
   const [capturedPageCount, setCapturedPageCount] = useState(0);
@@ -77,6 +84,18 @@ export function ScannerPageReview({
   const [targetFileId, setTargetFileId] = useState("");
   const previewIndex = pages.findIndex((page) => page.key === previewKey);
   const previewPage = pages[previewIndex];
+
+  useEffect(() => {
+    const viewport = zoomViewport.current;
+    if (!previewPage || !viewport) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      changeZoom(event.deltaY < 0 ? 25 : -25);
+    };
+    viewport.addEventListener("wheel", handleWheel, { passive: false });
+    return () => viewport.removeEventListener("wheel", handleWheel);
+  }, [changeZoom, hidden, previewPage]);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,6 +172,8 @@ export function ScannerPageReview({
     });
   };
 
+  if (hidden) return null;
+
   return createPortal(
     <div className="fixed inset-0 z-[100] bg-slate-950">
       <section dir="rtl" inert={naming} role="dialog" aria-modal="true" aria-labelledby="scan-review-heading" className="flex h-full w-full flex-col overflow-hidden bg-slate-900">
@@ -180,7 +201,7 @@ export function ScannerPageReview({
                     <span className="text-sm font-bold text-white">עמוד {index + 1}</span>
                     <span className="max-w-[65%] truncate text-xs text-slate-400" title={page.fileName}>{page.fileName} · מקור {page.pageNumber}</span>
                   </div>
-                  <button type="button" onClick={() => setPreviewKey(page.key)} aria-label={"פתח עמוד " + (index + 1) + " בגדול"} aria-haspopup="dialog"
+                  <button type="button" onClick={() => { setZoom(100); setPreviewKey(page.key); }} aria-label={"פתח עמוד " + (index + 1) + " בגדול"} aria-haspopup="dialog"
                     className="relative block w-full overflow-hidden bg-slate-950">
                     <ScanPageImage page={page} label={"תצוגת עמוד " + (index + 1)} />
                     <span className="absolute bottom-2 left-2 rounded-lg bg-slate-900/80 p-2 text-white"><Maximize2 className="h-4 w-4" /></span>
@@ -229,13 +250,20 @@ export function ScannerPageReview({
               <CheckCircle2 className="h-4 w-4" /> שלח
             </button>
           )}
+          {submitting && <button type="button" onClick={onContinueWhileSending} className="w-fit rounded-lg bg-white/10 px-3 py-2 text-sm text-white">המשך בזמן השליחה</button>}
           <p className="text-xs text-slate-400">{mode === "proofread" ? "הסריקה תישלח ללא טופס סריקה ותשויך למסמך שבחרת" : "העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך"}</p>
         </footer>
       </section>
       {previewPage && (
-        <ScanModal title={"עמוד " + (previewIndex + 1)} fullScreen onClose={() => setPreviewKey(null)}>
-          <div className="mt-3 flex min-h-0 flex-1 items-center justify-center overflow-hidden [container-type:size]">
-            <ScanPageImage key={previewPage.key} page={previewPage} enlarged label={"תצוגה מוגדלת של עמוד " + (previewIndex + 1)} />
+        <ScanModal title={"עמוד " + (previewIndex + 1)} fullScreen onClose={() => setPreviewKey(null)} actions={
+          <div dir="ltr" role="group" aria-label="גודל התצוגה" className="flex items-center gap-1 rounded-lg bg-white/10 p-1">
+            <button type="button" className="rounded p-1.5 hover:bg-white/15 disabled:opacity-30" aria-label="הקטן" disabled={zoom <= 100} onClick={() => changeZoom(-25)}><Minus className="h-4 w-4" /></button>
+            <button type="button" className="rounded p-1.5 hover:bg-white/15" aria-label="אפס לתצוגה הרגילה" onClick={() => setZoom(100)}><RotateCcw className="h-4 w-4" /></button>
+            <button type="button" className="rounded p-1.5 hover:bg-white/15 disabled:opacity-30" aria-label="הגדל" disabled={zoom >= 300} onClick={() => changeZoom(25)}><Plus className="h-4 w-4" /></button>
+          </div>
+        }>
+          <div ref={zoomViewport} className="mt-3 flex min-h-0 flex-1 overflow-auto [container-type:size]">
+            <ScanPageImage key={previewPage.key} page={previewPage} enlarged zoom={zoom} label={"תצוגה מוגדלת של עמוד " + (previewIndex + 1)} />
           </div>
         </ScanModal>
       )}
@@ -250,6 +278,7 @@ export function ScannerPageReview({
             <h2 id="scan-name-heading" className="text-lg font-black text-white">בחירת שם המסמך</h2>
             <input autoFocus aria-label="שם המסמך" value={documentName} onChange={(event) => setDocumentName(event.target.value)} maxLength={100} disabled={submitting} className="h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white" />
             <div className="flex justify-end gap-3">
+              {submitting && <button type="button" onClick={onContinueWhileSending} className="rounded-xl bg-white/10 px-3 py-2 text-sm text-white">המשך בזמן השליחה</button>}
               <button type="button" onClick={() => setNaming(false)} disabled={submitting} className="rounded-xl border border-white/15 px-4 py-2 text-sm font-bold text-white">חזרה למיון</button>
               <button type="submit" disabled={submitting || documentName.trim().length < 2} className="flex items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2 text-sm font-black text-slate-950 disabled:opacity-40">
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />} שלח לתמלול

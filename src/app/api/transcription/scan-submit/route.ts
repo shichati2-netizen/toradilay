@@ -1,7 +1,7 @@
 import type { ScanPageSelection } from "@/lib/types";
 import crypto from "node:crypto";
 import { degrees, PDFDocument } from "pdf-lib";
-import { handwritingDocumentTitle } from "@/lib/handwriting-documents";
+import { groupHandwritingDocuments, handwritingDocumentTitle } from "@/lib/handwriting-documents";
 import { embedScannerImage } from "@/lib/server/scan-image";
 import { appendScanFormPage } from "@/lib/server/scan-form";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
@@ -75,10 +75,10 @@ export async function POST(req: Request) {
     if (!root.ok) throw new Error(root.authError || "לא ניתן לקרוא את תיקיית כתב היד.");
     const studentFolder = root.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName(fullName));
     if (!studentFolder) return Response.json({ ok: false, error: "תיקיית התלמיד לא נמצאה." }, { status: 404 });
-    const studentContents = await scrapeFolder(studentFolder.id, { fresh: true });
-    if (!studentContents.ok) throw new Error(studentContents.authError || "לא ניתן לקרוא את תיקיית התלמיד.");
+    const studentContents = isProofread || !localScan ? await scrapeFolder(studentFolder.id, { fresh: true }) : null;
+    if (studentContents && !studentContents.ok) throw new Error(studentContents.authError || "לא ניתן לקרוא את תיקיית התלמיד.");
     const proofreadTarget = isProofread
-      ? studentContents.files.find((item) => item.id === proofreadTargetFileId)
+      ? studentContents?.files.find((item) => item.id === proofreadTargetFileId)
       : null;
     if (isProofread && (!proofreadTarget || !(
       proofreadTarget.mimeType === "application/pdf" ||
@@ -89,10 +89,14 @@ export async function POST(req: Request) {
     ))) {
       return Response.json({ ok: false, error: "המסמך שנבחר להגהה אינו נמצא בתיקיית התלמיד או שסוגו אינו נתמך." }, { status: 404 });
     }
+    if (isProofread && studentContents && groupHandwritingDocuments(studentContents.files)
+      .some((document) => document.ambiguous && document.activeFile.id === proofreadTargetFileId)) {
+      return Response.json({ ok: false, error: "יש מסמכים בעלי שם זהה. יש לתת לעבודות שמות ייחודיים לפני שיוך סריקת הגהה." }, { status: 409 });
+    }
     const documentName = isProofread ? handwritingDocumentTitle(proofreadTarget?.name || "מסמך להגהה") : requestedDocumentName;
-    let driveFiles: typeof studentContents.files = [];
+    let driveFiles: NonNullable<typeof studentContents>["files"] = [];
     if (!localScan) {
-      const sortingFolder = studentContents.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName("מיון"));
+      const sortingFolder = studentContents?.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName("מיון"));
       if (!sortingFolder) return Response.json({ ok: false, error: "תיקיית המיון לא נמצאה." }, { status: 404 });
       const sorting = await scrapeFolder(sortingFolder.id, { fresh: true });
       if (!sorting.ok) throw new Error(sorting.authError || "לא ניתן לקרוא את תיקיית המיון.");
@@ -190,7 +194,7 @@ export async function POST(req: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: localScan ? "scan-submit" : "send",
+        action: "send",
         token: config.transcriptionAppsScriptToken,
         requestId,
         studentId,
@@ -216,17 +220,16 @@ export async function POST(req: Request) {
       signal: AbortSignal.timeout(150000),
     });
     const text = await response.text();
-    let result: { ok?: boolean; error?: string; requestId?: string; archivedFileId?: string; recipient?: string };
+    let result: { ok?: boolean; error?: string; requestId?: string; recipient?: string };
     try { result = JSON.parse(text) as typeof result; }
     catch { throw new Error("Apps Script החזיר תשובה לא תקינה. יש לבדוק את פרסום הסקריפט."); }
     if (!response.ok || result.ok !== true) throw new Error(result.error || "שליחת הסריקה נכשלה.");
     if (result.requestId && result.requestId !== requestId) throw new Error("מזהה הבקשה שחזר אינו תואם.");
-    if (localScan && !result.archivedFileId) throw new Error("Apps Script לא אישר שמירה ב־Drive. פרוס את הגרסה המעודכנת של הסקריפט.");
-    if (localScan) updateTranscriptionRequestStatus(requestId, "completed");
+    updateTranscriptionRequestStatus(requestId, "completed");
     return Response.json({ ok: true, requestId, status: "pending", documentName, purpose: isProofread ? "proofread" : "initial", targetFileName: isProofread ? documentName : undefined, fileCount: attachments.length, recipient: result.recipient || recipient });
   } catch (error) {
     const message = error instanceof Error ? error.message : "שליחת הסריקה נכשלה.";
-    if (requestId && !localScan) updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
+    if (requestId) updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
     console.error("[transcription/scan-submit] failed:", message);
     return Response.json({ ok: false, error: message.slice(0, 500), requestId: requestId || undefined }, { status: 502 });
   }

@@ -75,10 +75,36 @@ function Expand-UpdatePackage {
       $size += $entry.Length
       if ($size -gt 3GB) { throw 'The extracted package is too large.' }
     }
+    $progressFile = Join-Path $stagePath 'extract-progress'
+    [IO.File]::WriteAllText($progressFile, '0')
+    [void][IO.Directory]::CreateDirectory($payload)
+    $destinationRoot = [IO.Path]::GetFullPath($payload).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $work = $size + 4096L * $archive.Entries.Count
+    $done = 0L
+    $reported = 0
+    foreach ($entry in $archive.Entries) {
+      $name = $entry.FullName.Replace('\', '/')
+      $destination = [IO.Path]::GetFullPath((Join-Path $payload $name))
+      if (-not $destination.StartsWith($destinationRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The update entry is outside the extraction directory.'
+      }
+      if ($name.EndsWith('/')) {
+        [void][IO.Directory]::CreateDirectory($destination)
+      } else {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destination, $false)
+      }
+      $done += $entry.Length + 4096
+      $percent = [Math]::Min(99, [Math]::Floor($done * 100.0 / $work))
+      if ($percent -gt $reported) {
+        $reported = $percent
+        [IO.File]::WriteAllText($progressFile, $percent.ToString([Globalization.CultureInfo]::InvariantCulture))
+      }
+    }
   } finally { $archive.Dispose() }
-  [IO.Compression.ZipFile]::ExtractToDirectory($packagePath, $payload)
   Test-Payload
   Remove-Item -LiteralPath $packagePath
+  [IO.File]::WriteAllText($progressFile, '100')
 }
 
 if ($Action -eq 'prepare') {

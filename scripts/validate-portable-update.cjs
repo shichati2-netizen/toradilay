@@ -41,15 +41,21 @@ async function runUpdate(root, zip) {
   };
 
   const progress = [];
+  const extraction = [];
   const result = await preparePortableUpdate({
     executable: path.join(root, "Kinyan-Daat.exe"),
     appPath: path.join(root, "resources", "app"),
     version: "1.0.551-1",
     logPath: path.join(path.dirname(root), "update.log"),
     network,
-    onStatus: (phase, _version, percent) => { if (phase === "downloading") progress.push(percent); },
+    onStatus: (phase, _version, percent) => {
+      if (phase === "downloading") progress.push(percent);
+      if (phase === "preparing") extraction.push(percent);
+    },
   });
   assert.equal(result, version);
+  assert.equal(extraction[0], 0);
+  assert.equal(extraction.at(-1), 100);
   assert.equal(progress[0], 0);
   assert.ok(progress.some((percent) => percent >= 49 && percent <= 50));
   assert.equal(progress.at(-1), 100);

@@ -10,6 +10,7 @@ import { groupHandwritingDocuments, isHandwritingPdf } from "@/lib/handwriting-d
 import { useFx } from "@/lib/client/fx";
 import { FileCard } from "./FileCard";
 import { FxButton } from "./FxButton";
+import { ScanModal } from "./ScanModal";
 import { AnchoredChoices } from "./AnchoredChoices";
 import { PdfTextPreview } from "./PdfTextPreview";
 import { ScannerPageReview } from "./ScannerPageReview";
@@ -74,6 +75,8 @@ export function StudentFilesScreen({
   onSubmitScan,
   onSubmitProofread,
   submittingScan,
+  scanSendingInBackground,
+  onContinueWhileSending,
   autoLogoutSeconds,
   targetPath,
   targetDriveLetter,
@@ -115,6 +118,8 @@ export function StudentFilesScreen({
   onSubmitScan: (documentName: string, pages: { fileId: string; pageNumber: number }[]) => void;
   onSubmitProofread: (targetFileId: string, pages: { fileId: string; pageNumber: number }[]) => void;
   submittingScan: boolean;
+  scanSendingInBackground: boolean;
+  onContinueWhileSending: () => void;
   autoLogoutSeconds: number;
   targetPath: string;
   targetDriveLetter: string;
@@ -128,12 +133,13 @@ export function StudentFilesScreen({
   onPrint: (f: KioskFile) => void;
   onCopy: (f: KioskFile) => void;
   onCopyAll: () => void;
-  onPrintHandwriting: (file: TranscriptionDriveFile, displayName?: string) => void;
+  onPrintHandwriting: (file: TranscriptionDriveFile, displayName?: string, includeInstructions?: boolean) => void;
   onCopyHandwriting: (file: TranscriptionDriveFile) => void;
   handwritingPrintingId: string | null;
   handwritingCopyingId: string | null;
   handwritingCopiedIds: Set<string>;
 }) {
+  const [proofreadPrint, setProofreadPrint] = useState<TranscriptionDriveFile | null>(null);
   const [timeLeft, setTimeLeft] = useState(autoLogoutSeconds);
   const [actionMenu, setActionMenu] = useState<
     { kind: "scan"; anchor: HTMLButtonElement } |
@@ -203,13 +209,23 @@ export function StudentFilesScreen({
         studentId={studentId}
         files={scannerFiles}
         mode={scannerMode}
-        existingDocuments={handwritingDocuments}
+        existingDocuments={handwritingDocuments.filter((document) => !document.ambiguous)}
         onClose={onCloseScanner}
         onScanMore={onScanMore}
         onSubmit={onSubmitScan}
         onSubmitProofread={onSubmitProofread}
         submitting={submittingScan}
+        hidden={scanSendingInBackground}
+        onContinueWhileSending={onContinueWhileSending}
       />
+    )}
+    {proofreadPrint && (
+      <ScanModal title="האם להדפיס גם את קובץ ההוראות?" onClose={() => setProofreadPrint(null)}>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <FxButton variant="emerald" className="min-h-12" onClick={() => { setProofreadPrint(null); onPrintHandwriting(proofreadPrint, undefined, true); }}>הדפס גם</FxButton>
+          <FxButton variant="navy" className="min-h-12" onClick={() => { setProofreadPrint(null); onPrintHandwriting(proofreadPrint); }}>אין צורך</FxButton>
+        </div>
+      </ScanModal>
     )}
     <div className="mx-auto flex w-full max-w-7xl flex-1 select-none flex-col gap-5 p-5">
       <div className="panel flex flex-wrap items-center justify-between gap-4 !rounded-2xl p-4">
@@ -248,7 +264,7 @@ export function StudentFilesScreen({
             <FxButton variant="emerald" onClick={(event) => {
               const anchor = event.currentTarget;
               setActionMenu((current) => current?.anchor === anchor ? null : { kind: "scan", anchor });
-            }} className="h-12 px-4 text-sm" aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
+            }} className="h-12 px-4 text-sm" disabled={submittingScan} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
               <PenLine className="h-4 w-4" /><span>סרוק קבצים</span>
             </FxButton>
           )}
@@ -262,6 +278,7 @@ export function StudentFilesScreen({
               </FxButton>
             </AnchoredChoices>
           )}
+          {scanSendingInBackground && <span role="status" className="text-sm text-slate-300">שולח את הכתבים לתמלול…</span>}
           {activeFolder === "audio" && pendingTranscriptions > 0 && (
             <div className="flex h-10 items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/[0.07] px-3 text-xs font-bold text-amber-100"><Clock className="h-4 w-4" /> {pendingTranscriptions} בתהליך תמלול</div>
           )}
@@ -420,7 +437,7 @@ export function StudentFilesScreen({
                             <Printer className="h-6 w-6 text-emerald-300" /><span>הדפסה רגילה</span>
                           </FxButton>
                           <FxButton variant="navy" disabled={!proofreadPdf || handwritingPrintingId !== null}
-                            onClick={() => { if (proofreadPdf) { closeActionMenu(); onPrintHandwriting(proofreadPdf); } }} className={choiceClass}>
+                            onClick={() => { if (proofreadPdf) { closeActionMenu(); setProofreadPrint(proofreadPdf); } }} className={choiceClass}>
                             <PenLine className="h-6 w-6 text-amber-300" /><span>גרסת הגהה</span>
                           </FxButton>
                         </AnchoredChoices>

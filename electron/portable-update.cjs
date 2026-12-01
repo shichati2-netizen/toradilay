@@ -126,7 +126,7 @@ function powerShellArgs(script, action, stage, root, version) {
     "-Action", action, "-Stage", stage, "-InstallDirectory", root, "-Version", version];
 }
 
-async function startInstaller(script, stage, root, version, logPath) {
+async function startInstaller(script, stage, root, version, logPath, onProgress) {
   // On Windows the bootstrap starts PowerShell outside Node's child-process job.
   const args = powerShellArgs(script, process.platform === "win32" ? "launch" : "install", stage, root, version);
   const launchLog = path.join(path.dirname(logPath), "portable-update-launch.log");
@@ -140,13 +140,21 @@ async function startInstaller(script, stage, root, version, logPath) {
   const stopped = () => Boolean(launchError) || child.exitCode !== null || child.signalCode !== null;
   const marker = path.join(stage, "armed");
   const deadline = Date.now() + 10 * 60 * 1000;
+  let percent = 0;
+  onProgress(percent);
   while (!stopped() && Date.now() < deadline) {
+    const progress = await fsp.readFile(path.join(stage, "extract-progress"), "utf8").catch(() => "");
+    if (/^\d{1,3}$/.test(progress) && Number(progress) > percent && Number(progress) <= 100) {
+      percent = Number(progress);
+      onProgress(percent);
+    }
     const readyVersion = await fsp.readFile(marker, "utf8").catch((error) => {
       if (error.code !== "ENOENT") throw error;
       return null;
     });
     if (readyVersion === version && !stopped()) {
       await fsp.writeFile(path.join(stage, "approved"), version, { flag: "wx" });
+      if (percent < 100) onProgress(100);
       child.unref();
       return;
     }
@@ -187,10 +195,10 @@ async function preparePortableUpdate({ executable, appPath, version, logPath, on
     stage = await fsp.mkdtemp(path.join(root, ".kinyan-daat-update-"));
     await downloadUpdate(update, path.join(stage, "package.zip"), network,
       (percent) => onStatus("downloading", update.version, percent));
-    onStatus("preparing", update.version);
     const script = path.join(stage, "portable-update.ps1");
     await fsp.copyFile(path.join(appPath, "electron", "portable-update.ps1"), script);
-    await startInstaller(script, stage, root, update.version, logPath);
+    await startInstaller(script, stage, root, update.version, logPath,
+      (percent) => onStatus("preparing", update.version, percent));
     return update.version;
   } catch (error) {
     if (stage) await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});

@@ -107,6 +107,7 @@ export function copyToTarget(
   buffer: Buffer,
   fileName: string,
   cfg: TargetCfg,
+  preserveExisting = false,
 ): CopyOutcome {
   const safeName = path.basename(fileName).replace(/[\\/:*?"<>|]/g, "_");
 
@@ -124,11 +125,25 @@ export function copyToTarget(
   for (const letter of candidates) {
     const root = `${letter}:\\`;
     const dir = `${letter}:\\${cfg.targetFolderName}`;
-    const filePath = path.join(dir, safeName);
+    let filePath = path.join(dir, safeName);
     try {
       if (fs.existsSync(root) || candidates.length === 1) {
         fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(filePath, buffer);
+        if (preserveExisting) {
+          const { name, ext } = path.parse(safeName);
+          for (let number = 1; ; number++) {
+            filePath = path.join(dir, number === 1 ? safeName : `${name} (${number})${ext}`);
+            try {
+              fs.writeFileSync(filePath, buffer, { flag: "wx" });
+              break;
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+              if (fs.statSync(filePath).isFile() && fs.readFileSync(filePath).equals(buffer)) break;
+            }
+          }
+        } else {
+          fs.writeFileSync(filePath, buffer);
+        }
         const isRemovable = removables.some((r) => r.letter === letter);
         const isFallback = letter !== cfg.targetDriveLetter;
         return {

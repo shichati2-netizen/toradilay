@@ -5,7 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import { embedScannerImage } from "../src/lib/server/scan-image.ts";
 import path from "node:path";
 import { stageScanPages, discardLocalScanPages, readLocalScanPage } from "../src/lib/server/local-scans.ts";
-import { groupHandwritingDocuments, handwritingDocumentTitle } from "../src/lib/handwriting-documents.ts";
+import { groupHandwritingDocuments, handwritingDocumentTitle, handwritingDownloadName } from "../src/lib/handwriting-documents.ts";
 import { findScanBottomEdge } from "../src/lib/client/scan-preview-edge.ts";
 
 const read = (file) => fs.readFileSync(file, "utf8");
@@ -116,6 +116,21 @@ assert.equal(groupHandwritingDocuments([
   file("other-day", "2026-12-02 - מסמך לדוגמה - תמלול ראשוני.docx", word),
 ]).length, 2);
 
+
+assert.equal(handwritingDownloadName(modernFiles[6]), work + ".docx");
+assert.equal(handwritingDownloadName(file("google", work + " - תמלול ראשוני", "application/vnd.google-apps.document")), work + ".docx");
+const colliding = groupHandwritingDocuments([
+  ...modernFiles,
+  file("duplicate-initial", work + " - תמלול ראשוני.docx", word),
+]);
+assert.ok(colliding.length > 1);
+for (const document of colliding) {
+  assert.equal(document.ambiguous, true);
+  for (const action of [document.regularFile, document.downloadWordFile, document.proofreadPdf]) {
+    if (action) assert.equal(action.id, document.activeFile.id);
+  }
+}
+assert.ok(route.includes('action: "send"') && !route.includes("archivedFileId"));
 
 const previewWidth = 320;
 const previewHeight = 500;
