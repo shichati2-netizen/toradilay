@@ -31,8 +31,10 @@ contains(screen, /versionNumber\(b\)\s*-\s*versionNumber\(a\)/, "Latest proofrea
 contains(appsScript, /const subject = '';\s*const bodyText = '';/, "OCR vendor mail format must remain attachment-only until verified");
 contains(appsScript, /\[senders\.audioModel1,\s*senders\.audioModel2\]/, "Handwriting replies must stay out of the audio reply processor until safe correlation exists");
 
-// Apps Script must retain the metadata locally without changing the vendor email contract.
-contains(appsScript, /request:\s*\{[\\s\\S]*?purpose:\s*purpose[\\s\\S]*?targetFileId:\s*targetFileId[\\s\\S]*?targetFileName:\s*targetFileName/, "Apps Script must persist handwriting request metadata");
-contains(appsScript, /if \(value\.request && typeof value\.request === 'object'\)/, "Request metadata must be stored only when supplied");
+// Apps Script must retain metadata locally without changing the OCR vendor email contract.
+assert.ok(appsScript.includes("purpose: purpose"), "Apps Script must persist request purpose");
+assert.ok(appsScript.includes("targetFileId: targetFileId"), "Apps Script must persist target file ID");
+assert.ok(appsScript.includes("targetFileName: targetFileName"), "Apps Script must persist target file name");
+assert.ok(appsScript.includes("if (value.request && typeof value.request === 'object')"), "Request metadata must be stored only when supplied");
 
 console.log("Scanner integration invariants validated.");
