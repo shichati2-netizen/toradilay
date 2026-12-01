@@ -114,6 +114,10 @@ export async function POST(req: Request) {
             !fileIds.includes(page.fileId) || !Number.isInteger(page.pageNumber) || page.pageNumber < 1)) {
         throw new Error("רשימת עמודי הסריקה אינה תקינה.");
       }
+      const selectedPageKeys = pageSelections.map((page) => page.fileId + ":" + page.pageNumber);
+      if (new Set(selectedPageKeys).size !== selectedPageKeys.length) {
+        throw new Error("אותו עמוד נבחר יותר מפעם אחת. יש להסיר את הכפילות לפני השליחה.");
+      }
       for (const selection of pageSelections) {
         const sourcePdf = sourcePdfs.get(selection.fileId);
         if (!sourcePdf || selection.pageNumber > sourcePdf.getPageCount()) {
