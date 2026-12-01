@@ -15,8 +15,14 @@ function cleanStudentId(value: unknown): string {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json() as { studentId?: string; pages?: IncomingPage[] };
+    const body = await req.json() as { studentId?: string; pages?: IncomingPage[]; requestId?: string };
     const studentId = cleanStudentId(body.studentId);
+    // Keep a caller-supplied UUID stable across retries so Apps Script can resume
+    // an interrupted multi-page upload without creating duplicate Drive files.
+    const suppliedRequestId = String(body.requestId || "").trim().toLowerCase();
+    if (suppliedRequestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(suppliedRequestId)) {
+      return Response.json({ ok: false, error: "מזהה בקשת הסריקה אינו תקין." }, { status: 400 });
+    }
     const pages = Array.isArray(body.pages) ? body.pages : [];
     if (!/^\d{9}$/.test(studentId)) {
       return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
@@ -64,7 +70,7 @@ export async function POST(req: Request) {
     const studentFolder = root.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName(fullName));
     if (!studentFolder) return Response.json({ ok: false, error: "תיקיית התלמיד לא נמצאה ב-Drive." }, { status: 404 });
 
-    const requestId = crypto.randomUUID();
+    const requestId = suppliedRequestId || crypto.randomUUID();
     const upstream = await fetch(config.transcriptionAppsScriptUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
