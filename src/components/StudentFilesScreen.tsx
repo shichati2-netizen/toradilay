@@ -378,7 +378,7 @@ export function StudentFilesScreen({
                         <h3 className="line-clamp-2 text-[15px] font-bold leading-snug text-white" title={title}>{title}</h3>
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-slate-400">
                           <span className={"rounded px-1.5 py-px font-mono text-[10px] " + (isPdf ? "bg-rose-400/15 text-rose-200" : "bg-sky-400/15 text-sky-200")}>{ext}</span>
-                          {group.proofreadPdf ? <span className="text-emerald-200">גרסת הגהה עדכנית</span> : group.wordFile ? <span>תמלול ראשוני</span> : group.activeVersion === "scan" ? <span>סריקה</span> : null}
+                          {group.proofreadPdf ? <span className="text-emerald-200">{group.proofreadNumber ? "הגהה " + group.proofreadNumber : "הגהה"}</span> : group.activeVersion === "initial" ? <span>תמלול ראשוני</span> : group.activeVersion === "scan" ? <span>סריקה</span> : null}
                           {file.size ? <span>{formatSize(file.size)}</span> : null}
                           {file.modifiedTime ? <span>· עודכן {new Date(file.modifiedTime).toLocaleDateString("he-IL")}</span> : null}
                         </div>

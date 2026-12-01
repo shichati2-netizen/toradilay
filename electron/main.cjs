@@ -230,7 +230,7 @@ async function runWiaScript(args, timeout = 180000) {
   const result = await execFileAsync("powershell.exe", [
     "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...args
   ], { windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 });
-  const output = String(result.stdout || "").trim().split(/\\r?\\n/).filter(Boolean).pop();
+  const output = String(result.stdout || "").trim().split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith("{")).pop();
   if (!output) throw new Error("רכיב הסריקה לא החזיר תשובה.");
   const parsed = JSON.parse(output);
   if (!parsed.ok) throw new Error(parsed.error || "פעולת הסורק נכשלה.");

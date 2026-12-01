@@ -1,5 +1,7 @@
 "use client";
 
+import type { ScanPageSelection } from "@/lib/types";
+
 import type { CSSProperties } from "react";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -381,7 +383,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
   const handleSubmitScan = useCallback(async (
     documentName: string,
-    pages: Array<{ fileId: string; pageNumber: number }>,
+    pages: ScanPageSelection[],
   ) => {
     if (!scannerFiles?.length || !pages.length || submittingScan) return;
     setSubmittingScan(true);
@@ -398,7 +400,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       addToast({
         type: "success",
         title: "הסריקה נשלחה לתמלול",
-        message: "מסמך PDF מאוחד עם " + pages.length + " עמודים שנבחרו נשלח. מזהה בקשה: " + (result.requestId || ""),
+        message: "מסמך ה־PDF נשלח דרך Gmail אל " + (result.recipient || "הכתובת המוגדרת") + ". מזהה בקשה: " + (result.requestId || ""),
       });
     } finally {
       setSubmittingScan(false);
@@ -407,7 +409,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
   const handleSubmitProofread = useCallback(async (
     targetFileId: string,
-    pages: Array<{ fileId: string; pageNumber: number }>,
+    pages: ScanPageSelection[],
   ) => {
     if (!scannerFiles?.length || !targetFileId || !pages.length || submittingScan) return;
     setSubmittingScan(true);
@@ -422,7 +424,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       addToast({
         type: "success",
         title: "ההגהה נשלחה לתמלול",
-        message: "הסריקה נשלחה ללא טופס ושויכה למסמך " + (result.targetFileName || "") + ". מזהה בקשה: " + (result.requestId || ""),
+        message: "הסריקה נשלחה אל " + (result.recipient || "הכתובת המוגדרת") + " ושויכה למסמך " + (result.targetFileName || "") + ". מזהה בקשה: " + (result.requestId || ""),
       });
     } finally {
       setSubmittingScan(false);

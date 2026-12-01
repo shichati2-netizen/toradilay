@@ -1,3 +1,4 @@
+import bidiFactory from "bidi-js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
@@ -9,12 +10,24 @@ export type ScanFormFields = {
   documentName: string;
 };
 
-function toVisualRtl(value: string): string {
-  return value
-    .split(/(\s+)/)
-    .reverse()
-    .map((part) => /[\u0590-\u05ff]/.test(part) ? [...part].reverse().join("") : part)
-    .join("");
+const bidi = bidiFactory();
+const graphemes = new Intl.Segmenter("he", { granularity: "grapheme" });
+
+function visualClusters(text: string): string[] {
+  const levels = bidi.getEmbeddingLevels(text, "rtl");
+  const clusterAt = new Map<number, { index: number; text: string }>();
+  for (const { index, segment } of graphemes.segment(text)) {
+    const first = levels.levels[index] & 1 ? bidi.getMirroredCharacter(segment[0]) : null;
+    const cluster = { index, text: first ? first + segment.slice(1) : segment };
+    for (let offset = index; offset < index + segment.length; offset++) clusterAt.set(offset, cluster);
+  }
+  const seen = new Set<number>();
+  return bidi.getReorderedIndices(text, levels).flatMap((offset) => {
+    const cluster = clusterAt.get(offset);
+    if (!cluster || seen.has(cluster.index)) return [];
+    seen.add(cluster.index);
+    return [cluster.text];
+  });
 }
 
 function drawRtlFit(
@@ -26,17 +39,22 @@ function drawRtlFit(
   maxWidth: number,
   preferredSize: number,
 ) {
-  const visualText = toVisualRtl(value.trim());
+  // Draw visual clusters separately so fontkit does not reverse the whole line again.
+  const clusters = visualClusters(value.trim());
+  const measure = (size: number) => clusters.map((cluster) => font.widthOfTextAtSize(cluster, size));
   let size = preferredSize;
-  while (size > 8 && font.widthOfTextAtSize(visualText, size) > maxWidth) size -= 0.5;
-  const width = font.widthOfTextAtSize(visualText, size);
-  page.drawText(visualText, {
-    x: rightX - width,
-    y: baselineY,
-    size,
-    font,
-    color: rgb(0.08, 0.08, 0.08),
-  });
+  let widths = measure(size);
+  let width = widths.reduce((sum, advance) => sum + advance, 0);
+  if (width > maxWidth) {
+    size *= maxWidth / width;
+    widths = measure(size);
+    width = widths.reduce((sum, advance) => sum + advance, 0);
+  }
+  let x = rightX - width;
+  for (const [index, cluster] of clusters.entries()) {
+    if (cluster.trim()) page.drawText(cluster, { x, y: baselineY, size, font, color: rgb(0.08, 0.08, 0.08) });
+    x += widths[index];
+  }
 }
 
 export async function appendScanFormPage(pdf: PDFDocument, fields: ScanFormFields): Promise<void> {
@@ -59,14 +77,14 @@ export async function appendScanFormPage(pdf: PDFDocument, fields: ScanFormField
 
   const id = fields.studentId.replace(/\D/g, "");
   if (!/^\d{9}$/.test(id)) throw new Error("מספר הזהות בטופס הסריקה אינו תקין.");
-  const firstCellCenter = 535;
+  const rightmostCellCenter = 535;
   const cellSpacing = 35.2;
   const digitSize = 16;
   for (let index = 0; index < id.length; index += 1) {
     const digit = id[index];
     const width = font.widthOfTextAtSize(digit, digitSize);
     coverPage.drawText(digit, {
-      x: firstCellCenter - index * cellSpacing - width / 2,
+      x: rightmostCellCenter - (id.length - 1 - index) * cellSpacing - width / 2,
       y: 535,
       size: digitSize,
       font,

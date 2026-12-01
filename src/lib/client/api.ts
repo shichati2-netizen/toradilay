@@ -1,3 +1,4 @@
+import type { ScanPageSelection } from "@/lib/types";
 import type {
   GoogleAuthStatus,
   KioskConfig,
@@ -693,10 +694,10 @@ export async function testScanConnectionApi(pin: string): Promise<{ ok: boolean;
 
 export async function submitScannerFilesApi(
   studentId: string,
-  pages: Array<{ fileId: string; pageNumber: number }>,
+  pages: ScanPageSelection[],
   documentName: string,
   proofreadTargetFileId?: string,
-): Promise<{ ok: boolean; requestId?: string; error?: string; fileCount?: number; purpose?: "initial" | "proofread"; targetFileName?: string }> {
+): Promise<{ ok: boolean; requestId?: string; error?: string; fileCount?: number; purpose?: "initial" | "proofread"; targetFileName?: string; recipient?: string }> {
   try {
     const res = await fetch("/api/transcription/scan-submit", {
       method: "POST",
@@ -704,8 +705,8 @@ export async function submitScannerFilesApi(
       body: JSON.stringify({ studentId, pageSelections: pages, documentName, proofreadTargetFileId }),
       cache: "no-store",
     });
-    const data = await json<{ ok?: boolean; requestId?: string; error?: string; fileCount?: number; purpose?: "initial" | "proofread"; targetFileName?: string }>(res);
-    return { ok: res.ok && data.ok === true, requestId: data.requestId, error: data.error, fileCount: data.fileCount, purpose: data.purpose, targetFileName: data.targetFileName };
+    const data = await json<{ ok?: boolean; requestId?: string; error?: string; fileCount?: number; purpose?: "initial" | "proofread"; targetFileName?: string; recipient?: string }>(res);
+    return { ok: res.ok && data.ok === true, requestId: data.requestId, error: data.error, fileCount: data.fileCount, purpose: data.purpose, targetFileName: data.targetFileName, recipient: data.recipient };
   } catch {
     return { ok: false, error: "שגיאת תקשורת בעת שליחת הסריקה." };
   }

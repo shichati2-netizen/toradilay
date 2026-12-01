@@ -93,6 +93,16 @@ jobs:
           if ((Get-FileHash -LiteralPath $copied).Hash -ne $hash) {
             throw "A JPEG scanner page should be kept byte-for-byte."
           }
+          $scaled = Join-Path $env:RUNNER_TEMP "wia-scaled.jpg"
+          Save-ScanJpeg $copied $scaled 50
+          $scaledImage = [System.Drawing.Image]::FromFile($scaled)
+          try {
+            if ($scaledImage.Width -ne 2 -or $scaledImage.Height -ne 3) {
+              throw "Scaling should keep the captured page dimensions."
+            }
+          } finally {
+            $scaledImage.Dispose()
+          }
           Write-Host "Windows WIA scanner script passed syntax and image conversion checks."
 
       - name: Set a unique application version for this build

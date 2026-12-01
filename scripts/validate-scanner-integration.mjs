@@ -63,6 +63,19 @@ assert.ok(appsScript.includes("targetFileName: targetFileName"), "Apps Script mu
 assert.ok(appsScript.includes("value.request && typeof value.request === 'object'"), "New request metadata must be an object");
 assert.ok(appsScript.includes("existingRequest"), "Request metadata must survive later OCR status updates");
 
+const versionFiles = [
+  file("original", "כותרת - סריקה.pdf", "application/pdf"),
+  file("transcription", "כותרת(תמלול ראשוני).docx", "application/msword"),
+  file("proof-two", "הגהה 2 - כותרת.pdf", "application/pdf"),
+  file("proof-ten", "כותרת — הגהה #10.pdf", "application/pdf"),
+  file("word-proof", "כותרת - הגהה 11.docx", "application/msword"),
+];
+const [versions] = groupHandwritingDocuments(versionFiles);
+assert.equal(groupHandwritingDocuments(versionFiles).length, 1);
+assert.equal(versions.activeFile.id, "proof-ten");
+assert.equal(versions.wordFile.id, "transcription");
+assert.equal(versions.proofreadNumber, 10);
+
 const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "scanner-staging-test-"));
 const previousDataDirectory = process.env.KIOSK_DATA_DIR;
 process.env.KIOSK_DATA_DIR = dataDirectory;

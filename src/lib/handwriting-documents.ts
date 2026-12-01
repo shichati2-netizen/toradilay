@@ -12,13 +12,14 @@ export function isHandwritingPdf(file: TranscriptionDriveFile): boolean {
 }
 
 function describeVersion(name: string) {
-  const stem = name.replace(/\.(?:docx?|pdf)$/i, "").trim();
-  const suffix = stem.normalize("NFKC").match(
-    /^(.+?)[\s_\-–—־]+(?:\(\s*(סריקה|תמלול\s+ראשוני|הגהה(?:\s*\d+)?)\s*\)|(סריקה|תמלול\s+ראשוני|הגהה(?:\s*\d+)?))$/,
-  );
-  if (!suffix) return { title: stem, kind: "other" as const, number: 0 };
-  const title = suffix[1].trim();
-  const version = suffix[2] || suffix[3];
+  const stem = name.normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\.(?:docx?|pdf)$/i, "").trim();
+  const versionLabel = "(סריקה|תמלול[\\s_-]+ראשוני|הגהה(?:[\\s_#-]*\\d+)?)";
+  const suffix = stem.match(new RegExp("^(.+?)(?:[\\s_\\-–—־:]+|(?=\\())(?:\\(\\s*" + versionLabel + "\\s*\\)|" + versionLabel + ")$"));
+  const prefix = suffix ? null : stem.match(new RegExp("^" + versionLabel + "\\s*[-–—־:]\\s*(.+)$"));
+  if (!suffix && !prefix) return { title: stem, kind: "other" as const, number: 0 };
+  const title = (suffix?.[1] ?? prefix![2]).trim();
+  const version = suffix?.[2] ?? suffix?.[3] ?? prefix![1];
   if (version === "סריקה") return { title, kind: "scan" as const, number: 0 };
   if (version.startsWith("תמלול")) return { title, kind: "initial" as const, number: 0 };
   const number = Number(version.match(/\d+$/)?.[0] || 0);
@@ -44,13 +45,14 @@ export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
       String(b.file.modifiedTime || "").localeCompare(String(a.file.modifiedTime || "")) ||
       a.file.name.localeCompare(b.file.name, "he") || a.file.id.localeCompare(b.file.id),
     );
-    const words = items.filter(({ file }) => isHandwritingWord(file));
+    const words = items.filter(({ file, version }) => isHandwritingWord(file) && (version.kind === "initial" || version.kind === "other"));
     const word = words.find(({ version }) => version.kind === "initial") ?? words[0];
     const proofread = items
       .filter(({ file, version }) => isHandwritingPdf(file) && version.kind === "proofread")
       .sort((a, b) => b.version.number - a.version.number)[0];
     const scan = items.find(({ file, version }) => isHandwritingPdf(file) && version.kind === "scan");
-    const active = proofread ?? word ?? scan ?? items[0];
+    const initial = items.find(({ file, version }) => isHandwritingPdf(file) && version.kind === "initial");
+    const active = proofread ?? word ?? initial ?? scan ?? items[0];
     return {
       key,
       title: active.version.title,
@@ -58,6 +60,7 @@ export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
       activeVersion: active.version.kind,
       wordFile: word?.file,
       proofreadPdf: proofread?.file,
+      proofreadNumber: proofread?.version.number,
     };
   }).sort((a, b) => a.title.localeCompare(b.title, "he"));
 }

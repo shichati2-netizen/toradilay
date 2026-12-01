@@ -17,7 +17,7 @@ function Set-WiaProperty($bag, [int]$id, $value) {
   if ($null -ne $property) { try { $property.Value = $value; return $true } catch {} }
   return $false
 }
-function Save-ScanJpeg([string]$Source, [string]$Target) {
+function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 100) {
   $header = New-Object byte[] 3
   $stream = [System.IO.File]::OpenRead($Source)
   try {
@@ -25,7 +25,7 @@ function Save-ScanJpeg([string]$Source, [string]$Target) {
   } finally {
     $stream.Dispose()
   }
-  if ($length -eq 3 -and $header[0] -eq 255 -and $header[1] -eq 216 -and $header[2] -eq 255) {
+  if ($ScalePercent -eq 100 -and $length -eq 3 -and $header[0] -eq 255 -and $header[1] -eq 216 -and $header[2] -eq 255) {
     Move-Item -LiteralPath $Source -Destination $Target
     return
   }
@@ -33,7 +33,24 @@ function Save-ScanJpeg([string]$Source, [string]$Target) {
   Add-Type -AssemblyName System.Drawing
   $bitmap = [System.Drawing.Image]::FromFile($Source)
   try {
-    $bitmap.Save($Target, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    if ($ScalePercent -eq 100) {
+      $bitmap.Save($Target, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+      return
+    }
+    $canvas = [System.Drawing.Bitmap]::new($bitmap.Width, $bitmap.Height)
+    try {
+      $graphics = [System.Drawing.Graphics]::FromImage($canvas)
+      try {
+        $graphics.Clear([System.Drawing.Color]::White)
+        $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $width = [int][Math]::Round($bitmap.Width * $ScalePercent / 100)
+        $height = [int][Math]::Round($bitmap.Height * $ScalePercent / 100)
+        $x = [int][Math]::Floor(($bitmap.Width - $width) / 2)
+        $y = [int][Math]::Floor(($bitmap.Height - $height) / 2)
+        $graphics.DrawImage($bitmap, [System.Drawing.Rectangle]::new($x, $y, $width, $height))
+      } finally { $graphics.Dispose() }
+      $canvas.Save($Target, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    } finally { $canvas.Dispose() }
   } finally {
     $bitmap.Dispose()
   }
@@ -63,8 +80,6 @@ try {
   $props = $item.Properties
   [void](Set-WiaProperty $props 6147 300)
   [void](Set-WiaProperty $props 6148 300)
-  $scaleSupported = (Set-WiaProperty $props 6153 $Scale)
-  [void](Set-WiaProperty $props 6154 $Scale)
   $duplexRequested = ($Duplex -eq "true")
   $feederEnabled = $false
   $duplexEnabled = $false
@@ -74,10 +89,11 @@ try {
       $desired = 1
       if ($duplexRequested) { $desired = 5 }
       $handling.Value = $desired
+      if ($duplexRequested -and (([int]$handling.Value -band 4) -eq 0)) { throw "הדרייבר לא הפעיל את מצב הסריקה הדו-צדדית." }
       $feederEnabled = $true
       $duplexEnabled = $duplexRequested
     } catch {
-      if ($duplexRequested) { throw "הסורק או מנהל ההתקן אינם תומכים בסריקה דו-צדדית דרך WIA." }
+      if ($duplexRequested) { throw ("לא ניתן להפעיל סריקה דו-צדדית דרך WIA: " + $_.Exception.Message) }
     }
   } elseif ($duplexRequested) {
     throw "הסורק אינו מדווח על תמיכה בהגדרת דו-צדדי דרך WIA."
@@ -89,21 +105,22 @@ try {
     try {
       $image = $item.Transfer($format)
     } catch {
-      # WIA raises an error when the feeder is empty.
-      if ($files.Count -gt 0) { break }
-      throw
+      $cause = $_.Exception
+      while ($cause.InnerException) { $cause = $cause.InnerException }
+      if ($feederEnabled -and $files.Count -gt 0 -and $cause.HResult -eq [int]0x80210003) { break }
+      throw ("הסריקה נעצרה בעמוד {0}: {1}" -f $page, $cause.Message)
     }
 
     $name = ("scan-{0:D3}.jpg" -f $page)
     $path = Join-Path $OutputDirectory $name
     $rawPath = Join-Path $OutputDirectory ("raw-{0:D3}.img" -f $page)
     try {
-      $image.SaveFile($rawPath)
+      [void]$image.SaveFile($rawPath)
     } catch {
       throw ("לא ניתן לשמור את עמוד הסריקה {0}: {1}" -f $page, $_.Exception.Message)
     }
     try {
-      Save-ScanJpeg $rawPath $path
+      Save-ScanJpeg $rawPath $path $Scale
     } catch {
       throw ("לא ניתן להמיר את עמוד הסריקה {0} ל-JPEG: {1}" -f $page, $_.Exception.Message)
     } finally {
@@ -113,7 +130,7 @@ try {
     if (-not $feederEnabled) { break }
   }
   if ($files.Count -eq 0) { throw "לא התקבלו עמודים מהסורק." }
-  @{ ok = $true; files = $files; duplex = $duplexEnabled; scaleApplied = $scaleSupported; scale = $Scale } | ConvertTo-Json -Depth 5 -Compress
+  @{ ok = $true; files = $files; duplex = $duplexEnabled; scaleApplied = ($Scale -ne 100); scale = $Scale } | ConvertTo-Json -Depth 5 -Compress
 } catch {
   @{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Depth 4 -Compress
   exit 0

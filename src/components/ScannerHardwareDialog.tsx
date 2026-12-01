@@ -119,7 +119,7 @@ export function ScannerHardwareDialog({
             <span>סריקה דו־צדדית</span>
             <input type="checkbox" checked={duplex} onChange={(event) => setDuplex(event.target.checked)} disabled={scanning || batch !== null} className="h-5 w-5 accent-amber-400" />
           </label>
-          <label className="block text-sm font-bold text-white">קנה מידה: {scale}%
+          <label className="block text-sm font-bold text-white">קנה מידה: {scale === 100 ? "100% — גודל מלא" : scale + "%"}
             <input type="range" min={50} max={200} step={5} value={scale} onChange={(event) => setScale(Number(event.target.value))} disabled={scanning || batch !== null} className="mt-3 w-full accent-amber-400" />
             <div className="mt-1 flex justify-between text-xs font-normal text-slate-500"><span>50%</span><span>100%</span><span>200%</span></div>
           </label>

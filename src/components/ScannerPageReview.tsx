@@ -1,7 +1,9 @@
 "use client";
 
+import type { ScanPageSelection } from "@/lib/types";
+
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Plus, RotateCw, X } from "lucide-react";
 import type { TranscriptionDriveFile } from "@/lib/types";
 
 type ScanPage = {
@@ -10,9 +12,9 @@ type ScanPage = {
   fileName: string;
   pageNumber: number;
   previewUrl: string;
+  rotation?: number;
 };
 
-type PageSelection = { fileId: string; pageNumber: number };
 
 export function ScannerPageReview({
   studentId,
@@ -29,8 +31,8 @@ export function ScannerPageReview({
   files: TranscriptionDriveFile[];
   onClose: () => void;
   onScanMore: () => void;
-  onSubmit: (documentName: string, pages: PageSelection[]) => void;
-  onSubmitProofread?: (targetFileId: string, pages: PageSelection[]) => void;
+  onSubmit: (documentName: string, pages: ScanPageSelection[]) => void;
+  onSubmitProofread?: (targetFileId: string, pages: ScanPageSelection[]) => void;
   submitting: boolean;
   mode?: "new" | "proofread";
   existingDocuments?: Array<{ title: string; activeFile: TranscriptionDriveFile }>;
@@ -42,6 +44,7 @@ export function ScannerPageReview({
   const [documentName, setDocumentName] = useState("");
   const [naming, setNaming] = useState(false);
   const loadedPages = useRef(new Map<string, ScanPage[]>());
+  const availablePages = allPages.filter((candidate) => !pages.some((selected) => selected.key === candidate.key));
   const [targetFileId, setTargetFileId] = useState("");
 
   useEffect(() => {
@@ -156,20 +159,21 @@ export function ScannerPageReview({
                     <span className="max-w-[65%] truncate text-xs text-slate-400" title={page.fileName}>{page.fileName} · מקור {page.pageNumber}</span>
                   </div>
                   <div className="flex h-72 items-center justify-center overflow-hidden bg-white">
-                    <img src={page.previewUrl} alt={"תצוגת עמוד " + (index + 1)} className="h-full w-full object-contain" />
+                    <img src={page.previewUrl} alt={"תצוגת עמוד " + (index + 1)} className="h-full w-full object-contain" style={{ transform: `rotate(${page.rotation ?? 0}deg) scale(${(page.rotation ?? 0) % 180 ? 0.72 : 1})` }} />
                   </div>
                   <div className="flex items-center justify-between gap-2 p-3">
                     <div className="flex gap-2">
                       <button type="button" onClick={() => move(index, -1)} disabled={index === 0} aria-label="הזז למעלה" className="rounded-lg bg-white/10 p-2 text-white disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
                       <button type="button" onClick={() => move(index, 1)} disabled={index === pages.length - 1} aria-label="הזז למטה" className="rounded-lg bg-white/10 p-2 text-white disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <select aria-label={"החלף עמוד " + (index + 1)} value="" onChange={(event) => replacePage(index, event.target.value)} className="max-w-32 rounded-lg border border-white/10 bg-slate-800 px-2 py-2 text-xs text-white">
-                        <option value="">החלף בעמוד…</option>
-                        {allPages.filter((candidate) => candidate.key !== page.key && !pages.some((selected) => selected.key === candidate.key)).map((candidate) => (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" title="סובב 90 מעלות ימינה" aria-label="סובב עמוד ימינה" onClick={() => setPages((current) => current.map((item) => item.key === page.key ? { ...item, rotation: ((item.rotation ?? 0) + 90) % 360 } : item))} className="rounded-lg bg-white/10 p-2 text-white"><RotateCw className="h-4 w-4" /></button>
+                      {availablePages.length > 0 && <select aria-label={"החלף עמוד " + (index + 1)} value="" onChange={(event) => replacePage(index, event.target.value)} className="max-w-32 rounded-lg border border-white/10 bg-slate-800 px-2 py-2 text-xs text-white">
+                        <option value="">החלף בדף שהוסר…</option>
+                        {availablePages.map((candidate) => (
                           <option key={candidate.key} value={candidate.key}>{candidate.fileName} · {candidate.pageNumber}</option>
                         ))}
-                      </select>
+                      </select>}
                       <button type="button" onClick={() => setPages((current) => current.filter((item) => item.key !== page.key))} className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"><X className="h-4 w-4" /> הסר</button>
                     </div>
                   </div>
@@ -177,11 +181,11 @@ export function ScannerPageReview({
                   ))}
                 </div>
               )}
-              {allPages.some((candidate) => !pages.some((selected) => selected.key === candidate.key)) && (
+              {availablePages.length > 0 && (
                 <section className="mt-6 rounded-2xl border border-dashed border-white/20 bg-white/[0.03] p-4">
                   <h3 className="mb-3 text-sm font-bold text-white">עמודים זמינים להוספה</h3>
                   <div className="flex flex-wrap gap-2">
-                    {allPages.filter((candidate) => !pages.some((selected) => selected.key === candidate.key)).map((candidate) => (
+                    {availablePages.map((candidate) => (
                       <button
                         key={candidate.key}
                         type="button"
@@ -215,7 +219,7 @@ export function ScannerPageReview({
                   {existingDocuments.map(({ activeFile, title }) => <option key={activeFile.id} value={activeFile.id}>{title}</option>)}
                 </select>
               </label>
-              <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber }) => ({ fileId, pageNumber })))} disabled={submitting || loading || !!error || pages.length === 0 || !targetFileId || existingDocuments.length === 0} className="flex h-12 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
+              <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber, rotation }) => ({ fileId, pageNumber, rotation })))} disabled={submitting || loading || !!error || pages.length === 0 || !targetFileId || existingDocuments.length === 0} className="flex h-12 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 שלח להגהה
               </button>
@@ -234,7 +238,7 @@ export function ScannerPageReview({
           <form dir="rtl" role="dialog" aria-modal="true" aria-labelledby="scan-name-heading" onSubmit={(event) => {
             event.preventDefault();
             if (!submitting && documentName.trim().length >= 2) {
-              onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber }) => ({ fileId, pageNumber })));
+              onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber, rotation }) => ({ fileId, pageNumber, rotation })));
             }
           }} className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-slate-900 p-5 shadow-2xl">
             <h2 id="scan-name-heading" className="text-lg font-black text-white">בחירת שם המסמך</h2>

@@ -1,5 +1,6 @@
+import type { ScanPageSelection } from "@/lib/types";
 import crypto from "node:crypto";
-import { PDFDocument } from "pdf-lib";
+import { degrees, PDFDocument } from "pdf-lib";
 import { handwritingDocumentTitle } from "@/lib/handwriting-documents";
 import { embedScannerImage } from "@/lib/server/scan-image";
 import { appendScanFormPage } from "@/lib/server/scan-form";
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
     const body = await req.json() as {
       studentId?: string;
       fileIds?: string[];
-      pageSelections?: Array<{ fileId: string; pageNumber: number }>;
+      pageSelections?: ScanPageSelection[];
       documentName?: string;
       proofreadTargetFileId?: string;
     };
@@ -46,7 +47,8 @@ export async function POST(req: Request) {
     if (pageSelections) {
       if (!pageSelections.length || pageSelections.length > 200 ||
           pageSelections.some((page) => !page || typeof page.fileId !== "string" ||
-            !Number.isInteger(page.pageNumber) || page.pageNumber < 1)) {
+            !Number.isInteger(page.pageNumber) || page.pageNumber < 1 ||
+            ![0, 90, 180, 270].includes(page.rotation ?? 0))) {
         return Response.json({ ok: false, error: "רשימת עמודי הסריקה אינה תקינה." }, { status: 400 });
       }
       const selectedPageKeys = pageSelections.map((page) => page.fileId + ":" + page.pageNumber);
@@ -136,6 +138,7 @@ export async function POST(req: Request) {
           throw new Error("עמוד שנבחר אינו קיים עוד בקובץ הסריקה.");
         }
         const [page] = await mergedPdf.copyPages(sourcePdf, [selection.pageNumber - 1]);
+        if (selection.rotation) page.setRotation(degrees((page.getRotation().angle + selection.rotation) % 360));
         mergedPdf.addPage(page);
       }
     } else {
@@ -213,14 +216,14 @@ export async function POST(req: Request) {
       signal: AbortSignal.timeout(150000),
     });
     const text = await response.text();
-    let result: { ok?: boolean; error?: string; requestId?: string; archivedFileId?: string };
+    let result: { ok?: boolean; error?: string; requestId?: string; archivedFileId?: string; recipient?: string };
     try { result = JSON.parse(text) as typeof result; }
     catch { throw new Error("Apps Script החזיר תשובה לא תקינה. יש לבדוק את פרסום הסקריפט."); }
     if (!response.ok || result.ok !== true) throw new Error(result.error || "שליחת הסריקה נכשלה.");
     if (result.requestId && result.requestId !== requestId) throw new Error("מזהה הבקשה שחזר אינו תואם.");
     if (localScan && !result.archivedFileId) throw new Error("Apps Script לא אישר שמירה ב־Drive. פרוס את הגרסה המעודכנת של הסקריפט.");
     if (localScan) updateTranscriptionRequestStatus(requestId, "completed");
-    return Response.json({ ok: true, requestId, status: "pending", documentName, purpose: isProofread ? "proofread" : "initial", targetFileName: isProofread ? documentName : undefined, fileCount: attachments.length });
+    return Response.json({ ok: true, requestId, status: "pending", documentName, purpose: isProofread ? "proofread" : "initial", targetFileName: isProofread ? documentName : undefined, fileCount: attachments.length, recipient: result.recipient || recipient });
   } catch (error) {
     const message = error instanceof Error ? error.message : "שליחת הסריקה נכשלה.";
     if (requestId && !localScan) updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
