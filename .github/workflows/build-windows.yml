@@ -34,6 +34,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Verify portable updater handoff and rollback
+        run: node scripts/validate-portable-update.cjs
+
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
@@ -50,9 +53,6 @@ jobs:
           $updaterParseErrors = $null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "electron/portable-update.ps1").Path, [ref]$null, [ref]$updaterParseErrors)
           if ($updaterParseErrors) { throw ($updaterParseErrors | Out-String) }
-
-      - name: Verify portable updater handoff and rollback
-        run: node scripts/validate-portable-update.cjs
 
       - name: Stage the native WIA library
         shell: pwsh

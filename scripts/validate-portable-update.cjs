@@ -92,7 +92,13 @@ async function verify() {
     fs.writeFileSync(exe, "previous build");
     const zip = makePackage(base);
     const worker = spawnSync(process.execPath, [__filename, root, zip], { encoding: "utf8", timeout: 30000 });
-    assert.equal(worker.status, 0, worker.error?.message || worker.stderr || worker.stdout);
+    if (worker.status !== 0) {
+      const logs = ["update.log", "portable-update-launch.log"].map((name) => {
+        const file = path.join(base, name);
+        return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+      });
+      assert.fail([worker.error?.message, worker.stderr, worker.stdout, ...logs].filter(Boolean).join("\n"));
+    }
 
     const until = Date.now() + 30000;
     while (fs.readdirSync(root).some((entry) => entry.startsWith(".kinyan-daat-update-"))) {
