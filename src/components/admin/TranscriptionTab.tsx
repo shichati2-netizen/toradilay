@@ -322,6 +322,9 @@ export function TranscriptionTab({ pin }: { pin: string }) {
         hint="הקבצים מועברים דרך Google Apps Script ליעד התמלול הקבוע בעמדה. אין בחירת מודול במהלך העבודה."
       >
         <div className="space-y-3">
+          <Field label="כתובת יעד לסריקות כתב יד">
+            <input type="email" value={settings.handwritingModelOneEmail} onChange={(event) => update({ handwritingModelOneEmail: event.target.value })} placeholder="כתובת הסריקה הקיימת" className={inputClass} dir="ltr" />
+          </Field>
           <Field label="כתובת Web App של Google Apps Script">
             <input type="url" value={settings.appsScriptUrl} onChange={(event) => update({ appsScriptUrl: event.target.value })} placeholder="https://script.google.com/macros/s/.../exec" className={inputClass} dir="ltr" />
           </Field>
@@ -340,7 +343,7 @@ export function TranscriptionTab({ pin }: { pin: string }) {
             <p className="text-[11px] text-emerald-300">מפתח חיבור כבר שמור ואינו מוצג בחזרה. השאר ריק כדי לשמור אותו.</p>
           )}
           <p className="text-[11px] leading-relaxed text-slate-500">
-            יש לשמור את אותו מפתח גם ב-Google Apps Script תחת Project Settings → Script Properties, בשם TORADELIA_INTEGRATION_TOKEN. כתובת זו משמשת לשליחת בקשות התמלול ולקליטת התוצאות.
+            יש לשמור את אותו מפתח גם ב-Google Apps Script תחת Project Settings → Script Properties, בשם TORADELIA_INTEGRATION_TOKEN. הסקריפט משמש לשליחת בקשות התמלול. תוצאות כתב היד עולות ישירות לתיקיית התלמיד בדרייב.
           </p>
         </div>
       </SectionCard>

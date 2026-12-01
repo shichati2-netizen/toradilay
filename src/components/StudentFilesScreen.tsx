@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, CheckCircle2, Clock, Download, FileText, Folder, FolderOpen, Loader2,
   LogOut, Mic, PenLine, Timer, Usb, Database, Printer
 } from "lucide-react";
 import type { KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
+import { groupHandwritingDocuments, isHandwritingPdf } from "@/lib/handwriting-documents";
 import { useFx } from "@/lib/client/fx";
 import { FileCard } from "./FileCard";
 import { FxButton } from "./FxButton";
@@ -40,63 +41,6 @@ function CountdownRing({ timeLeft, total }: { timeLeft: number; total: number })
 }
 
 
-type HandwritingDocumentGroup = {
-  key: string;
-  title: string;
-  wordFile?: TranscriptionDriveFile;
-  proofreadPdf?: TranscriptionDriveFile;
-  fallbackFile: TranscriptionDriveFile;
-};
-
-function isWordVersion(file: TranscriptionDriveFile): boolean {
-  return /\.(docx?)$/i.test(file.name) ||
-    file.mimeType === "application/msword" ||
-    file.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-    file.mimeType === "application/vnd.google-apps.document";
-}
-
-function isPdfVersion(file: TranscriptionDriveFile): boolean {
-  return file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
-}
-
-function versionBaseName(name: string): string {
-  return name.replace(/\.[^.]+$/, "")
-    .replace(/\s*(?:[-_–—]\s*)?(?:סריקה|תמלול\s*ראשוני|הגהה(?:\s*\d+)?)\s*$/i, "")
-    .replace(/[\s_-]+$/g, "")
-    .trim();
-}
-
-function versionNumber(file: TranscriptionDriveFile): number {
-  const match = file.name.match(/הגהה\s*(\d+)/i);
-  return match ? Number(match[1]) : 0;
-}
-
-function latestByDate(files: TranscriptionDriveFile[]): TranscriptionDriveFile | undefined {
-  return [...files].sort((a, b) =>
-    String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || "")) ||
-    a.name.localeCompare(b.name, "he")
-  )[0];
-}
-
-function groupHandwritingDocuments(files: TranscriptionDriveFile[]): HandwritingDocumentGroup[] {
-  const groups = new Map<string, TranscriptionDriveFile[]>();
-  for (const file of files) {
-    const base = versionBaseName(file.name) || file.name.replace(/\.[^.]+$/, "");
-    const key = base.toLocaleLowerCase("he");
-    groups.set(key, [...(groups.get(key) || []), file]);
-  }
-  return [...groups.entries()].map(([key, items]) => {
-    const wordFile = latestByDate(items.filter(isWordVersion));
-    const proofreadPdfs = items.filter((file) => isPdfVersion(file) && /הגהה/i.test(file.name));
-    const proofreadPdf = [...proofreadPdfs].sort((a, b) =>
-      versionNumber(b) - versionNumber(a) ||
-      String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || ""))
-    )[0];
-    const fallbackFile = proofreadPdf || wordFile || latestByDate(items)!;
-    return { key, title: versionBaseName(fallbackFile.name) || fallbackFile.name.replace(/\.[^.]+$/, ""), wordFile, proofreadPdf, fallbackFile };
-  }).sort((a, b) => a.title.localeCompare(b.title, "he"));
-}
-
 function formatSize(bytes?: number) {
   if (!bytes) return "";
   if (bytes < 1024) return bytes + " B";
@@ -122,6 +66,7 @@ export function StudentFilesScreen({
   scannerFiles,
   scannerMode,
   onCloseScanner,
+  onScanMore,
   onSubmitScan,
   onSubmitProofread,
   submittingScan,
@@ -161,6 +106,7 @@ export function StudentFilesScreen({
   scannerFiles: TranscriptionDriveFile[] | null;
   scannerMode: "new" | "proofread";
   onCloseScanner: () => void;
+  onScanMore: () => void;
   onSubmitScan: (documentName: string, pages: { fileId: string; pageNumber: number }[]) => void;
   onSubmitProofread: (targetFileId: string, pages: { fileId: string; pageNumber: number }[]) => void;
   submittingScan: boolean;
@@ -223,6 +169,7 @@ export function StudentFilesScreen({
     };
   }, [autoLogoutSeconds]);
 
+  const handwritingDocuments = useMemo(() => groupHandwritingDocuments(handwritingFiles), [handwritingFiles]);
   const documentFiles = files.filter((file) =>
     file.isWordDoc || file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name),
   );
@@ -246,8 +193,9 @@ export function StudentFilesScreen({
         studentId={studentId}
         files={scannerFiles}
         mode={scannerMode}
-        existingFiles={handwritingFiles}
+        existingDocuments={handwritingDocuments}
         onClose={onCloseScanner}
+        onScanMore={onScanMore}
         onSubmit={onSubmitScan}
         onSubmitProofread={onSubmitProofread}
         submitting={submittingScan}
@@ -269,7 +217,7 @@ export function StudentFilesScreen({
                 ? "בחר תיקיית תמלול כדי להציג את הקבצים שבתוכה"
                 : activeFolder === "audio"
                   ? "קובצי התמלול הקולי של החשבון · " + documentFiles.length + " מסמכים"
-                  : "מסמכי Word וקובצי PDF של כתב היד · " + handwritingFiles.length + " קבצים"}
+                  : "מסמכי Word וקובצי PDF של כתב היד · " + handwritingDocuments.length + " מסמכים"}
               {source === "local" && <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200"><Database className="h-3 w-3" /> מכונן מקומי</span>}
             </p>
           </div>
@@ -334,7 +282,7 @@ export function StudentFilesScreen({
             <div className="min-w-0 flex-1">
               <h3 className="text-xl font-black text-white">תמלול כתבי יד</h3>
               <p className="mt-2 text-sm leading-relaxed text-slate-400">מסמכי Word וקובצי PDF של התלמיד</p>
-              <p className="mt-3 text-xs font-bold text-rose-200">{handwritingLoading ? "טוען..." : handwritingFiles.length + " קבצים"}</p>
+              <p className="mt-3 text-xs font-bold text-rose-200">{handwritingLoading ? "טוען..." : handwritingDocuments.length + " מסמכים"}</p>
             </div>
             {handwritingLoading ? <Loader2 className="h-5 w-5 animate-spin text-rose-200" /> : <ArrowLeft className="h-5 w-5 shrink-0 text-slate-500 transition group-hover:-translate-x-1 group-hover:text-rose-200" />}
           </button>}
@@ -401,11 +349,11 @@ export function StudentFilesScreen({
             <div className="panel flex min-h-48 items-center justify-center gap-3 text-sm text-slate-300"><Loader2 className="h-5 w-5 animate-spin" /> טוען את קובצי כתב היד...</div>
           ) : handwritingError ? (
             <div className="panel mx-auto my-auto w-full max-w-xl p-8 text-center"><PenLine className="mx-auto mb-3 h-9 w-9 text-rose-300" /><p className="text-sm leading-relaxed text-rose-100">{handwritingError}</p></div>
-          ) : handwritingFiles.length ? (
+          ) : handwritingDocuments.length ? (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {groupHandwritingDocuments(handwritingFiles).map((group) => {
-                const file = group.proofreadPdf || group.wordFile || group.fallbackFile;
-                const isPdf = isPdfVersion(file);
+              {handwritingDocuments.map((group) => {
+                const file = group.activeFile;
+                const isPdf = isHandwritingPdf(file);
                 const ext = (file.name.match(/\.([^.]+)$/)?.[1] || (isPdf ? "pdf" : "docx")).toUpperCase();
                 const title = group.title;
                 const previewUrl =
@@ -421,7 +369,7 @@ export function StudentFilesScreen({
                         <h3 className="line-clamp-2 text-[15px] font-bold leading-snug text-white" title={title}>{title}</h3>
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-slate-400">
                           <span className={"rounded px-1.5 py-px font-mono text-[10px] " + (isPdf ? "bg-rose-400/15 text-rose-200" : "bg-sky-400/15 text-sky-200")}>{ext}</span>
-                          {group.proofreadPdf ? <span className="text-emerald-200">גרסת הגהה עדכנית</span> : <span>תמלול ראשוני</span>}
+                          {group.proofreadPdf ? <span className="text-emerald-200">גרסת הגהה עדכנית</span> : group.wordFile ? <span>תמלול ראשוני</span> : group.activeVersion === "scan" ? <span>סריקה</span> : null}
                           {file.size ? <span>{formatSize(file.size)}</span> : null}
                           {file.modifiedTime ? <span>· עודכן {new Date(file.modifiedTime).toLocaleDateString("he-IL")}</span> : null}
                         </div>
@@ -439,17 +387,17 @@ export function StudentFilesScreen({
                     </div>
                     <div className="mt-auto grid grid-cols-2 gap-2.5">
                       <div className="relative">
-                        <FxButton variant="navy" disabled={handwritingPrintingId !== null} onClick={() => {
-                          if (group.wordFile && group.proofreadPdf) setPrintMenuDocumentId(menuOpen ? null : group.key);
-                          else onPrintHandwriting(group.proofreadPdf || group.wordFile || group.fallbackFile);
+                        <FxButton variant="navy" disabled={handwritingPrintingId !== null || group.activeVersion === "scan"} onClick={() => {
+                          if (group.wordFile || group.proofreadPdf) setPrintMenuDocumentId(menuOpen ? null : group.key);
+                          else onPrintHandwriting(group.activeFile);
                         }} className="h-12 w-full px-2 text-[13px] leading-tight">
                           {handwritingPrintingId ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Printer className="h-4 w-4 shrink-0" />}
                           <span>הדפסה</span>
                         </FxButton>
-                        {menuOpen && group.wordFile && group.proofreadPdf && (
+                        {menuOpen && (
                           <div className="absolute bottom-full z-30 mb-2 w-56 overflow-hidden rounded-xl border border-white/15 bg-slate-900 p-1 shadow-2xl">
-                            <button type="button" onClick={() => { setPrintMenuDocumentId(null); onPrintHandwriting(group.wordFile!); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10">הדפסה רגילה (Word)</button>
-                            <button type="button" onClick={() => { setPrintMenuDocumentId(null); onPrintHandwriting(group.proofreadPdf!); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10">הדפסת הגהה (PDF)</button>
+                            <button type="button" disabled={!group.wordFile} onClick={() => { setPrintMenuDocumentId(null); if (group.wordFile) onPrintHandwriting(group.wordFile); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10 disabled:opacity-40">הדפסה רגילה (Word)</button>
+                            <button type="button" disabled={!group.proofreadPdf} onClick={() => { setPrintMenuDocumentId(null); if (group.proofreadPdf) onPrintHandwriting(group.proofreadPdf); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10 disabled:opacity-40">הדפסת הגהה (PDF)</button>
                           </div>
                         )}
                       </div>

@@ -22,14 +22,8 @@ The kiosk does not connect to SMTP. It sends selected files to this Google Apps 
 - The Web App reads the JSON from `e.postData.contents`. An older deployed script that reads only `e.parameter.action` misses the upload and may run the old `emails` scan instead of sending the audio.
 - Apps Script validates the shared token, student ID, request UUID, file extensions and 20MB total limit.
 - \`GmailApp.sendEmail\` sends the attachments from the Gmail account that owns the script.
-- Outbound requests use an empty subject and body. The model receives the attached files.
-- The audio reply processor expects the student's 9-digit ID in the attachment filename.
-
-## Scanner replies
-
-For a new scan or proofreading request, configure the exact reply sender separately from the audio senders. Apps Script saves the outgoing Gmail message ID with the request. It saves a result only when Gmail delivers a direct reply in the original thread and the reply's `In-Reply-To` header matches the outgoing `Message-ID`. Verify those headers on a real service reply before relying on automatic return.
-
-A matching initial reply supplies one Word attachment. A matching proofreading reply supplies one PDF attachment, which is saved as the next numbered proofreading version in the student's Drive folder. Replies with missing or ambiguous matches leave the request pending. Tracking covers new requests sent with the updated script.
+- Outbound requests send the attached files with an empty subject and body.
+- The audio reply processor uses the student's 9-digit ID in the attachment filename. The handwriting service writes its results directly to the student's Drive folder. The kiosk groups those files by document name and version suffix.
 
 ## Reply sender addresses
 

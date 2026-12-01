@@ -888,7 +888,7 @@ function sheetsTargetCacheKey(target: SheetsTarget): string {
   return [target.method, target.spreadsheetId, target.sa?.client_email ?? "oauth"].join(":");
 }
 
-async function loadHandwritingMappingSnapshot(): Promise<{ key: string; snapshot: HandwritingMappingSnapshot }> {
+async function loadHandwritingMappingSnapshot({ fresh = false } = {}): Promise<{ key: string; snapshot: HandwritingMappingSnapshot }> {
   const config = await getStoredConfig();
   const target = await resolveTarget({ spreadsheetId: config.spreadsheetId, webhookUrl: "" });
   if (!target || target.method === "webhook") {
@@ -897,7 +897,7 @@ async function loadHandwritingMappingSnapshot(): Promise<{ key: string; snapshot
 
   const key = sheetsTargetCacheKey(target);
   const cached = handwritingMappingCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return { key, snapshot: cached };
+  if (!fresh && cached && cached.expiresAt > Date.now()) return { key, snapshot: cached };
 
   const pending = handwritingMappingLoads.get(key);
   if (pending) return { key, snapshot: await pending };
@@ -957,11 +957,11 @@ async function loadHandwritingMappingSnapshot(): Promise<{ key: string; snapshot
   }
 }
 
-export async function getHandwritingNameForStudent(studentId: string): Promise<string | null> {
+export async function getHandwritingNameForStudent(studentId: string, { fresh = false } = {}): Promise<string | null> {
   const cleanId = String(studentId ?? "").replace(/\D/g, "");
   if (!/^\d{9}$/.test(cleanId)) throw new Error("מספר תעודת הזהות אינו תקין.");
 
-  const { snapshot } = await loadHandwritingMappingSnapshot();
+  const { snapshot } = await loadHandwritingMappingSnapshot({ fresh });
   for (let index = 1; index < snapshot.rows.length; index++) {
     const row = snapshot.rows[index] ?? [];
     if (cleanIdCell(row[0]) !== cleanId) continue;

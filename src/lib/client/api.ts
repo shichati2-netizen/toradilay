@@ -538,9 +538,11 @@ export interface HandwritingFolderLookup {
   error?: string;
   quotaExceeded?: boolean;
 }
-export async function fetchHandwritingFolderApi(studentId: string): Promise<HandwritingFolderLookup> {
+export async function fetchHandwritingFolderApi(studentId: string, { freshMapping = false } = {}): Promise<HandwritingFolderLookup> {
   try {
-    const res = await fetch("/api/transcription/handwriting-folder?studentId=" + encodeURIComponent(studentId), {
+    const params = new URLSearchParams({ studentId });
+    if (freshMapping) params.set("freshMapping", "1");
+    const res = await fetch("/api/transcription/handwriting-folder?" + params, {
       cache: "no-store",
     });
     const data = await json<HandwritingFolderLookup>(res);
@@ -704,12 +706,13 @@ export interface DesktopScannerPage {
 export async function uploadScannedPagesApi(
   studentId: string,
   pages: DesktopScannerPage[],
+  requestId: string,
 ): Promise<{ ok: boolean; requestId?: string; files?: TranscriptionDriveFile[]; studentName?: string; error?: string }> {
   try {
     const res = await fetch("/api/transcription/scan-upload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ studentId, pages }),
+      body: JSON.stringify({ studentId, pages, requestId }),
       cache: "no-store",
     });
     const data = await json<{ ok?: boolean; requestId?: string; files?: TranscriptionDriveFile[]; studentName?: string; error?: string }>(res);

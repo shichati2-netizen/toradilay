@@ -14,7 +14,7 @@ async function syncReturnedStatuses(
   if (!appsScriptUrl || !appsScriptToken) return;
 
   const pending = listTranscriptionRequests(studentId)
-    .filter((item) => item.status === "pending")
+    .filter((item) => item.status === "pending" && !item.purpose)
     .slice(0, 10);
 
   await Promise.all(pending.map(async (item) => {
@@ -68,5 +68,5 @@ export async function GET(req: Request) {
     config.transcriptionAppsScriptToken,
     studentId,
   );
-  return Response.json({ items: listTranscriptionRequests(studentId) });
+  return Response.json({ items: listTranscriptionRequests(studentId).filter((item) => !item.purpose) });
 }

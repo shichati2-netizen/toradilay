@@ -722,7 +722,6 @@ function processTranscriptionReplies() {
       Logger.log('ממתין לסנכרון הראשון של כתובות המודלים מ-ToraDelia.');
       return;
     }
-    processHandwritingReplies_();
     validateTranscriptionConfig_();
     const senderQuery = getTranscriptionReplySenders_().map(function(sender) {
       return 'from:' + sender;
@@ -863,118 +862,6 @@ function processTranscriptionReplies() {
   }
 }
 
-
-// Called under the script lock shared by the reply processors. A direct
-// In-Reply-To match identifies the originating scan even in a shared Gmail thread.
-function processHandwritingReplies_() {
-  const properties = PropertiesService.getScriptProperties().getProperties();
-  Object.keys(properties).filter(function(key) {
-    return key.indexOf(TRANSCRIPTION_STATUS_PREFIX) === 0;
-  }).forEach(function(key) {
-    const requestId = key.slice(TRANSCRIPTION_STATUS_PREFIX.length);
-    try {
-      const record = JSON.parse(properties[key]);
-      const request = record.request;
-      if (record.status !== 'pending' || !request || request.kind !== 'handwriting' ||
-          !request.sentMessageId || !request.handwritingReplySender || !request.purpose) return;
-
-      const sent = GmailApp.getMessageById(request.sentMessageId);
-      if (!sent) return;
-      const messageId = String(sent.getHeader('Message-ID') || '').trim();
-      if (!messageId) return;
-      const replies = sent.getThread().getMessages();
-      for (const reply of replies) {
-        if (reply.getId() === request.sentMessageId ||
-            extractEmailAddress_(reply.getFrom()) !== request.handwritingReplySender ||
-            String(reply.getHeader('In-Reply-To') || '').trim() !== messageId) continue;
-        const attachments = reply.getAttachments({ includeInlineImages: false, includeAttachments: true });
-        const results = attachments.filter(function(attachment) {
-          return scanResultExtension_(attachment, request.purpose) !== '';
-        });
-        if (results.length !== 1) continue;
-        const result = storeHandwritingReply_(requestId, request, results[0]);
-        saveTranscriptionReplyStatus_(requestId, {
-          status: 'completed',
-          savedFileNames: [result.getName()],
-          savedFileId: result.getId()
-        });
-        break;
-      }
-    } catch (error) {
-      Logger.log('שמירת תוצאת סריקה תיבדק שוב: ' + requestId + ' (' +
-        (error && error.message ? error.message : String(error)) + ')');
-    }
-  });
-}
-
-function scanResultExtension_(attachment, purpose) {
-  const name = String(attachment.getName() || '');
-  const extension = (name.match(/\.(docx?|pdf)$/i) || [])[1];
-  if (!extension || attachment.getSize() <= 0) return '';
-  const type = extension.toLowerCase();
-  if (purpose === 'proofread' && type === 'pdf') return type;
-  if (purpose === 'initial' && (type === 'doc' || type === 'docx')) return type;
-  return '';
-}
-
-function storeHandwritingReply_(requestId, request, attachment) {
-  const proofread = request.purpose === 'proofread';
-  const extension = scanResultExtension_(attachment, request.purpose);
-  const bytes = attachment.getBytes();
-  const signature = bytes.slice(0, 8).map(function(byte) { return byte & 255; });
-  const signatures = {
-    pdf: [37, 80, 68, 70, 45],
-    doc: [208, 207, 17, 224, 161, 177, 26, 225],
-    docx: [80, 75, 3, 4]
-  };
-  if (!extension || !signatures[extension].every(function(byte, index) { return byte === signature[index]; })) {
-    throw new Error('קובץ התוצאה אינו תואם לפורמט הצפוי.');
-  }
-
-  const folder = DriveApp.getFolderById(request.folderId);
-  const baseName = (proofread
-    ? request.targetFileName.replace(/\.[^.]+$/, '')
-      .replace(/\s*(?:[-_–—]\s*)?(?:סריקה|תמלול\s*ראשוני|הגהה(?:\s*\d+)?)\s*$/i, '')
-    : request.targetFileName).replace(/[\s_-]+$/g, '').trim();
-  if (!baseName) throw new Error('שם המסמך בבקשת הסריקה חסר.');
-
-  const marker = 'Kinyan Daat scan request: ' + requestId;
-  const stagingName = '.kinyan-daat-' + requestId + '.pending';
-  const files = folder.getFiles();
-  let latestVersion = 0;
-  let initialVersionExists = false;
-  let result = null;
-  while (files.hasNext()) {
-    const file = files.next();
-    const name = file.getName();
-    if (name === stagingName) {
-      result = file;
-      continue;
-    }
-    const version = name.match(/^(.*?)\s*(?:[-_–—]\s*)?הגהה\s*(\d*)\.pdf$/i);
-    const sameDocumentVersion = version && version[1].trim().toLowerCase() === baseName.toLowerCase();
-    const initialVersion = /\.docx?$/i.test(name) &&
-      name.replace(/\.docx?$/i, '').toLowerCase() === (baseName + ' - תמלול ראשוני').toLowerCase();
-    if (!sameDocumentVersion && !initialVersion) continue;
-    if (file.getDescription() === marker) return file;
-    if (sameDocumentVersion) latestVersion = Math.max(latestVersion, Number(version[2] || 0));
-    if (initialVersion) initialVersionExists = true;
-  }
-  if (!proofread && initialVersionExists) throw new Error('כבר קיים תמלול ראשוני בשם זה.');
-
-  const targetName = baseName + (proofread ? ' - הגהה ' + (latestVersion + 1) : ' - תמלול ראשוני') + '.' + extension;
-  if (!result) {
-    const mimeTypes = {
-      pdf: 'application/pdf',
-      doc: 'application/msword',
-      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    };
-    result = folder.createFile(Utilities.newBlob(bytes, mimeTypes[extension], stagingName));
-  }
-  result.setDescription(marker);
-  result.setName(targetName);
-  return result;
-}
 
 /**
  * doPost receives audio / handwriting files from the kiosk and sends the email
@@ -1139,8 +1026,7 @@ function handleTranscriptionSend_(body) {
     const recipient = normalizeRecipientEmail_(body.recipient);
     const folderId = String(body.folderId || '').slice(0, 200);
     const folderName = String(body.folderName || studentId).slice(0, 160);
-    // Keep request metadata for a future verified reply-correlation flow.
-    // Do not put these values in the OCR email until the provider contract is confirmed.
+    // Keep scan details for submission history. The handwriting provider posts results to Drive.
     const purpose = body.purpose === 'initial' || body.purpose === 'proofread'
       ? body.purpose : '';
     const targetFileId = String(body.targetFileId || '').slice(0, 200);
@@ -1153,22 +1039,23 @@ function handleTranscriptionSend_(body) {
     if (!/^\d{9}$/.test(studentId)) {
       return transcriptionJsonOutput_({ ok: false, error: 'מספר תעודת הזהות אינו תקין.' });
     }
-    let replySenders;
-    try {
-      replySenders = saveTranscriptionReplySenders_(body.replySenders);
-    } catch (configError) {
-      return transcriptionJsonOutput_({
-        ok: false,
-        error: configError && configError.message
-          ? String(configError.message).slice(0, 500)
-          : 'לא ניתן לשמור את כתובות המודלים שהגיעו מ-ToraDelia.'
-      });
-    }
     if (kind !== 'audio' && kind !== 'handwriting') {
       return transcriptionJsonOutput_({ ok: false, error: 'סוג התמלול אינו תקין.' });
     }
     if (model !== 'model1' && model !== 'model2') {
       return transcriptionJsonOutput_({ ok: false, error: 'המודל שנבחר אינו תקין.' });
+    }
+    if (kind !== 'handwriting' || !purpose) {
+      try {
+        saveTranscriptionReplySenders_(body.replySenders);
+      } catch (configError) {
+        return transcriptionJsonOutput_({
+          ok: false,
+          error: configError && configError.message
+            ? String(configError.message).slice(0, 500)
+            : 'לא ניתן לשמור את כתובות המודלים שהגיעו מ-ToraDelia.'
+        });
+      }
     }
     // Pass the configured destination address directly to GmailApp without rewriting it.
     if (attachmentsInput.length < 1 || attachmentsInput.length > 20) {
@@ -1223,19 +1110,10 @@ function handleTranscriptionSend_(body) {
       ', fileCount=' + attachments.length +
       ', totalBytes=' + totalBytes
     );
-    const mailOptions = { attachments: attachments, name: 'שיחתי' };
-    const scanRequest = kind === 'handwriting' && !!purpose;
-    const configuredReplySender = model === 'model2' ? replySenders.handwritingModel2 : replySenders.handwritingModel1;
-    const handwritingReplySender = scanRequest && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(configuredReplySender) &&
-      configuredReplySender !== replySenders.audioModel1 && configuredReplySender !== replySenders.audioModel2
-      ? configuredReplySender : '';
-    let sentMessageId = '';
-    if (handwritingReplySender) {
-      const sent = GmailApp.createDraft(recipient, subject, bodyText, mailOptions).send();
-      sentMessageId = sent.getId();
-    } else {
-      GmailApp.sendEmail(recipient, subject, bodyText, mailOptions);
-    }
+    GmailApp.sendEmail(recipient, subject, bodyText, {
+      attachments: attachments,
+      name: 'שיחתי'
+    });
     Logger.log(
       'ToraDelia mail send completed: request=' + requestId +
       ', elapsedMs=' + (Date.now() - gmailSendStartedAt)
@@ -1256,8 +1134,6 @@ function handleTranscriptionSend_(body) {
         targetFileId: targetFileId,
         targetFileName: targetFileName,
         recipient: recipient,
-        handwritingReplySender: handwritingReplySender,
-        sentMessageId: sentMessageId,
         createdAt: new Date().toISOString()
       }
     });
@@ -1366,7 +1242,6 @@ function doGet(e) {
       requestId: requestId,
       status: status.status === 'completed' ? 'completed' : status.status === 'failed' ? 'failed' : 'pending',
       savedFileNames: Array.isArray(status.savedFileNames) ? status.savedFileNames : [],
-      savedFileId: status.savedFileId || undefined,
       error: status.error || '',
       updatedAt: status.updatedAt || ''
     });
@@ -1424,21 +1299,18 @@ function saveTranscriptionReplyStatus_(requestId, value) {
     error: String(value.error || '').slice(0, 500),
     updatedAt: new Date().toISOString()
   };
-  if (value.savedFileId) record.savedFileId = String(value.savedFileId).slice(0, 200);
   if (value.request && typeof value.request === 'object' || existingRequest) {
     const request = value.request && typeof value.request === 'object' ? value.request : existingRequest;
     record.request = {
       kind: String(request.kind || '').slice(0, 30),
       model: String(request.model || '').slice(0, 30),
       purpose: request.purpose === 'initial' || request.purpose === 'proofread' ? request.purpose : '',
-      studentId: String(request.studentId || '').replace(/\D/g, '').slice(0, 9),
+      studentId: String(request.studentId || '').replace(/\\D/g, '').slice(0, 9),
       folderId: String(request.folderId || '').slice(0, 200),
       folderName: String(request.folderName || '').slice(0, 160),
       targetFileId: String(request.targetFileId || '').slice(0, 200),
       targetFileName: String(request.targetFileName || '').slice(0, 160),
       recipient: String(request.recipient || '').slice(0, 254),
-      handwritingReplySender: String(request.handwritingReplySender || '').slice(0, 254),
-      sentMessageId: String(request.sentMessageId || '').slice(0, 200),
       createdAt: String(request.createdAt || '').slice(0, 40)
     };
   }
@@ -1487,11 +1359,7 @@ function getTranscriptionDestinationFolder_(parentFolder, studentId, requestedFo
  * משמש גם כדי להחריג את המיילים האלה מהמסלול הישן של קובצי Word.
  */
 function isTranscriptionModelSender(fromValue) {
-  const sender = extractEmailAddress_(fromValue);
-  const senders = getTranscriptionReplySenderMap_();
-  return !!sender && !!senders && Object.keys(senders).some(function(key) {
-    return senders[key] === sender;
-  });
+  return !!getTranscriptionModelType_(extractEmailAddress_(fromValue));
 }
 
 

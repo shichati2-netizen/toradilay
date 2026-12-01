@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
+import { groupHandwritingDocuments } from "../src/lib/handwriting-documents.ts";
 
 const read = (file) => fs.readFileSync(file, "utf8");
 const route = read("src/app/api/transcription/scan-submit/route.ts");
 const store = read("src/lib/server/transcription-store.ts");
-const screen = read("src/components/StudentFilesScreen.tsx");
 const appsScript = read("apps-script/ToraDelia_Combined_Mail_Transcription.gs");
 
 function contains(source, pattern, message) {
@@ -24,14 +24,32 @@ contains(store, /purpose\?:\s*["']initial["']\s*\|\s*["']proofread["']/, "Reques
 contains(store, /targetFileId\?:\s*string/, "Request store must retain target file ID");
 contains(store, /targetFileName\?:\s*string/, "Request store must retain target file name");
 
-// The document screen groups version suffixes and selects the highest proofread number.
-contains(screen, /סריקה\|תמלול\\s\*ראשוני\|הגהה/, "Document grouping must recognize scan/transcription/proofread suffixes");
-contains(screen, /versionNumber\(b\)\s*-\s*versionNumber\(a\)/, "Latest proofread version must be selected by version number");
+// Titles can contain version words. Only a version suffix changes the group or active preview.
+const file = (id, name, mimeType, modifiedTime = "") => ({ id, name, mimeType, modifiedTime });
+const pdf = "application/pdf";
+const word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const groups = groupHandwritingDocuments([
+  file("scan", "דוח הגהה 4 - סריקה.pdf", pdf),
+  file("word", "דוח הגהה 4 - תמלול ראשוני.docx", word),
+  file("proof2", "דוח הגהה 4 הגהה 2.pdf", pdf, "2026-12-01"),
+  file("proof10", "דוח הגהה 4 (הגהה 10).pdf", pdf, "2026-11-30"),
+  file("other", "כללי הגהה במסמכים.pdf", pdf),
+]);
+assert.equal(groups.length, 2);
+const groupedScan = groups.find(({ title }) => title === "דוח הגהה 4");
+assert.equal(groupedScan?.activeFile.id, "proof10");
+assert.equal(groupedScan?.proofreadPdf?.id, "proof10");
+assert.equal(groupedScan?.wordFile?.id, "word");
+assert.equal(groups.find(({ title }) => title === "כללי הגהה במסמכים")?.activeVersion, "other");
+assert.equal(groupHandwritingDocuments([file("scan", "מסמך - סריקה.pdf", pdf)]).at(0)?.activeVersion, "scan");
+assert.equal(groupHandwritingDocuments([
+  file("scan", "מסמך - סריקה.pdf", pdf),
+  file("word", "מסמך - תמלול ראשוני.docx", word),
+]).at(0)?.activeFile.id, "word");
 
-// Guardrail: do not silently change the OCR vendor's attachment-only mail contract,
-// or start routing handwriting replies through the audio/student-ID processor.
-contains(appsScript, /const subject = '';\s*const bodyText = '';/, "OCR vendor mail format must remain attachment-only until verified");
-contains(appsScript, /\[senders\.audioModel1,\s*senders\.audioModel2\]/, "Handwriting replies must stay out of the audio reply processor until safe correlation exists");
+contains(appsScript, /const subject = '';\s*const bodyText = '';/, "Scanner emails must carry the attachment");
+contains(appsScript, /\[senders\.audioModel1,\s*senders\.audioModel2\]/, "The mail reply processor serves audio");
+assert.ok(!appsScript.includes("processHandwritingReplies_"), "Handwriting results arrive directly in Drive");
 
 // Apps Script must retain metadata locally without changing the OCR vendor email contract.
 assert.ok(appsScript.includes("purpose: purpose"), "Apps Script must persist request purpose");

@@ -162,13 +162,13 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
-  const displayedScanResults = useRef(new Set<string>());
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
   const [handwritingFiles, setHandwritingFiles] = useState<TranscriptionDriveFile[]>([]);
   const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
   const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
   const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
+  const [scannerBusy, setScannerBusy] = useState(false);
   const [submittingScan, setSubmittingScan] = useState(false);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
   const [handwritingLoading, setHandwritingLoading] = useState(false);
@@ -225,7 +225,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           fetchTranscriptionAccess(id),
         ]);
         const canOpenHandwriting = access.handwritingAllowed === true;
-        const handwritingResult = canOpenHandwriting ? await fetchHandwritingFolderApi(id) : null;
+        const handwritingResult = canOpenHandwriting ? await fetchHandwritingFolderApi(id, { freshMapping: true }) : null;
 
         const audioFolderExists = Boolean(audioResult.found && audioResult.folder);
         const audioFiles = audioFolderExists ? audioResult.files ?? [] : [];
@@ -264,9 +264,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         const displayName = handwritingResult?.studentName || audioResult.folder?.name || id;
         const folderForScreen = audioResult.folder ?? { id: "student:" + id, name: displayName };
         setHandwritingAccessAllowed(canOpenHandwriting);
-        displayedScanResults.current = new Set(requests
-          .filter((item) => item.kind === "handwriting" && item.purpose && item.status === "completed")
-          .map((item) => item.id));
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
         setHandwritingFiles(handwritingFiles);
         setHandwritingError(
@@ -330,19 +327,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       checking = true;
       try {
         const requests = await fetchTranscriptionStatus(studentId);
-        if (cancelled || !requests.length) return;
-        const completedScans = handwritingAccessAllowed ? requests.filter((item) =>
-          item.kind === "handwriting" && item.purpose && item.status === "completed" &&
-          !displayedScanResults.current.has(item.id),
-        ) : [];
-        if (completedScans.length) {
-          const result = await fetchHandwritingFolderApi(studentId);
-          if (cancelled || result.error || result.quotaExceeded || !result.files) return;
-          setHandwritingFiles(result.files);
-          setHandwritingError(null);
-          completedScans.forEach((item) => displayedScanResults.current.add(item.id));
+        if (!cancelled) {
+          setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
         }
-        setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
       } catch {
         // Keep the current pending badge during temporary network failures.
       } finally {
@@ -355,7 +342,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [view, studentId, pendingTranscriptions, handwritingAccessAllowed]);
+  }, [view, studentId, pendingTranscriptions]);
 
 
   const handleTranscription = useCallback(() => {
@@ -368,19 +355,23 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setScannerDialogOpen(true);
   }, []);
 
-  const handleScannedPages = useCallback(async (pages: DesktopScannerPage[]) => {
-    const result = await uploadScannedPagesApi(studentId, pages);
+  const handleScannedPages = useCallback(async (pages: DesktopScannerPage[], requestId: string) => {
+    if (pages.length + (scannerFiles?.length ?? 0) > 200) {
+      throw new Error("ניתן להוסיף עד 200 עמודים לסריקה אחת.");
+    }
+    const result = await uploadScannedPagesApi(studentId, pages, requestId);
     if (!result.ok || !result.files?.length) {
       throw new Error(result.error || "לא ניתן לשמור את עמודי הסריקה בתיקיית המיון.");
     }
-    setScannerFiles(result.files);
+    const uploadedFiles = result.files;
+    setScannerFiles((current) => [...(current ?? []), ...uploadedFiles]);
     setScannerDialogOpen(false);
     addToast({
       type: "success",
       title: "הסריקה נשמרה בתיקיית המיון",
       message: result.files.length + " עמודים הועלו ל-Drive ומוכנים לבדיקה ולסידור.",
     });
-  }, [addToast, studentId]);
+  }, [addToast, scannerFiles, studentId]);
 
   const handleSubmitScan = useCallback(async (
     documentName: string,
@@ -395,7 +386,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         return;
       }
       setScannerFiles(null);
-      setPendingTranscriptions((count) => count + 1);
       addToast({
         type: "success",
         title: "הסריקה נשלחה לתמלול",
@@ -419,7 +409,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         return;
       }
       setScannerFiles(null);
-      setPendingTranscriptions((count) => count + 1);
       addToast({
         type: "success",
         title: "ההגהה נשלחה לתמלול",
@@ -750,7 +739,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const glassRadius = 5 + (effects.glassShape / 100) * 19;
   const gel = effects.glassGel / 100;
   const busy =
-    printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading;
+    printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
 
   return (
     <FxProvider effects={effects}>
@@ -792,9 +781,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       >
         {scannerDialogOpen && (
           <ScannerHardwareDialog
-            title={scannerMode === "proofread" ? "סריקת הגהה" : "סריקה חדשה"}
+            title={scannerFiles ? "סריקת דפים נוספים" : scannerMode === "proofread" ? "סריקת הגהה" : "סריקה חדשה"}
             onClose={() => setScannerDialogOpen(false)}
             onScanned={handleScannedPages}
+            onBusyChange={setScannerBusy}
           />
         )}
 
@@ -847,6 +837,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     scannerFiles={scannerFiles}
                     scannerMode={scannerMode}
                     onCloseScanner={handleCloseScanner}
+                    onScanMore={() => setScannerDialogOpen(true)}
                     onSubmitScan={handleSubmitScan}
                     onSubmitProofread={handleSubmitProofread}
                     submittingScan={submittingScan}

@@ -17,10 +17,12 @@ export function ScannerHardwareDialog({
   title = "סריקה חדשה",
   onClose,
   onScanned,
+  onBusyChange,
 }: {
   title?: string;
   onClose: () => void;
-  onScanned: (pages: DesktopScannerPage[]) => Promise<void> | void;
+  onScanned: (pages: DesktopScannerPage[], requestId: string) => Promise<void>;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const [devices, setDevices] = useState<ScannerDevice[]>([]);
   const [deviceId, setDeviceId] = useState("");
@@ -28,6 +30,7 @@ export function ScannerHardwareDialog({
   const [scale, setScale] = useState(100);
   const [loadingDevices, setLoadingDevices] = useState(true);
   const [scanning, setScanning] = useState(false);
+  const [batch, setBatch] = useState<{ pages: DesktopScannerPage[]; requestId: string } | null>(null);
   const [error, setError] = useState("");
 
   const loadDevices = async () => {
@@ -76,15 +79,22 @@ export function ScannerHardwareDialog({
   const startScan = async () => {
     if (!deviceId || scanning) return;
     setScanning(true);
+    onBusyChange(true);
     setError("");
     try {
-      const result = await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale });
-      if (!result?.ok || !result.files?.length) throw new Error(result?.error || "הסריקה לא החזירה עמודים.");
-      await onScanned(result.files);
+      let currentBatch = batch;
+      if (!currentBatch) {
+        const result = await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale });
+        if (!result?.ok || !result.files?.length) throw new Error(result?.error || "הסריקה לא החזירה עמודים.");
+        currentBatch = { pages: result.files, requestId: crypto.randomUUID() };
+        setBatch(currentBatch);
+      }
+      await onScanned(currentBatch.pages, currentBatch.requestId);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "הסריקה נכשלה.");
     } finally {
       setScanning(false);
+      onBusyChange(false);
     }
   };
 
@@ -98,19 +108,19 @@ export function ScannerHardwareDialog({
         <div className="space-y-5 p-5">
           <label className="block text-sm font-bold text-white">סורק מחובר
             <div className="mt-2 flex gap-2">
-              <select value={deviceId} onChange={(event) => setDeviceId(event.target.value)} disabled={loadingDevices || scanning} className="h-12 min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-950 px-3 text-white">
+              <select value={deviceId} onChange={(event) => setDeviceId(event.target.value)} disabled={loadingDevices || scanning || batch !== null} className="h-12 min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-950 px-3 text-white">
                 <option value="">בחר סורק…</option>
                 {devices.map((device) => <option key={device.id} value={device.id}>{device.name || "סורק ללא שם"}</option>)}
               </select>
-              <button type="button" onClick={() => void loadDevices()} disabled={loadingDevices || scanning} className="rounded-xl border border-white/15 px-3 text-white disabled:opacity-40" title="רענון רשימת סורקים"><RefreshCw className={loadingDevices ? "h-4 w-4 animate-spin" : "h-4 w-4"} /></button>
+              <button type="button" onClick={() => void loadDevices()} disabled={loadingDevices || scanning || batch !== null} className="rounded-xl border border-white/15 px-3 text-white disabled:opacity-40" title="רענון רשימת סורקים"><RefreshCw className={loadingDevices ? "h-4 w-4 animate-spin" : "h-4 w-4"} /></button>
             </div>
           </label>
           <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] p-4 text-sm font-bold text-white">
             <span>סריקה דו־צדדית</span>
-            <input type="checkbox" checked={duplex} onChange={(event) => setDuplex(event.target.checked)} disabled={scanning} className="h-5 w-5 accent-amber-400" />
+            <input type="checkbox" checked={duplex} onChange={(event) => setDuplex(event.target.checked)} disabled={scanning || batch !== null} className="h-5 w-5 accent-amber-400" />
           </label>
           <label className="block text-sm font-bold text-white">קנה מידה: {scale}%
-            <input type="range" min={50} max={200} step={5} value={scale} onChange={(event) => setScale(Number(event.target.value))} disabled={scanning} className="mt-3 w-full accent-amber-400" />
+            <input type="range" min={50} max={200} step={5} value={scale} onChange={(event) => setScale(Number(event.target.value))} disabled={scanning || batch !== null} className="mt-3 w-full accent-amber-400" />
             <div className="mt-1 flex justify-between text-xs font-normal text-slate-500"><span>50%</span><span>100%</span><span>200%</span></div>
           </label>
           {error && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-500/10 p-3 text-sm text-rose-200">{error}</p>}
@@ -120,7 +130,7 @@ export function ScannerHardwareDialog({
           <button type="button" onClick={onClose} disabled={scanning} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white disabled:opacity-40">ביטול</button>
           <button type="button" onClick={() => void startScan()} disabled={!deviceId || loadingDevices || scanning} className="flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-black text-slate-950 disabled:opacity-40">
             {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
-            {scanning ? "סורק…" : "התחל סריקה"}
+            {scanning ? (batch ? "מעלה לדרייב…" : "סורק…") : batch ? "נסה להעלות שוב" : "התחל סריקה"}
           </button>
         </footer>
       </section>

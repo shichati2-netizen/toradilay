@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { PDFDocument } from "pdf-lib";
+import { handwritingDocumentTitle } from "@/lib/handwriting-documents";
 import { appendScanFormPage } from "@/lib/server/scan-form";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
@@ -9,7 +10,7 @@ import { addTranscriptionRequest, updateTranscriptionRequestStatus } from "@/lib
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 
-const RECIPIENT = "ocr+scan-4fhv8z3utwcadc87@ktavyad.com";
+const DEFAULT_SCAN_RECIPIENT = "ocr+scan-4fhv8z3utwcadc87@ktavyad.com";
 const MAX_BYTES = 20 * 1024 * 1024;
 
 export async function POST(req: Request) {
@@ -52,6 +53,7 @@ export async function POST(req: Request) {
     }
 
     const config = await getStoredConfig();
+    const recipient = config.transcriptionHandwritingModelOneEmail || DEFAULT_SCAN_RECIPIENT;
     if (!isHandwritingAccessAllowed(studentId, config)) return Response.json({ ok: false, error: "אין הרשאה לשליחת סריקה בחשבון זה." }, { status: 403 });
     if (config.localHandwritingSearchEnabled) return Response.json({ ok: false, error: "שליחת סריקה זמינה כרגע רק כאשר תיקיית כתב היד נמצאת ב-Google Drive." }, { status: 409 });
     if (!config.transcriptionAppsScriptUrl || !config.transcriptionAppsScriptToken) return Response.json({ ok: false, error: "יש להגדיר חיבור Apps Script בהגדרות." }, { status: 503 });
@@ -76,7 +78,7 @@ export async function POST(req: Request) {
     ))) {
       return Response.json({ ok: false, error: "המסמך שנבחר להגהה אינו נמצא בתיקיית התלמיד או שסוגו אינו נתמך." }, { status: 404 });
     }
-    const documentName = isProofread ? String(proofreadTarget?.name || "מסמך להגהה") : requestedDocumentName;
+    const documentName = isProofread ? handwritingDocumentTitle(proofreadTarget?.name || "מסמך להגהה") : requestedDocumentName;
     const sortingFolder = studentContents.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName("מיון"));
     if (!sortingFolder) return Response.json({ ok: false, error: "תיקיית המיון לא נמצאה." }, { status: 404 });
     const sorting = await scrapeFolder(sortingFolder.id, { fresh: true });
@@ -159,7 +161,7 @@ export async function POST(req: Request) {
       destinationPath: "",
       kind: "handwriting",
       model: "model1",
-      recipient: RECIPIENT,
+      recipient,
       createdAt: new Date().toISOString(),
       status: "pending",
       fileNames: attachments.map((item) => item.filename),
@@ -183,7 +185,7 @@ export async function POST(req: Request) {
         targetFileId: isProofread ? proofreadTargetFileId : undefined,
         // Persist the document's stable base name for both initial and proofread requests.
         targetFileName: documentName,
-        recipient: RECIPIENT,
+        recipient,
         replySenders: {
           audioModel1: config.transcriptionAudioModelOneReplyEmail,
           audioModel2: config.transcriptionAudioModelTwoReplyEmail,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Plus, X } from "lucide-react";
 import type { TranscriptionDriveFile } from "@/lib/types";
 
@@ -19,42 +19,54 @@ export function ScannerPageReview({
   files,
   onClose,
   onSubmit,
+  onScanMore,
   submitting,
   mode = "new",
-  existingFiles = [],
+  existingDocuments = [],
   onSubmitProofread,
 }: {
   studentId: string;
   files: TranscriptionDriveFile[];
   onClose: () => void;
+  onScanMore: () => void;
   onSubmit: (documentName: string, pages: PageSelection[]) => void;
   onSubmitProofread?: (targetFileId: string, pages: PageSelection[]) => void;
   submitting: boolean;
   mode?: "new" | "proofread";
-  existingFiles?: TranscriptionDriveFile[];
+  existingDocuments?: Array<{ title: string; activeFile: TranscriptionDriveFile }>;
 }) {
   const [pages, setPages] = useState<ScanPage[]>([]);
   const [allPages, setAllPages] = useState<ScanPage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [documentName, setDocumentName] = useState("");
+  const [naming, setNaming] = useState(false);
+  const loadedPages = useRef(new Map<string, ScanPage[]>());
   const [targetFileId, setTargetFileId] = useState("");
 
   useEffect(() => {
     let cancelled = false;
-    const createdUrls: string[] = [];
     const load = async () => {
       setLoading(true);
       setError(null);
       const result: ScanPage[] = [];
+      const newFiles = new Map<string, ScanPage[]>();
       try {
         const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
         pdfjs.GlobalWorkerOptions.workerSrc = new URL("/pdf.worker.mjs", window.location.origin).toString();
         for (const file of files) {
+          if (cancelled) return;
+          const cached = loadedPages.current.get(file.id);
+          if (cached) {
+            result.push(...cached);
+            continue;
+          }
+          const firstPage = result.length;
           const url = "/api/transcription/scan-file?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
           const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
           if (!isPdf) {
             result.push({ key: file.id + ":1", fileId: file.id, fileName: file.name, pageNumber: 1, previewUrl: url });
+            newFiles.set(file.id, result.slice(firstPage));
             continue;
           }
           const response = await fetch(url, { cache: "no-store" });
@@ -73,15 +85,20 @@ export function ScannerPageReview({
               canvas.height = Math.ceil(viewport.height);
               await page.render({ canvasContext: context, viewport }).promise;
               const previewUrl = canvas.toDataURL("image/jpeg", 0.82);
-              createdUrls.push(previewUrl);
               result.push({ key: file.id + ":" + pageNumber, fileId: file.id, fileName: file.name, pageNumber, previewUrl });
               page.cleanup();
             }
           } finally {
             await pdf.destroy();
           }
+          newFiles.set(file.id, result.slice(firstPage));
         }
-        if (!cancelled) { setAllPages(result); setPages(result); }
+        if (!cancelled) {
+          const addedPages = [...newFiles.values()].flat();
+          newFiles.forEach((pages, fileId) => loadedPages.current.set(fileId, pages));
+          setAllPages(result);
+          setPages((current) => [...current, ...addedPages]);
+        }
       } catch (reason) {
         if (!cancelled) setError(reason instanceof Error ? reason.message : "טעינת עמודי הסריקה נכשלה.");
       } finally {
@@ -113,7 +130,7 @@ export function ScannerPageReview({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md sm:p-6">
-      <section dir="rtl" className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
+      <section dir="rtl" inert={naming} className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
         <header className="flex items-center justify-between border-b border-white/10 p-4 sm:p-5">
           <div>
             <h2 className="text-xl font-black text-white">בדיקת עמודי הסריקה</h2>
@@ -185,7 +202,9 @@ export function ScannerPageReview({
         <footer className="flex flex-col gap-3 border-t border-white/10 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm text-slate-300">{pages.length} עמודים בבחירה</span>
-            <button type="button" onClick={onClose} disabled={submitting} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">סגירה</button>
+            <button type="button" onClick={onScanMore} disabled={submitting || loading || allPages.length >= 200} className="flex items-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">
+              <Plus className="h-4 w-4" /> סרוק דפים נוספים
+            </button>
           </div>
           {mode === "proofread" ? (
             <div className="flex flex-wrap items-end gap-3">
@@ -193,30 +212,42 @@ export function ScannerPageReview({
                 המסמך הקיים שאליו תשויך ההגהה
                 <select value={targetFileId} onChange={(event) => setTargetFileId(event.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white outline-none focus:border-amber-400">
                   <option value="">בחר מסמך קיים…</option>
-                  {existingFiles.map((file) => <option key={file.id} value={file.id}>{file.name}</option>)}
+                  {existingDocuments.map(({ activeFile, title }) => <option key={activeFile.id} value={activeFile.id}>{title}</option>)}
                 </select>
               </label>
-              <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber }) => ({ fileId, pageNumber })))} disabled={submitting || loading || !!error || pages.length === 0 || !targetFileId || existingFiles.length === 0} className="flex h-12 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
+              <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber }) => ({ fileId, pageNumber })))} disabled={submitting || loading || !!error || pages.length === 0 || !targetFileId || existingDocuments.length === 0} className="flex h-12 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 שלח להגהה
               </button>
-              {existingFiles.length === 0 && <p className="w-full text-xs text-rose-200">לא נמצאו מסמכים קיימים בתיקיית התלמיד</p>}
+              {existingDocuments.length === 0 && <p className="w-full text-xs text-rose-200">לא נמצאו מסמכים קיימים בתיקיית התלמיד</p>}
             </div>
           ) : (
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="min-w-[220px] flex-1 text-sm font-bold text-white">
-                שם המסמך
-                <input value={documentName} onChange={(event) => setDocumentName(event.target.value)} maxLength={100} placeholder="לדוגמה: מסמך סריקה" className="mt-1.5 h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white outline-none focus:border-emerald-400" />
-              </label>
-              <button type="button" onClick={() => onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber }) => ({ fileId, pageNumber })))} disabled={submitting || loading || !!error || pages.length === 0 || documentName.trim().length < 2} className="flex h-12 items-center gap-2 rounded-xl bg-emerald-500 px-5 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                שלח לתמלול
-              </button>
-            </div>
+            <button type="button" onClick={() => setNaming(true)} disabled={submitting || loading || !!error || pages.length === 0} className="flex h-12 w-fit items-center gap-2 rounded-xl bg-emerald-400 px-5 text-sm font-black text-slate-950 hover:bg-emerald-300 disabled:opacity-40">
+              <CheckCircle2 className="h-4 w-4" /> שלח
+            </button>
           )}
           <p className="text-xs text-slate-400">{mode === "proofread" ? "הסריקה תישלח ללא טופס סריקה ותשויך למסמך שבחרת" : "העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך"}</p>
         </footer>
       </section>
+      {naming && (
+        <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 p-4">
+          <form dir="rtl" role="dialog" aria-modal="true" aria-labelledby="scan-name-heading" onSubmit={(event) => {
+            event.preventDefault();
+            if (!submitting && documentName.trim().length >= 2) {
+              onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber }) => ({ fileId, pageNumber })));
+            }
+          }} className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-slate-900 p-5 shadow-2xl">
+            <h2 id="scan-name-heading" className="text-lg font-black text-white">בחירת שם המסמך</h2>
+            <input autoFocus aria-label="שם המסמך" value={documentName} onChange={(event) => setDocumentName(event.target.value)} maxLength={100} disabled={submitting} className="h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white" />
+            <div className="flex justify-end gap-3">
+              <button type="button" onClick={() => setNaming(false)} disabled={submitting} className="rounded-xl border border-white/15 px-4 py-2 text-sm font-bold text-white">חזרה למיון</button>
+              <button type="submit" disabled={submitting || documentName.trim().length < 2} className="flex items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2 text-sm font-black text-slate-950 disabled:opacity-40">
+                {submitting && <Loader2 className="h-4 w-4 animate-spin" />} שלח לתמלול
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
