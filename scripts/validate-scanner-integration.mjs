@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import os from "node:os";
+import { PDFDocument } from "pdf-lib";
+import { embedScannerImage } from "../src/lib/server/scan-image.ts";
 import path from "node:path";
 import { stageScanPages, discardLocalScanPages, readLocalScanPage } from "../src/lib/server/local-scans.ts";
 import { groupHandwritingDocuments } from "../src/lib/handwriting-documents.ts";
@@ -82,5 +84,20 @@ try {
   else process.env.KIOSK_DATA_DIR = previousDataDirectory;
   fs.rmSync(dataDirectory, { recursive: true, force: true });
 }
+
+const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAADAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AL+AD//Z", "base64");
+// A pooled scan can have a nonzero offset, even though its first visible byte is the JPEG header.
+const backing = Buffer.alloc(jpeg.length + 7);
+jpeg.copy(backing, 7);
+const padded = backing.subarray(7);
+const imageDocument = await PDFDocument.create();
+await assert.rejects(imageDocument.embedJpg(padded), /SOI not found in JPEG/);
+const embedded = await embedScannerImage(imageDocument, padded);
+assert.deepEqual([embedded.width, embedded.height], [2, 3]);
+const imagePage = imageDocument.addPage([embedded.width, embedded.height]);
+imagePage.drawImage(embedded);
+const reloaded = await PDFDocument.load(await imageDocument.save());
+assert.equal(reloaded.getPageCount(), 1);
+assert.throws(() => embedScannerImage(imageDocument, Buffer.from("BM")), /JPEG or PNG signature/);
 
 console.log("Scanner integration invariants validated.");

@@ -63,20 +63,35 @@ try {
   }
   $format = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"
   $files = @()
+  $jpegConverter = $null
   $maxPages = 200
   for ($page = 1; $page -le $maxPages; $page++) {
     try {
       $image = $item.Transfer($format)
-      $name = ("scan-{0:D3}.jpg" -f $page)
-      $path = Join-Path $OutputDirectory $name
-      $image.SaveFile($path)
-      $files += @{ name = $name }
-      if (-not $feederEnabled) { break }
-      # WIA raises an error when the feeder is empty; that is the normal end condition.
     } catch {
+      # WIA raises an error when the feeder is empty.
       if ($files.Count -gt 0) { break }
       throw
     }
+
+    # Some drivers return their preferred format instead of the requested JPEG.
+    if ([string]$image.FormatID -ne $format) {
+      if ($null -eq $jpegConverter) {
+        $jpegConverter = New-Object -ComObject WIA.ImageProcess
+        [void]$jpegConverter.Filters.Add($jpegConverter.FilterInfos.Item("Convert").FilterID)
+        $convert = $jpegConverter.Filters.Item(1)
+        $convert.Properties.Item("FormatID").Value = $format
+        $convert.Properties.Item("Quality").Value = 90
+      }
+      $image = $jpegConverter.Apply($image)
+    }
+    if ([string]$image.FormatID -ne $format) { throw "לא ניתן להמיר את עמוד הסריקה ל-JPEG." }
+
+    $name = ("scan-{0:D3}.jpg" -f $page)
+    $path = Join-Path $OutputDirectory $name
+    $image.SaveFile($path)
+    $files += @{ name = $name }
+    if (-not $feederEnabled) { break }
   }
   if ($files.Count -eq 0) { throw "לא התקבלו עמודים מהסורק." }
   @{ ok = $true; files = $files; duplex = $duplexEnabled; scaleApplied = $scaleSupported; scale = $Scale } | ConvertTo-Json -Depth 5 -Compress

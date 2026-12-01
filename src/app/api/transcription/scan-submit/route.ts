@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { handwritingDocumentTitle } from "@/lib/handwriting-documents";
+import { embedScannerImage } from "@/lib/server/scan-image";
 import { appendScanFormPage } from "@/lib/server/scan-form";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
@@ -117,14 +118,13 @@ export async function POST(req: Request) {
           sourcePdfs.set(file.id, await PDFDocument.load(buffer, { updateMetadata: false }));
         } else {
           const imagePdf = await PDFDocument.create();
-          const image = /\.png$/i.test(file.name) || file.mimeType === "image/png"
-            ? await imagePdf.embedPng(buffer)
-            : await imagePdf.embedJpg(buffer);
+          const image = await embedScannerImage(imagePdf, buffer);
           const page = imagePdf.addPage([image.width, image.height]);
           page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
           sourcePdfs.set(file.id, imagePdf);
         }
-      } catch {
+      } catch (error) {
+        console.warn("[transcription/scan-submit] page decoding failed:", error instanceof Error ? error.message : String(error));
         throw new Error('לא ניתן לפתוח את קובץ הסריקה "' + file.name + '". יש לוודא שהקובץ אינו פגום או בפורמט PNG/JPEG תקין.');
       }
     }
