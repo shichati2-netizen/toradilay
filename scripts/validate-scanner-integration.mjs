@@ -17,6 +17,8 @@ contains(route, /purpose:\s*isProofread\s*\?\s*["']proofread["']\s*:\s*["']initi
 contains(route, /targetFileId:\s*isProofread\s*\?\s*proofreadTargetFileId\s*:\s*undefined/, "Proofreading target ID must be recorded");
 contains(route, /targetFileName:\s*isProofread\s*\?\s*documentName\s*:\s*undefined/, "Proofreading target name must be recorded");
 
+contains(route, /targetFileName:\s*documentName/, "Initial and proofread scans must retain the stable document base name");
+
 // Local request tracking must retain the metadata until result correlation is implemented.
 contains(store, /purpose\?:\s*["']initial["']\s*\|\s*["']proofread["']/, "Request store must support scan purpose");
 contains(store, /targetFileId\?:\s*string/, "Request store must retain target file ID");
