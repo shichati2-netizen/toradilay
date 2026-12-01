@@ -5,12 +5,20 @@ import { Loader2, ScanLine, X } from "lucide-react";
 import type { DesktopScannerPage } from "@/lib/client/api";
 
 export type ScannerDevice = { id: string; name: string };
-type ScannerBridge = {
+export type PortableUpdateStatus = {
+  phase: "checking" | "downloading" | "preparing";
+  version?: string;
+};
+
+type DesktopBridge = {
+  getPortableVersion?: () => Promise<string>;
+  installPortableUpdate?: (pin: string) => Promise<{ ok: boolean; version?: string; error?: string }>;
+  onPortableUpdateStatus?: (listener: (status: PortableUpdateStatus) => void) => () => void;
   listScanners: () => Promise<{ ok: boolean; devices: ScannerDevice[]; error?: string }>;
   scanWithScanner: (payload: { deviceId: string; duplex: boolean; scale: number }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; error?: string }>;
 };
 declare global {
-  interface Window { toradeliaDesktop?: ScannerBridge }
+  interface Window { toradeliaDesktop?: DesktopBridge }
 }
 
 export function ScannerHardwareDialog({

@@ -1,0 +1,153 @@
+param(
+  [Parameter(Mandatory=$true)][ValidateSet('prepare', 'apply')][string]$Action,
+  [Parameter(Mandatory=$true)][string]$Stage,
+  [Parameter(Mandatory=$true)][string]$InstallDirectory,
+  [Parameter(Mandatory=$true)][string]$Version,
+  [int]$OldPid = 0,
+  [string]$LogPath
+)
+$ErrorActionPreference = 'Stop'
+$stagePath = [IO.Path]::GetFullPath($Stage)
+$root = [IO.Path]::GetFullPath($InstallDirectory)
+if ($Version -notmatch '^\d{1,5}\.\d{1,5}\.\d{1,5}-\d{1,5}$' -or
+    [IO.Path]::GetDirectoryName($stagePath) -ne $root -or
+    [IO.Path]::GetFileName($stagePath) -notmatch '^\.kinyan-daat-update-[a-zA-Z0-9]+$') {
+  throw 'Invalid portable update arguments.'
+}
+$payload = Join-Path $stagePath 'payload'
+$backup = Join-Path $stagePath 'original'
+$exe = Join-Path $root 'Kinyan-Daat.exe'
+
+function Test-Payload {
+  foreach ($required in @(
+    'Kinyan-Daat.exe',
+    'resources/app/package.json',
+    'resources/app/standalone/server.js',
+    'resources/app/electron/main.cjs',
+    'resources/app/electron/portable-update.cjs',
+    'resources/app/electron/portable-update.ps1'
+  )) {
+    if (-not [IO.File]::Exists((Join-Path $payload $required))) {
+      throw "Missing update file: $required"
+    }
+  }
+  $package = Get-Content -LiteralPath (Join-Path $payload 'resources/app/package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ($package.version -ne $Version) { throw 'The package version does not match the published version.' }
+}
+
+function Move-Entry([string]$Source, [string]$Destination, [bool]$Directory) {
+  for ($attempt = 0; $attempt -lt 8; $attempt++) {
+    try {
+      if ($Directory) { [IO.Directory]::Move($Source, $Destination) }
+      else { [IO.File]::Move($Source, $Destination) }
+      return
+    } catch {
+      if ($attempt -eq 7) { throw }
+      Start-Sleep -Milliseconds 250
+    }
+  }
+}
+
+function Write-UpdateLog([string]$Message) {
+  if ($LogPath) {
+    try { Add-Content -LiteralPath $LogPath -Encoding UTF8 -Value ("{0:o} {1}" -f [DateTime]::UtcNow, $Message) } catch {}
+  }
+}
+
+if ($Action -eq 'prepare') {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $packagePath = Join-Path $stagePath 'package.zip'
+  $archive = [IO.Compression.ZipFile]::OpenRead($packagePath)
+  try {
+    if ($archive.Entries.Count -gt 100000) { throw 'Too many files in the update package.' }
+    $size = 0L
+    foreach ($entry in $archive.Entries) {
+      $file = $entry.FullName.Replace('\', '/')
+      if ($file -match '(^/|:|(^|/)\.{1,2}(/|$))') { throw 'Invalid path in the portable update package.' }
+      $size += $entry.Length
+      if ($size -gt 3GB) { throw 'The extracted package is too large.' }
+    }
+  } finally { $archive.Dispose() }
+  [IO.Compression.ZipFile]::ExtractToDirectory($packagePath, $payload)
+  Test-Payload
+  Remove-Item -LiteralPath $packagePath
+  exit 0
+}
+
+$changes = New-Object 'System.Collections.Generic.List[object]'
+$newProcess = $null
+$ready = Join-Path $stagePath 'ready'
+$oldExited = $false
+$restored = $true
+try {
+  if ($OldPid -le 0 -or -not [IO.File]::Exists($exe)) { throw 'The running portable application was not found.' }
+  Test-Payload
+  $oldProcess = Get-Process -Id $OldPid -ErrorAction SilentlyContinue
+  [IO.File]::WriteAllText((Join-Path $stagePath 'armed'), $Version)
+  if ($oldProcess -and -not $oldProcess.WaitForExit(45000)) { throw 'The application did not close before the update.' }
+  $oldExited = $true
+  [void][IO.Directory]::CreateDirectory($backup)
+
+  # Only replace top-level entries shipped in the ZIP. Other files in the portable folder stay in place.
+  foreach ($entry in (Get-ChildItem -LiteralPath $payload -Force | Sort-Object Name)) {
+    $target = Join-Path $root $entry.Name
+    $original = Join-Path $backup $entry.Name
+    $existingDirectory = [IO.Directory]::Exists($target)
+    $change = @{
+      Target = $target; Original = $original; OldDirectory = $existingDirectory
+      NewDirectory = $entry.PSIsContainer; BackedUp = $false; Installed = $false
+    }
+    $changes.Add($change)
+    if ($existingDirectory -or [IO.File]::Exists($target)) {
+      Move-Entry $target $original $existingDirectory
+      $change.BackedUp = $true
+    }
+    Move-Entry $entry.FullName $target $entry.PSIsContainer
+    $change.Installed = $true
+  }
+
+  $env:KINYAN_DAAT_UPDATE_READY_FILE = $ready
+  try { $newProcess = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru }
+  finally { Remove-Item Env:KINYAN_DAAT_UPDATE_READY_FILE -ErrorAction SilentlyContinue }
+  $deadline = [DateTime]::UtcNow.AddSeconds(100)
+  while ([DateTime]::UtcNow -lt $deadline -and -not $newProcess.HasExited) {
+    if ([IO.File]::Exists($ready) -and [IO.File]::ReadAllText($ready) -eq $Version) {
+      Write-UpdateLog "Updated to $Version."
+      break
+    }
+    Start-Sleep -Milliseconds 250
+  }
+  if (-not [IO.File]::Exists($ready) -or [IO.File]::ReadAllText($ready) -ne $Version -or $newProcess.HasExited) {
+    throw 'The new version did not finish starting.'
+  }
+} catch {
+  Write-UpdateLog "Update to ${Version} failed: $($_.Exception.Message)"
+  if ($newProcess -and -not $newProcess.HasExited) {
+    try {
+      $newProcess.Kill()
+      [void]$newProcess.WaitForExit(10000)
+    } catch { Write-UpdateLog "Unable to stop the failed version: $($_.Exception.Message)" }
+  }
+  for ($index = $changes.Count - 1; $index -ge 0; $index--) {
+    $change = $changes[$index]
+    try {
+      if ($change.Installed) {
+        Move-Entry $change.Target (Join-Path $payload ([IO.Path]::GetFileName($change.Target))) $change.NewDirectory
+      }
+      if ($change.BackedUp) { Move-Entry $change.Original $change.Target $change.OldDirectory }
+    } catch {
+      $restored = $false
+      Write-UpdateLog "Rollback failed at $($change.Target): $($_.Exception.Message)"
+    }
+  }
+  if ($oldExited -and $restored) {
+    try { Start-Process -FilePath $exe -WorkingDirectory $root } catch { Write-UpdateLog $_.Exception.Message }
+  } elseif (-not $restored) {
+    Write-UpdateLog "Original files retained at $backup."
+  }
+  exit 1
+} finally {
+  if ($oldExited -and $restored) {
+    Remove-Item -LiteralPath $stagePath -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}

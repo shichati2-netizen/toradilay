@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy, Monitor, Power, ShieldAlert } from "lucide-react";
+import { PortableUpdateCard } from "./PortableUpdateCard";
 import { FxButton } from "../FxButton";
 import { SectionCard } from "./ui";
 
@@ -41,9 +42,10 @@ function CopyBlock({ label, text }: { label: string; text: string }) {
   );
 }
 
-export function SetupTab({ onShutdown }: { onShutdown: () => void }) {
+export function SetupTab({ pin, onShutdown }: { pin: string; onShutdown: () => void }) {
   return (
     <div className="space-y-4">
+      <PortableUpdateCard pin={pin} />
       <SectionCard
         title="הפעלה בעמדת קיוסק (Safer Kiosk)"
         icon={<Monitor className="h-4 w-4 text-gold-400" />}

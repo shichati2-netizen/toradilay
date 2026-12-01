@@ -321,7 +321,7 @@ export function AdminPanel({
                       <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} />
                     )}
                     {tab === "stats" && <StatsTab pin={pin} />}
-                    {tab === "setup" && <SetupTab onShutdown={onShutdown} />}
+                    {tab === "setup" && <SetupTab pin={pin} onShutdown={onShutdown} />}
                   </div>
                 </div>
 

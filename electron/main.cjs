@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, net: electronNet } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
@@ -7,6 +7,9 @@ const { execFile } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const execFileAsync = promisify(execFile);
+const { preparePortableUpdate, markPortableUpdateReady } = require("./portable-update.cjs");
+const portableUpdateReadyFile = process.env.KINYAN_DAAT_UPDATE_READY_FILE;
+delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 
 // Keep existing settings/logs under the original userData directory after rebranding.
 // Keep existing settings/logs under the original userData directory after rebranding.
@@ -23,6 +26,7 @@ let mainWindow = null;
 let activePort = 3210;
 let diagnosticLogDirectory = null;
 let diagnosticLogFile = null;
+let portableUpdateRunning = false;
 
 const DIAGNOSTIC_LOG_MAX_BYTES = 5 * 1024 * 1024;
 const DIAGNOSTIC_LOG_ARCHIVES = 4;
@@ -218,6 +222,56 @@ function assertTrustedMainFrame(event) {
     throw new Error("בקשת סורק לא מורשית.");
   }
 }
+
+ipcMain.handle("toradelia:update-version", (event) => {
+  assertTrustedMainFrame(event);
+  return app.getVersion();
+});
+
+ipcMain.handle("toradelia:update-install", async (event, pin) => {
+  assertTrustedMainFrame(event);
+  if (portableUpdateRunning) return { ok: false, error: "עדכון כבר נמצא בתהליך." };
+  if (process.platform !== "win32" || !app.isPackaged) {
+    return { ok: false, error: "עדכון שקט זמין בגרסת Windows הניידת." };
+  }
+  if (typeof pin !== "string" || !/^\d{4,12}$/.test(pin)) return { ok: false, error: "נדרש קוד מנהל תקין." };
+  portableUpdateRunning = true;
+  let restarting = false;
+  try {
+    const auth = await fetch(`http://localhost:${activePort}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!auth.ok || (await auth.json()).ok !== true) return { ok: false, error: "אימות קוד המנהל נכשל." };
+    const sendStatus = (phase, version) => {
+      if (!event.sender.isDestroyed()) event.sender.send("toradelia:update-status", { phase, version });
+    };
+    const version = await preparePortableUpdate({
+      executable: process.execPath,
+      appPath: app.getAppPath(),
+      version: app.getVersion(),
+      logPath: path.join(diagnosticLogDirectory, "portable-update.log"),
+      onStatus: sendStatus,
+      request: (url, options) => electronNet.fetch(url, options),
+    });
+    if (!version) return { ok: true };
+    restarting = true;
+    writeDiagnosticLog("info", "update.restarting", { version });
+    setTimeout(() => app.quit(), 300);
+    return { ok: true, version };
+  } catch (error) {
+    writeDiagnosticLog("error", "update.prepare.failed", { error });
+    const message = error instanceof Error && /[א-ת]/.test(error.message)
+      ? error.message
+      : "הכנת העדכון נכשלה. בדוק את החיבור ל-GitHub ואת הרשאות הכתיבה בתיקיית התוכנה.";
+    return { ok: false, error: message };
+  } finally {
+    if (!restarting) portableUpdateRunning = false;
+  }
+});
 
 function getWiaScriptPath() {
   return path.join(app.getAppPath(), "electron", "wia-scan.ps1");
@@ -473,9 +527,15 @@ function createWindow(url) {
   });
   mainWindow.on("unresponsive", () => writeDiagnosticLog("error", "window.unresponsive", {}));
   mainWindow.on("closed", () => { writeDiagnosticLog("info", "window.closed", {}); mainWindow = null; app.quit(); });
-  mainWindow.loadURL(url).catch((err) => {
+  mainWindow.loadURL(url).then(() => {
+    try {
+      markPortableUpdateReady(process.execPath, portableUpdateReadyFile, app.getVersion());
+    } catch (error) {
+      writeDiagnosticLog("error", "update.ready-marker.failed", { error });
+    }
+  }).catch((err) => {
     writeDiagnosticLog("fatal", "window.load-url-failed", { error: err });
-    dialog.showErrorBox("קנין דעת", `לא ניתן לפתוח את האפליקציה: ${err.message}`);
+    if (!portableUpdateReadyFile) dialog.showErrorBox("קנין דעת", `לא ניתן לפתוח את האפליקציה: ${err.message}`);
     app.quit();
   });
 }
@@ -506,7 +566,7 @@ app.whenReady().then(async () => {
     createWindow(appUrl);
   } catch (err) {
     writeDiagnosticLog("fatal", "application.startup-failed", { error: err, port: activePort, cwd: process.cwd() });
-    dialog.showErrorBox("שגיאה בהפעלת קנין דעת", err instanceof Error ? err.stack || err.message : String(err));
+    if (!portableUpdateReadyFile) dialog.showErrorBox("שגיאה בהפעלת קנין דעת", err instanceof Error ? err.stack || err.message : String(err));
     app.quit();
   }
 });
