@@ -172,7 +172,8 @@ export async function POST(req: Request) {
         model: "model1",
         purpose: isProofread ? "proofread" : "initial",
         targetFileId: isProofread ? proofreadTargetFileId : undefined,
-        targetFileName: isProofread ? documentName : undefined,
+        // Persist the document's stable base name for both initial and proofread requests.
+        targetFileName: documentName,
         recipient: RECIPIENT,
         replySenders: {
           audioModel1: config.transcriptionAudioModelOneReplyEmail,
