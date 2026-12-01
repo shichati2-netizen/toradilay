@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, CheckCircle2, Clock, Download, FileText, Folder, FolderOpen, Loader2,
   LogOut, Mic, PenLine, Timer, Usb, Database, Printer
@@ -10,8 +10,11 @@ import { groupHandwritingDocuments, isHandwritingPdf } from "@/lib/handwriting-d
 import { useFx } from "@/lib/client/fx";
 import { FileCard } from "./FileCard";
 import { FxButton } from "./FxButton";
+import { AnchoredChoices } from "./AnchoredChoices";
 import { PdfTextPreview } from "./PdfTextPreview";
 import { ScannerPageReview } from "./ScannerPageReview";
+
+const choiceClass = "aspect-square w-full flex-col gap-3 px-2 text-sm leading-tight";
 
 function CountdownRing({ timeLeft, total }: { timeLeft: number; total: number }) {
   const { on } = useFx();
@@ -132,8 +135,13 @@ export function StudentFilesScreen({
   handwritingCopiedIds: Set<string>;
 }) {
   const [timeLeft, setTimeLeft] = useState(autoLogoutSeconds);
-  const [scanMenuOpen, setScanMenuOpen] = useState(false);
-  const [printMenuDocumentId, setPrintMenuDocumentId] = useState<string | null>(null);
+  const [actionMenu, setActionMenu] = useState<
+    { kind: "scan"; anchor: HTMLButtonElement } |
+    { kind: "print"; anchor: HTMLButtonElement; documentId: string } | null
+  >(null);
+  const closeActionMenu = useCallback(() => {
+    setActionMenu((current) => current === actionMenu ? null : current);
+  }, [actionMenu]);
   const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(handwritingAccessAllowed ? "folders" : "audio");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the selected subfolder when the student/access changes.
@@ -237,24 +245,22 @@ export function StudentFilesScreen({
             </FxButton>
           )}
           {activeFolder === "handwriting" && (
-            <div className="flex flex-wrap items-center gap-2">
-              <FxButton variant="emerald" onClick={() => setScanMenuOpen((open) => !open)}
-                className="h-12 px-4 text-sm" aria-expanded={scanMenuOpen}>
-                <PenLine className="h-4 w-4" /><span>סרוק קבצים</span>
+            <FxButton variant="emerald" onClick={(event) => {
+              const anchor = event.currentTarget;
+              setActionMenu((current) => current?.anchor === anchor ? null : { kind: "scan", anchor });
+            }} className="h-12 px-4 text-sm" aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
+              <PenLine className="h-4 w-4" /><span>סרוק קבצים</span>
+            </FxButton>
+          )}
+          {activeFolder === "handwriting" && actionMenu?.kind === "scan" && (
+            <AnchoredChoices anchor={actionMenu.anchor} label="אפשרויות סריקה" onClose={closeActionMenu}>
+              <FxButton variant="navy" onClick={() => { closeActionMenu(); onScanNew(); }} className={choiceClass}>
+                <FileText className="h-6 w-6 text-emerald-300" /><span>סריקה חדשה</span>
               </FxButton>
-              {scanMenuOpen && (
-                <div role="group" aria-label="אפשרויות סריקה" className="flex items-center gap-2">
-                  <FxButton variant="ghost" onClick={() => { setScanMenuOpen(false); onScanNew(); }}
-                    className="h-12 px-3 text-sm">
-                    <FileText className="h-4 w-4 text-emerald-300" /><span>סריקה חדשה</span>
-                  </FxButton>
-                  <FxButton variant="ghost" onClick={() => { setScanMenuOpen(false); onScanProofread(); }}
-                    className="h-12 px-3 text-sm">
-                    <PenLine className="h-4 w-4 text-amber-300" /><span>סריקת הגהה</span>
-                  </FxButton>
-                </div>
-              )}
-            </div>
+              <FxButton variant="navy" onClick={() => { closeActionMenu(); onScanProofread(); }} className={choiceClass}>
+                <PenLine className="h-6 w-6 text-amber-300" /><span>סריקת הגהה</span>
+              </FxButton>
+            </AnchoredChoices>
           )}
           {activeFolder === "audio" && pendingTranscriptions > 0 && (
             <div className="flex h-10 items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/[0.07] px-3 text-xs font-bold text-amber-100"><Clock className="h-4 w-4" /> {pendingTranscriptions} בתהליך תמלול</div>
@@ -364,12 +370,8 @@ export function StudentFilesScreen({
                 const title = group.title;
                 const previewUrl =
                   "/api/transcription/handwriting-preview?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
-                const menuOpen = printMenuDocumentId === group.key;
-                const printOptions = [
-                  { file: group.regularFile, label: group.regularFile && isHandwritingPdf(group.regularFile) ? "רגילה (PDF)" : "רגילה (Word)", displayName: title },
-                  { file: group.scanPdf, label: "סריקה מקורית (PDF)", displayName: undefined },
-                  { file: group.proofreadPdf, label: "הגהה (PDF)", displayName: undefined },
-                ].filter((option) => option.file);
+                const printMenu = actionMenu?.kind === "print" && actionMenu.documentId === group.key ? actionMenu : null;
+                const { regularFile, proofreadPdf, downloadWordFile } = group;
                 return (
                   <article key={group.key} className="panel flex h-full select-none flex-col rounded-3xl p-4">
                     <div className="mb-3 flex items-start gap-3">
@@ -393,33 +395,35 @@ export function StudentFilesScreen({
                         <iframe title={"תצוגה מקדימה: " + title} src={previewUrl} scrolling="no" className="h-full w-full border-0 bg-white" />
                       )}
                       <div className="absolute left-2 top-2 z-10 flex flex-col gap-1.5">
-                        {group.wordFile && handwritingCopiedIds.has(group.wordFile.id) && <span className="flex items-center gap-1 rounded-lg border border-emerald-300/50 bg-emerald-500/90 px-2 py-0.5 text-[11px] font-bold text-white shadow-lg"><CheckCircle2 className="h-3.5 w-3.5" /> הועתק</span>}
+                        {downloadWordFile && handwritingCopiedIds.has(downloadWordFile.id) && <span className="flex items-center gap-1 rounded-lg border border-emerald-300/50 bg-emerald-500/90 px-2 py-0.5 text-[11px] font-bold text-white shadow-lg"><CheckCircle2 className="h-3.5 w-3.5" /> הועתק</span>}
                       </div>
                     </div>
                     <div className="mt-auto grid grid-cols-2 gap-2.5">
-                      <FxButton variant="navy" disabled={handwritingPrintingId !== null}
-                        aria-expanded={printOptions.length ? menuOpen : undefined}
-                        onClick={() => {
-                          if (printOptions.length) setPrintMenuDocumentId(menuOpen ? null : group.key);
-                          else onPrintHandwriting(group.activeFile);
+                      <FxButton variant="navy" disabled={handwritingPrintingId !== null || (!regularFile && !proofreadPdf)}
+                        aria-haspopup="dialog" aria-expanded={Boolean(printMenu)}
+                        onClick={(event) => {
+                          const anchor = event.currentTarget;
+                          setActionMenu((current) => current?.anchor === anchor ? null : { kind: "print", anchor, documentId: group.key });
                         }} className="h-12 w-full px-2 text-[13px] leading-tight">
-                        {handwritingPrintingId ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Printer className="h-4 w-4 shrink-0" />}
+                        {handwritingPrintingId === regularFile?.id || handwritingPrintingId === proofreadPdf?.id
+                          ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Printer className="h-4 w-4 shrink-0" />}
                         <span>הדפסה</span>
                       </FxButton>
-                      <FxButton variant={group.wordFile && handwritingCopiedIds.has(group.wordFile.id) ? "done" : "emerald"} disabled={!group.wordFile || handwritingCopyingId === group.wordFile.id} onClick={() => group.wordFile && onCopyHandwriting(group.wordFile)} className="h-12 px-2 text-[13px] leading-tight" title={"העתק קובץ Word לדיסק און קי (כונן " + targetDriveLetter + ":)"}>
-                        {group.wordFile && handwritingCopyingId === group.wordFile.id ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Usb className="h-4 w-4 shrink-0" />}
-                        <span>{group.wordFile && handwritingCopiedIds.has(group.wordFile.id) ? "הועתק" : "העתק Word ל-USB"}</span>
+                      <FxButton variant={downloadWordFile && handwritingCopiedIds.has(downloadWordFile.id) ? "done" : "emerald"} disabled={!downloadWordFile || handwritingCopyingId === downloadWordFile.id} onClick={() => downloadWordFile && onCopyHandwriting(downloadWordFile)} className="h-12 px-2 text-[13px] leading-tight" title={"הורד לאונקי (כונן " + targetDriveLetter + ":)"}>
+                        {downloadWordFile && handwritingCopyingId === downloadWordFile.id ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Usb className="h-4 w-4 shrink-0" />}
+                        <span>{downloadWordFile && handwritingCopiedIds.has(downloadWordFile.id) ? "הועתק" : "הורדה לאונקי"}</span>
                       </FxButton>
-                      {menuOpen && (
-                        <div role="group" aria-label="אפשרויות הדפסה" className="col-span-2 flex gap-2">
-                          {printOptions.map(({ file, label, displayName }) => file && (
-                            <FxButton key={label} variant="navy" disabled={handwritingPrintingId !== null}
-                              onClick={() => { setPrintMenuDocumentId(null); onPrintHandwriting(file, displayName); }}
-                              className="min-h-10 min-w-0 flex-1 px-1 py-2 text-xs leading-tight">
-                              {label}
-                            </FxButton>
-                          ))}
-                        </div>
+                      {printMenu && (
+                        <AnchoredChoices anchor={printMenu.anchor} label="אפשרויות הדפסה" onClose={closeActionMenu}>
+                          <FxButton variant="navy" disabled={!regularFile || handwritingPrintingId !== null}
+                            onClick={() => { if (regularFile) { closeActionMenu(); onPrintHandwriting(regularFile, title); } }} className={choiceClass}>
+                            <Printer className="h-6 w-6 text-emerald-300" /><span>הדפסה רגילה</span>
+                          </FxButton>
+                          <FxButton variant="navy" disabled={!proofreadPdf || handwritingPrintingId !== null}
+                            onClick={() => { if (proofreadPdf) { closeActionMenu(); onPrintHandwriting(proofreadPdf); } }} className={choiceClass}>
+                            <PenLine className="h-6 w-6 text-amber-300" /><span>גרסת הגהה</span>
+                          </FxButton>
+                        </AnchoredChoices>
                       )}
                     </div>
                   </article>

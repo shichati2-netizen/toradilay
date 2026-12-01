@@ -110,7 +110,7 @@ export async function printOriginalFileFromUrl(url: string, fileName: string, mi
   if (!bytes.length) throw new Error("קובץ המקור שהתקבל ריק.");
   const bridge = (window as Window & { toradeliaDesktop?: OriginalPrintBridge }).toradeliaDesktop;
   if (!bridge?.printOriginalFile) {
-    throw new Error("הדפסה של קובץ המקור זמינה מתוך אפליקציית Windows של קנין דעת בלבד.");
+    throw new Error("הדפסה של קובץ המקור זמינה מתוך אפליקציית Windows של כתבי דעת בלבד.");
   }
   const result = await bridge.printOriginalFile({ fileName, mimeType, bytes });
   if (!result?.success) throw new Error(result?.message || "Windows לא הצליח לשלוח את קובץ המקור למדפסת.");

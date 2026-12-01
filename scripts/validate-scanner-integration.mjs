@@ -95,12 +95,20 @@ assert.equal(modern[0].activeFile.id, "corrected-11");
 assert.equal(modern[0].regularFile.id, "corrected-11");
 assert.equal(modern[0].proofreadPdf.id, "sheet-10");
 assert.equal(modern[0].wordFile.id, "modern-initial");
+assert.equal(modern[0].downloadWordFile.id, "corrected-11");
+const [newerPdf] = groupHandwritingDocuments([
+  ...modernFiles,
+  file("corrected-12-pdf", work + " - דף מוגה, גירסא 12.pdf", pdf),
+]);
+assert.equal(newerPdf.regularFile.id, "corrected-12-pdf");
+assert.equal(newerPdf.downloadWordFile.id, "corrected-11");
 assert.equal(modern[0].scanPdf.id, "modern-scan");
 assert.equal(handwritingDocumentTitle(modern[0].activeFile.name), work);
 
 const beforeCorrection = groupHandwritingDocuments(modernFiles.slice(0, 5));
 assert.equal(beforeCorrection[0].activeFile.id, "modern-initial");
 assert.equal(beforeCorrection[0].regularFile.id, "modern-initial");
+assert.equal(beforeCorrection[0].downloadWordFile.id, "modern-initial");
 assert.equal(beforeCorrection[0].proofreadPdf.id, "sheet-10");
 assert.equal(groupHandwritingDocuments([modernFiles[0], modernFiles[2]]).length, 0);
 assert.equal(groupHandwritingDocuments([

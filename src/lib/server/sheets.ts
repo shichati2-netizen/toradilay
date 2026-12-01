@@ -577,7 +577,7 @@ export async function lookupExistingRegistrationById(studentId: string): Promise
   // All student names and IDs now come from one canonical workbook only.
   const target = await resolveTarget({ webhookUrl: "" });
   if (!target || !/^[A-Za-z0-9_-]{10,}$/.test(target.spreadsheetId)) {
-    throw new Error("לא הוגדר חיבור תקין לגיליון המאוחד של ToraDelia.");
+    throw new Error("לא הוגדר חיבור תקין לגיליון המאוחד של כתבי דעת.");
   }
   const result = await checkExistingRegistration(target, cleanId);
   return { ...result, source: target.method };

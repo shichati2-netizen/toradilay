@@ -14,7 +14,7 @@ delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 // Keep existing settings/logs under the original userData directory after rebranding.
 // Keep existing settings/logs under the original userData directory after rebranding.
 app.setPath("userData", path.join(app.getPath("appData"), "ToraDeliaKiosk"));
-app.setName("Kinyan Daat");
+app.setName("Kitvei Daat");
 
 process.env.NODE_ENV = "production";
 process.env.NEXT_TELEMETRY_DISABLED = "1";
@@ -453,7 +453,7 @@ function createWindow(url) {
   Menu.setApplicationMenu(null);
   mainWindow = new BrowserWindow({
     width: 1366, height: 850, minWidth: 1024, minHeight: 640,
-    show: false, backgroundColor: "#071124", title: "קנין דעת",
+    show: false, backgroundColor: "#071124", title: "כתבי דעת",
     icon: path.join(app.getAppPath(), "182b1da6-2942-43c4-8971-c140c46ee0b8.jfif"),
     autoHideMenuBar: true,
     webPreferences: {
@@ -535,7 +535,7 @@ function createWindow(url) {
     }
   }).catch((err) => {
     writeDiagnosticLog("fatal", "window.load-url-failed", { error: err });
-    if (!portableUpdateReadyFile) dialog.showErrorBox("קנין דעת", `לא ניתן לפתוח את האפליקציה: ${err.message}`);
+    if (!portableUpdateReadyFile) dialog.showErrorBox("כתבי דעת", `לא ניתן לפתוח את האפליקציה: ${err.message}`);
     app.quit();
   });
 }
@@ -566,7 +566,7 @@ app.whenReady().then(async () => {
     createWindow(appUrl);
   } catch (err) {
     writeDiagnosticLog("fatal", "application.startup-failed", { error: err, port: activePort, cwd: process.cwd() });
-    if (!portableUpdateReadyFile) dialog.showErrorBox("שגיאה בהפעלת קנין דעת", err instanceof Error ? err.stack || err.message : String(err));
+    if (!portableUpdateReadyFile) dialog.showErrorBox("שגיאה בהפעלת כתבי דעת", err instanceof Error ? err.stack || err.message : String(err));
     app.quit();
   }
 });

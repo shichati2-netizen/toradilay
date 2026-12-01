@@ -40,13 +40,13 @@ export const FULL_EFFECTS: EffectsConfig = {
 
 export const DEFAULT_CONFIG: KioskConfig = {
   rootFolderId: DEFAULT_ROOT_FOLDER_ID,
-  rootFolderName: "תיקיית תורה דיליה הראשית",
-  kioskTitle: "קנין דעת",
+  rootFolderName: "תיקיית כתבי דעת הראשית",
+  kioskTitle: "כתבי דעת",
   kioskSubtitle: "עמדת קליטה והדפסת מסמכים",
   backgroundColor: "#0a1530",
   autoLogoutSeconds: 60,
   targetDriveLetter: "D",
-  targetFolderName: "קנין דעת",
+  targetFolderName: "כתבי דעת",
   localSearchEnabled: false,
   localSearchPath: "",
   localHandwritingSearchEnabled: false,
@@ -290,7 +290,7 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     rootFolderName: str(r.rootFolderName, d.rootFolderName),
     kioskTitle: (() => {
       const savedTitle = str(r.kioskTitle, d.kioskTitle, 40);
-      return savedTitle === "תורה דיליה" ? d.kioskTitle : savedTitle;
+      return ["תורה דיליה", "קנין דעת", "קניין דעת"].includes(savedTitle) ? d.kioskTitle : savedTitle;
     })(),
     kioskSubtitle: str(r.kioskSubtitle, d.kioskSubtitle, 80),
     backgroundColor:
@@ -302,7 +302,7 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     targetFolderName: (() => {
       const folderName = str(r.targetFolderName, d.targetFolderName, 80);
       // Migrate only the legacy default folder name; preserve any custom folder name.
-      return (folderName === "תורה דיליה" ? "קנין דעת" : folderName).replace(
+      return (["תורה דיליה", "קנין דעת", "קניין דעת"].includes(folderName) ? d.targetFolderName : folderName).replace(
         /[\\/:*?"<>|]/g,
         "",
       );

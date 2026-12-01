@@ -50,7 +50,7 @@
   "main": "electron/main.cjs",
   "build": {
     "appId": "com.toradilay.kiosk",
-    "productName": "Kinyan Daat",
+    "productName": "Kitvei Daat",
     "executableName": "Kinyan-Daat",
     "directories": {
       "output": "dist-electron"

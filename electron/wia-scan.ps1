@@ -57,6 +57,26 @@ function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 10
     $bitmap.Dispose()
   }
 }
+function Import-NativeDuplexScan([string]$LibraryDirectory, [string]$WorkingDirectory) {
+  $bundledLibrary = Join-Path $LibraryDirectory "NAPS2.Wia.dll"
+  if (-not (Test-Path -LiteralPath $bundledLibrary -PathType Leaf)) { throw "רכיב הסריקה הדו־צדדית חסר בהתקנה." }
+  $bytes = [IO.File]::ReadAllBytes($bundledLibrary)
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace("-", "")
+  } finally { $sha.Dispose() }
+  if ($digest -ne "20af77830237a2d7e8945b3c541c2fc7207e98e657f0d9e975b91127dda7a690") {
+    throw "רכיב הסריקה הדו־צדדית לא עבר אימות. יש להוריד מחדש את הגרסה הרשמית."
+  }
+
+  # Stage only the verified assembly bytes. A downloaded ZIP can mark the
+  # original DLL as a remote file, which .NET Framework refuses to load.
+  $localLibrary = Join-Path $WorkingDirectory "NAPS2.Wia.dll"
+  $stream = [IO.File]::Open($localLibrary, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+  try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+  Add-Type -Path $localLibrary
+  Add-Type -Path (Join-Path $LibraryDirectory "NativeDuplexScan.cs") -ReferencedAssemblies $localLibrary
+}
 function Find-WiaFeeder($items) {
   $feederCategory = "{FE131934-F84C-42AD-8DA4-6129CDDD7288}"
   foreach ($candidate in $items) {
@@ -93,10 +113,7 @@ try {
   $files = @()
   $maxPages = 200
   if ($duplexRequested) {
-    $wiaLibrary = Join-Path $PSScriptRoot "NAPS2.Wia.dll"
-    if (-not (Test-Path -LiteralPath $wiaLibrary)) { throw "רכיב הסריקה הדו־צדדית חסר בהתקנה." }
-    Add-Type -Path $wiaLibrary
-    Add-Type -Path (Join-Path $PSScriptRoot "NativeDuplexScan.cs") -ReferencedAssemblies $wiaLibrary
+    Import-NativeDuplexScan $PSScriptRoot $OutputDirectory
     try {
       $paths = @([NativeDuplexScan]::Capture($DeviceId, $OutputDirectory, $maxPages))
     } catch {

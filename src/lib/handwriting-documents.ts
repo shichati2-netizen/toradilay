@@ -52,9 +52,10 @@ export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
     );
     const words = items.filter(({ file, version }) => isHandwritingWord(file) && (version.kind === "initial" || version.kind === "other"));
     const word = words.find(({ version }) => version.kind === "initial") ?? words[0];
-    const corrected = items
+    const correctedVersions = items
       .filter(({ file, version }) => (isHandwritingWord(file) || isHandwritingPdf(file)) && version.kind === "corrected")
-      .sort((a, b) => b.version.number - a.version.number)[0];
+      .sort((a, b) => b.version.number - a.version.number);
+    const corrected = correctedVersions[0];
     const proofread = items
       .filter(({ file, version }) => isHandwritingPdf(file) && (version.kind === "proofread-sheet" || version.kind === "proofread"))
       .sort((a, b) => b.version.number - a.version.number ||
@@ -63,8 +64,9 @@ export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
     const initial = items.find(({ file, version }) => isHandwritingPdf(file) && version.kind === "initial");
     const legacyPreview = proofread?.version.kind === "proofread" &&
       !items.some(({ version }) => version.kind === "proofread-sheet") ? proofread : undefined;
-    const active = corrected ?? legacyPreview ?? word ?? initial ?? items.find(({ version }) => version.kind === "other");
-    const regular = corrected ?? word ?? initial;
+    const other = items.find(({ version }) => version.kind === "other");
+    const active = corrected ?? legacyPreview ?? word ?? initial ?? other;
+    const regular = corrected ?? word ?? initial ?? other;
     if (!active) return [];
     return [{
       key,
@@ -72,6 +74,7 @@ export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
       activeFile: active.file,
       activeVersion: active.version.kind,
       wordFile: word?.file,
+      downloadWordFile: correctedVersions.find(({ file }) => isHandwritingWord(file))?.file ?? word?.file,
       regularFile: regular?.file,
       scanPdf: scan?.file,
       proofreadPdf: proofread?.file,

@@ -1,4 +1,4 @@
-name: Build Kinyan Daat for Windows
+name: Build Kitvei Daat for Windows
 
 on:
   push:
@@ -91,9 +91,24 @@ jobs:
 
           Add-Type -AssemblyName System.Drawing
           Add-Type -Path "electron/ScanDeskew.cs" -ReferencedAssemblies System.Drawing.dll
-          $wiaLibrary = (Resolve-Path "electron/NAPS2.Wia.dll").Path
-          Add-Type -Path $wiaLibrary
-          Add-Type -Path "electron/NativeDuplexScan.cs" -ReferencedAssemblies $wiaLibrary
+          $loader = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq "Import-NativeDuplexScan"
+          }, $true)
+          if (!$loader) { throw "The native duplex loader is missing." }
+          . ([scriptblock]::Create($loader.Extent.Text))
+          $downloadFixture = Join-Path $env:RUNNER_TEMP "wia-internet-download"
+          $localFixture = Join-Path $env:RUNNER_TEMP "wia-verified-local"
+          New-Item $downloadFixture, $localFixture -ItemType Directory | Out-Null
+          Copy-Item "electron/NAPS2.Wia.dll", "electron/NativeDuplexScan.cs" -Destination $downloadFixture
+          $downloadedDll = Join-Path $downloadFixture "NAPS2.Wia.dll"
+          Set-Content -LiteralPath $downloadedDll -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
+          Import-NativeDuplexScan $downloadFixture $localFixture
+          if (!(Get-Item -LiteralPath $downloadedDll -Stream Zone.Identifier -ErrorAction SilentlyContinue) -or
+              (Get-Item -LiteralPath (Join-Path $localFixture "NAPS2.Wia.dll") -Stream Zone.Identifier -ErrorAction SilentlyContinue) -or
+              ![NativeDuplexScan].GetMethod("Capture")) {
+            throw "The verified DLL must load while preserving the marker on the original download."
+          }
           $fixture = Join-Path $env:RUNNER_TEMP "wia-bmp.img"
           $jpeg = Join-Path $env:RUNNER_TEMP "wia-output.jpg"
           $copied = Join-Path $env:RUNNER_TEMP "wia-unchanged.jpg"
@@ -160,7 +175,7 @@ jobs:
           $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
           npm version $version --no-git-tag-version --ignore-scripts --no-package-lock
           if ($LASTEXITCODE -ne 0) { throw "Failed to set application version $version" }
-          Write-Host "Building Kinyan Daat version $version"
+          Write-Host "Building Kitvei Daat version $version"
 
       - name: Build Next.js standalone app
         run: npm run build:app
@@ -229,11 +244,11 @@ jobs:
         with:
           tag_name: ${{ github.ref == 'refs/heads/integration/kinyan-daat-release' && 'portable-windows' || 'windows' }}-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
           target_commitish: ${{ github.sha }}
-          name: "קנין דעת — Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}"
+          name: "כתבי דעת — Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}"
           overwrite_files: false
           make_latest: true
           body: |
-            ## קנין דעת — גרסת Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+            ## כתבי דעת — גרסת Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}
 
             הורד את קובץ ה-ZIP וחלץ את כל התוכן לתיקייה אחת, תוך שמירת מבנה התיקיות. הפעל את **Kinyan-Daat.exe** שבשורש התיקייה. ה-ZIP מכיל את התוכנה ואת קובצי השרת והמשאבים; אין מתקין.
 
