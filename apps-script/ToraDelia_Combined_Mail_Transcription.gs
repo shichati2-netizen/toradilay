@@ -1281,14 +1281,25 @@ function transcriptionStatusKey_(requestId) {
 
 
 function saveTranscriptionReplyStatus_(requestId, value) {
+  const properties = PropertiesService.getScriptProperties();
+  const existingRaw = properties.getProperty(transcriptionStatusKey_(requestId));
+  let existingRequest = null;
+  if (existingRaw) {
+    try {
+      const existing = JSON.parse(existingRaw);
+      if (existing && existing.request && typeof existing.request === 'object') {
+        existingRequest = existing.request;
+      }
+    } catch (ignored) {}
+  }
   const record = {
     status: value.status,
     savedFileNames: Array.isArray(value.savedFileNames) ? value.savedFileNames.slice(0, 20) : [],
     error: String(value.error || '').slice(0, 500),
     updatedAt: new Date().toISOString()
   };
-  if (value.request && typeof value.request === 'object') {
-    const request = value.request;
+  if (value.request && typeof value.request === 'object' || existingRequest) {
+    const request = value.request && typeof value.request === 'object' ? value.request : existingRequest;
     record.request = {
       kind: String(request.kind || '').slice(0, 30),
       model: String(request.model || '').slice(0, 30),
@@ -1302,8 +1313,7 @@ function saveTranscriptionReplyStatus_(requestId, value) {
       createdAt: String(request.createdAt || '').slice(0, 40)
     };
   }
-  PropertiesService.getScriptProperties()
-    .setProperty(transcriptionStatusKey_(requestId), JSON.stringify(record));
+  properties.setProperty(transcriptionStatusKey_(requestId), JSON.stringify(record));
 }
 
 
