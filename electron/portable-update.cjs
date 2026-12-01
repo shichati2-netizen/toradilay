@@ -131,7 +131,8 @@ async function startInstaller(script, stage, root, version, logPath) {
   const launchLog = path.join(path.dirname(logPath), "portable-update-launch.log");
   const output = await fsp.open(launchLog, "w");
   const child = spawn(powershell, [...args, "-OldPid", String(process.pid), "-LogPath", logPath], {
-    cwd: root, detached: true, stdio: ["ignore", output.fd, output.fd], windowsHide: true,
+    // Windows PowerShell needs its normal process startup even though its window is hidden.
+    cwd: root, stdio: ["ignore", output.fd, output.fd], windowsHide: true,
   });
   let launchError;
   child.on("error", (error) => { launchError = error; });

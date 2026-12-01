@@ -107,7 +107,7 @@ async function verify() {
     }
     assert.equal(fs.readFileSync(exe, "utf8"), "previous build");
     assert.match(fs.readFileSync(path.join(base, "update.log"), "utf8"), /Update to .* failed:/);
-    console.log("Download progress, detached installer in a path with spaces and Hebrew, restart handshake, and rollback passed.");
+    console.log("Download progress, installer in a path with spaces and Hebrew, restart handshake, and rollback passed.");
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
