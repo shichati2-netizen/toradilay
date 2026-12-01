@@ -308,7 +308,7 @@ export function StudentFilesScreen({
                 <PdfTextPreview
                   src={audioPdfUrl(file.id, true)}
                   className="h-72 w-full"
-                  title={"תצוגת טקסט: " + title}
+                  title={"תצוגת טקסט: " + file.name}
                 />
                 <div className="flex justify-end">
                   <a href={audioPdfUrl(file.id, false) + "&name=" + encodeURIComponent(file.name)} className="flex h-10 items-center justify-center gap-2 rounded-xl bg-sky-400/15 px-3 text-sm font-bold text-sky-100 hover:bg-sky-400/25"><Download className="h-4 w-4" /> הורדת קובץ PDF</a>
