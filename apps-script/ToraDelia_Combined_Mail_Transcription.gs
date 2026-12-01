@@ -1505,8 +1505,16 @@ function handleDirectScannerUpload_(body) {
         throw new Error('הסריקה חורגת ממגבלת 20MB.');
       }
       const safeName = 'סריקה-' + requestId.slice(0, 8) + '-' + String(index + 1).padStart(3, '0') + extension;
-      const blob = Utilities.newBlob(bytes, mimeType, safeName);
-      const file = sortFolder.createFile(blob);
+      // A retry with the same requestId must reuse any page already saved.
+      // This prevents duplicate Drive files if a multi-page upload is interrupted midway.
+      const existing = sortFolder.getFilesByName(safeName);
+      let file;
+      if (existing.hasNext()) {
+        file = existing.next();
+      } else {
+        const blob = Utilities.newBlob(bytes, mimeType, safeName);
+        file = sortFolder.createFile(blob);
+      }
       files.push({ id: file.getId(), name: file.getName(), mimeType: file.getMimeType(), size: file.getSize() });
     });
     const record = { files: files, folderId: sortFolder.getId(), createdAt: new Date().toISOString() };
