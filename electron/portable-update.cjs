@@ -2,8 +2,7 @@ const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
-const { execFile, spawn } = require("node:child_process");
-const { promisify } = require("node:util");
+const { spawn } = require("node:child_process");
 const { Transform } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -95,7 +94,9 @@ function getDownload(url, signal, network) {
   });
 }
 
-async function downloadUpdate(update, destination, network) {
+async function downloadUpdate(update, destination, network, onProgress) {
+  let percent = 0;
+  onProgress(percent);
   const signal = AbortSignal.timeout(20 * 60 * 1000);
   const response = await getDownload(update.url, signal, network);
   const hash = createHash("sha256");
@@ -105,6 +106,11 @@ async function downloadUpdate(update, destination, network) {
       total += chunk.length;
       if (total > update.size) return done(new Error("גודל ההורדה חורג מגודל החבילה הרשמית."));
       hash.update(chunk);
+      const nextPercent = Math.min(99, Math.floor(total * 100 / update.size));
+      if (nextPercent > percent) {
+        percent = nextPercent;
+        onProgress(percent);
+      }
       done(null, chunk);
     },
   });
@@ -112,6 +118,7 @@ async function downloadUpdate(update, destination, network) {
   if (total !== update.size || hash.digest("hex") !== update.digest) {
     throw new Error("קובץ העדכון לא עבר אימות SHA-256. ההתקנה הקיימת נשארה ללא שינוי.");
   }
+  onProgress(100);
 }
 
 function powerShellArgs(script, action, stage, root, version) {
@@ -119,23 +126,44 @@ function powerShellArgs(script, action, stage, root, version) {
     "-Action", action, "-Stage", stage, "-InstallDirectory", root, "-Version", version];
 }
 
-async function armUpdate(script, stage, root, version, logPath) {
-  const args = powerShellArgs(script, "apply", stage, root, version);
+async function startInstaller(script, stage, root, version, logPath) {
+  const args = powerShellArgs(script, "install", stage, root, version);
+  const launchLog = path.join(path.dirname(logPath), "portable-update-launch.log");
+  const output = await fsp.open(launchLog, "w");
   const child = spawn(powershell, [...args, "-OldPid", String(process.pid), "-LogPath", logPath], {
-    cwd: root, detached: true, stdio: "ignore", windowsHide: true,
+    cwd: root, detached: true, stdio: ["ignore", output.fd, output.fd], windowsHide: true,
   });
-  let childError;
-  child.on("error", (error) => { childError = error; });
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (childError || child.exitCode !== null) break;
-    if (fs.existsSync(path.join(stage, "armed"))) {
+  let launchError;
+  child.on("error", (error) => { launchError = error; });
+  await output.close();
+  const stopped = () => Boolean(launchError) || child.exitCode !== null || child.signalCode !== null;
+  const marker = path.join(stage, "armed");
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (!stopped() && Date.now() < deadline) {
+    const readyVersion = await fsp.readFile(marker, "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (readyVersion === version && !stopped()) {
       child.unref();
       return;
     }
-    await delay(100);
+    await delay(250);
   }
-  child.kill();
-  throw new Error("רכיב ההתקנה לא הצליח להיערך להפעלה מחדש.", { cause: childError });
+
+  const timedOut = !stopped();
+  if (timedOut) {
+    child.kill();
+    for (let attempt = 0; attempt < 20 && !stopped(); attempt++) await delay(100);
+  }
+  const details = await fsp.readFile(launchLog, "utf8").catch(() => "");
+  const technical = [launchError?.message, child.exitCode === null ? null : `exit ${child.exitCode}`, details.trim()]
+    .filter(Boolean).join(" | ").slice(-2000);
+  if (technical) await fsp.appendFile(logPath, `${new Date().toISOString()} Installer startup: ${technical}\n`).catch(() => {});
+  throw new Error(timedOut
+    ? "הכנת העדכון ארכה יותר מעשר דקות. העדכון נעצר לפני ההתקנה."
+    : "רכיב ההתקנה נעצר בזמן הכנת העדכון. פרטי השגיאה נשמרו ביומן העדכון."
+  );
 }
 
 async function preparePortableUpdate({ executable, appPath, version, logPath, onStatus, network }) {
@@ -155,16 +183,12 @@ async function preparePortableUpdate({ executable, appPath, version, logPath, on
   let stage;
   try {
     stage = await fsp.mkdtemp(path.join(root, ".kinyan-daat-update-"));
-    onStatus("downloading", update.version);
-    await downloadUpdate(update, path.join(stage, "package.zip"), network);
+    await downloadUpdate(update, path.join(stage, "package.zip"), network,
+      (percent) => onStatus("downloading", update.version, percent));
     onStatus("preparing", update.version);
     const script = path.join(stage, "portable-update.ps1");
     await fsp.copyFile(path.join(appPath, "electron", "portable-update.ps1"), script);
-    const execute = promisify(execFile);
-    await execute(powershell, powerShellArgs(script, "prepare", stage, root, update.version), {
-      cwd: root, windowsHide: true, timeout: 10 * 60 * 1000,
-    });
-    await armUpdate(script, stage, root, update.version, logPath);
+    await startInstaller(script, stage, root, update.version, logPath);
     return update.version;
   } catch (error) {
     if (stage) await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});

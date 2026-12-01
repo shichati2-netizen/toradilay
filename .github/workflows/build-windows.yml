@@ -51,6 +51,9 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "electron/portable-update.ps1").Path, [ref]$null, [ref]$updaterParseErrors)
           if ($updaterParseErrors) { throw ($updaterParseErrors | Out-String) }
 
+      - name: Verify portable updater handoff and rollback
+        run: node scripts/validate-portable-update.cjs
+
       - name: Stage the native WIA library
         shell: pwsh
         run: |

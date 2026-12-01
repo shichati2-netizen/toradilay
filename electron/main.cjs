@@ -246,8 +246,8 @@ ipcMain.handle("toradelia:update-install", async (event, pin) => {
       signal: AbortSignal.timeout(10000),
     });
     if (!auth.ok || (await auth.json()).ok !== true) return { ok: false, error: "אימות קוד המנהל נכשל." };
-    const sendStatus = (phase, version) => {
-      if (!event.sender.isDestroyed()) event.sender.send("toradelia:update-status", { phase, version });
+    const sendStatus = (phase, version, percent) => {
+      if (!event.sender.isDestroyed()) event.sender.send("toradelia:update-status", { phase, version, percent });
     };
     const version = await preparePortableUpdate({
       executable: process.execPath,

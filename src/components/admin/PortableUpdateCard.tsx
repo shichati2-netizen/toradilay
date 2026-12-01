@@ -10,17 +10,19 @@ export function PortableUpdateCard({ pin }: { pin: string }) {
   const [version, setVersion] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [downloadPercent, setDownloadPercent] = useState<number>();
   const [error, setError] = useState("");
 
   useEffect(() => {
     const bridge = window.toradeliaDesktop;
     let active = true;
     void bridge?.getPortableVersion?.().then((installed) => { if (active) setVersion(installed); }).catch(() => {});
-    const unsubscribe = bridge?.onPortableUpdateStatus?.(({ phase, version }: PortableUpdateStatus) => {
+    const unsubscribe = bridge?.onPortableUpdateStatus?.(({ phase, version, percent }: PortableUpdateStatus) => {
+      setDownloadPercent(phase === "downloading" ? percent : undefined);
       setStatus({
         checking: "בודק אם קיימת גרסה חדשה…",
         downloading: `מוריד גרסה ${version}…`,
-        preparing: `מאמת ומכין את גרסה ${version} להתקנה…`,
+        preparing: `מחלץ את קובצי גרסה ${version} ומכין להפעלה מחדש…`,
       }[phase]);
     });
     return () => { active = false; unsubscribe?.(); };
@@ -29,6 +31,7 @@ export function PortableUpdateCard({ pin }: { pin: string }) {
   const install = async () => {
     setBusy(true);
     setError("");
+    setDownloadPercent(undefined);
     setStatus("בודק אם קיימת גרסה חדשה…");
     let restarting = false;
     try {
@@ -38,6 +41,7 @@ export function PortableUpdateCard({ pin }: { pin: string }) {
       setStatus(restarting ? `גרסה ${response.version} מוכנה. התוכנה נפתחת מחדש…` : "הגרסה המותקנת מעודכנת.");
     } catch (reason) {
       setStatus("");
+      setDownloadPercent(undefined);
       setError(reason instanceof Error ? reason.message : "העדכון לא הושלם.");
     } finally {
       if (!restarting) setBusy(false);
@@ -57,6 +61,12 @@ export function PortableUpdateCard({ pin }: { pin: string }) {
         <span className="text-sm text-slate-300">גרסה מותקנת <bdi>{version}</bdi></span>
       </div>
       {status && <p role="status" className="mt-2 text-sm text-slate-300">{status}</p>}
+      {downloadPercent !== undefined && (
+        <div className="mt-2 flex items-center gap-3">
+          <progress aria-label="התקדמות הורדת העדכון" value={downloadPercent} max={100} className="h-2 min-w-0 flex-1 accent-sky-400" />
+          <bdi className="text-sm tabular-nums text-slate-200">{downloadPercent}%</bdi>
+        </div>
+      )}
       {error && <p role="alert" className="mt-2 text-sm text-rose-200">{error}</p>}
     </SectionCard>
   );

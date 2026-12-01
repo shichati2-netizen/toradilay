@@ -1,5 +1,5 @@
 param(
-  [Parameter(Mandatory=$true)][ValidateSet('prepare', 'apply')][string]$Action,
+  [Parameter(Mandatory=$true)][ValidateSet('prepare', 'install')][string]$Action,
   [Parameter(Mandatory=$true)][string]$Stage,
   [Parameter(Mandatory=$true)][string]$InstallDirectory,
   [Parameter(Mandatory=$true)][string]$Version,
@@ -54,7 +54,7 @@ function Write-UpdateLog([string]$Message) {
   }
 }
 
-if ($Action -eq 'prepare') {
+function Expand-UpdatePackage {
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $packagePath = Join-Path $stagePath 'package.zip'
   $archive = [IO.Compression.ZipFile]::OpenRead($packagePath)
@@ -71,6 +71,10 @@ if ($Action -eq 'prepare') {
   [IO.Compression.ZipFile]::ExtractToDirectory($packagePath, $payload)
   Test-Payload
   Remove-Item -LiteralPath $packagePath
+}
+
+if ($Action -eq 'prepare') {
+  Expand-UpdatePackage
   exit 0
 }
 
@@ -81,7 +85,8 @@ $oldExited = $false
 $restored = $true
 try {
   if ($OldPid -le 0 -or -not [IO.File]::Exists($exe)) { throw 'The running portable application was not found.' }
-  Test-Payload
+  Write-UpdateLog "Preparing update to $Version."
+  Expand-UpdatePackage
   $oldProcess = Get-Process -Id $OldPid -ErrorAction SilentlyContinue
   [IO.File]::WriteAllText((Join-Path $stagePath 'armed'), $Version)
   if ($oldProcess -and -not $oldProcess.WaitForExit(45000)) { throw 'The application did not close before the update.' }

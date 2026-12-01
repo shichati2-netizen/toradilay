@@ -9,6 +9,7 @@ export type ScannerDevice = { id: string; name: string };
 export type PortableUpdateStatus = {
   phase: "checking" | "downloading" | "preparing";
   version?: string;
+  percent?: number;
 };
 
 type DesktopBridge = {
