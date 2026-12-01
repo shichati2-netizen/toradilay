@@ -1147,7 +1147,7 @@ function handleTranscriptionSend_(body, archiveScan) {
       return Utilities.newBlob(bytes, mimeType, scanTitle ? scanTitle + '.pdf' : filename);
     });
 
-    // המייל נשלח ללא נושא וללא טקסט בגוף. רק הקבצים המצורפים נשלחים.
+    // Match the working manual scan email: a blank-looking HTML body and a separate PDF.
     const subject = '';
     const bodyText = '';
 
@@ -1156,10 +1156,9 @@ function handleTranscriptionSend_(body, archiveScan) {
       Logger.log('ToraDelia mail send started: request=' + requestId + ', recipient=' + recipient +
         ', fileCount=' + attachments.length + ', totalBytes=' + totalBytes);
       try {
-        GmailApp.sendEmail(recipient, subject, bodyText, {
-          attachments: attachments,
-          name: 'שיחתי'
-        });
+        const mailOptions = { attachments: attachments, name: 'שיחתי' };
+        if (scanTitle) mailOptions.htmlBody = '<div dir="rtl"><br></div>';
+        GmailApp.sendEmail(recipient, subject, bodyText, mailOptions);
       } catch (error) {
         if (!archiveScan) throw error;
         throw new Error('Gmail לא אישר שליחה לכתובת ' + recipient + '. ' +
