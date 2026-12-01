@@ -87,110 +87,85 @@ try {
   }
   if ($Scale -lt 50 -or $Scale -gt 200) { throw "אחוז ההגדלה אינו תקין." }
   if (-not (Test-Path -LiteralPath $OutputDirectory)) { New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null }
-  $info = $null
-  foreach ($candidate in $manager.DeviceInfos) { if ([string]$candidate.DeviceID -eq $DeviceId) { $info = $candidate; break } }
-  if ($null -eq $info) { throw "הסורק שנבחר אינו מחובר או אינו זמין." }
-  $device = $info.Connect()
-  if ($device.Items.Count -lt 1) { throw "הסורק לא הציג מקור סריקה זמין." }
   Add-Type -AssemblyName System.Drawing
   Add-Type -Path (Join-Path $PSScriptRoot "ScanDeskew.cs") -ReferencedAssemblies System.Drawing.dll
   $duplexRequested = ($Duplex -eq "true")
-  $feeder = Find-WiaFeeder $device.Items
-  $item = $device.Items.Item(1)
-  if ($null -ne $feeder) { $item = $feeder }
-  $props = $item.Properties
-  $handling = Get-WiaProperty $props 3088
-  $itemHandling = $null -ne $handling
-  if (-not $itemHandling) { $handling = Get-WiaProperty $device.Properties 3088 }
-  $feederEnabled = $null -ne $feeder
-  if ($null -ne $handling) {
-    # WIA 2 feeder item: FRONT_ONLY or DUPLEX. Legacy device: FEEDER, optionally with DUPLEX.
-    $desired = if ($itemHandling) { 32 } else { 1 }
-    if ($duplexRequested) { $desired = if ($itemHandling) { 4 } else { 5 } }
-    try {
-      $handling.Value = $desired
-      if ($duplexRequested -and (([int]$handling.Value -band 4) -eq 0)) { throw "הדרייבר לא אישר סריקה דו-צדדית." }
-      $feederEnabled = $true
-    } catch {
-      if ($duplexRequested) { throw ("לא ניתן להפעיל סריקה דו-צדדית דרך WIA: " + $_.Exception.Message) }
-      if (([int]$handling.Value -band 4) -ne 0) { throw "הדרייבר לא עבר למצב סריקה חד-צדדית." }
-    }
-  } elseif ($duplexRequested) {
-    throw "הסורק אינו מדווח על תמיכה בהגדרת דו-צדדי דרך WIA."
-  }
-
-  $bmp = "{B96B3CAB-0728-11D3-9D7B-0000F81EF32E}"
-  $tiff = "{B96B3CB1-0728-11D3-9D7B-0000F81EF32E}"
-  $format = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"
-  if ($duplexRequested) {
-    # Preserve the driver's default scan geometry. Request both sides of each sheet.
-    $pageProps = if ($itemHandling) { $props } else { $device.Properties }
-    if (-not (Set-WiaProperty $pageProps 3096 2)) {
-      [void](Set-WiaProperty $pageProps 3096 0)
-    }
-    $format = $bmp
-    try {
-      if (@($item.Formats) -contains $tiff) { $format = $tiff }
-    } catch {}
-  } else {
-    [void](Set-WiaProperty $props 6147 300)
-    [void](Set-WiaProperty $props 6148 300)
-  }
   $files = @()
   $maxPages = 200
-  while ($files.Count -lt $maxPages) {
-    $page = $files.Count + 1
+  if ($duplexRequested) {
+    $wiaLibrary = Join-Path $PSScriptRoot "NAPS2.Wia.dll"
+    if (-not (Test-Path -LiteralPath $wiaLibrary)) { throw "רכיב הסריקה הדו־צדדית חסר בהתקנה." }
+    Add-Type -Path $wiaLibrary
+    Add-Type -Path (Join-Path $PSScriptRoot "NativeDuplexScan.cs") -ReferencedAssemblies $wiaLibrary
     try {
+      $paths = @([NativeDuplexScan]::Capture($DeviceId, $OutputDirectory, $maxPages))
+    } catch {
+      $cause = $_.Exception
+      while ($cause.InnerException) { $cause = $cause.InnerException }
+      throw ("סריקה דו־צדדית דרך WIA 2.0 נכשלה: " + $cause.Message)
+    }
+    foreach ($rawPath in $paths) {
+      $capture = [System.Drawing.Image]::FromFile($rawPath)
+      try {
+        $pageDimension = [System.Drawing.Imaging.FrameDimension]::Page
+        $frameCount = if ($capture.FrameDimensionsList -contains $pageDimension.Guid) { $capture.GetFrameCount($pageDimension) } else { 1 }
+      } finally { $capture.Dispose() }
+      if ($files.Count + $frameCount -gt $maxPages) { throw "הסריקה כוללת יותר מ־200 עמודים." }
+      for ($frame = 0; $frame -lt $frameCount; $frame++) {
+        $name = "scan-{0:D3}.jpg" -f ($files.Count + 1)
+        Save-ScanJpeg $rawPath (Join-Path $OutputDirectory $name) $Scale $frame
+        $files += @{ name = $name }
+      }
+      Remove-Item -LiteralPath $rawPath
+    }
+  } else {
+    $info = $null
+    foreach ($candidate in $manager.DeviceInfos) {
+      if ([string]$candidate.DeviceID -eq $DeviceId) { $info = $candidate; break }
+    }
+    if ($null -eq $info) { throw "הסורק שנבחר אינו מחובר או אינו זמין." }
+    $device = $info.Connect()
+    if ($device.Items.Count -lt 1) { throw "הסורק לא הציג מקור סריקה זמין." }
+    $feeder = Find-WiaFeeder $device.Items
+    $item = $device.Items.Item(1)
+    if ($null -ne $feeder) { $item = $feeder }
+    $props = $item.Properties
+    $handling = Get-WiaProperty $props 3088
+    $itemHandling = $null -ne $handling
+    if (-not $itemHandling) { $handling = Get-WiaProperty $device.Properties 3088 }
+    $feederEnabled = $null -ne $feeder
+    if ($null -ne $handling) {
+      try {
+        $handling.Value = if ($itemHandling) { 32 } else { 1 } # FRONT_ONLY or legacy FEEDER.
+        $feederEnabled = $true
+      } catch {
+        if (([int]$handling.Value -band 4) -ne 0) { throw "הדרייבר לא עבר למצב סריקה חד-צדדית." }
+      }
+    }
+    [void](Set-WiaProperty $props 6147 300)
+    [void](Set-WiaProperty $props 6148 300)
+    $format = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"
+    while ($files.Count -lt $maxPages) {
+      $page = $files.Count + 1
       try {
         $image = $item.Transfer($format)
       } catch {
         $cause = $_.Exception
         while ($cause.InnerException) { $cause = $cause.InnerException }
-        # E_INVALIDARG can occur when a driver advertises TIFF but rejects the format.
-        if ($duplexRequested -and $page -eq 1 -and $format -eq $tiff -and $cause.HResult -eq [int]0x80070057) {
-          $format = $bmp
-          $image = $item.Transfer($format)
-        } else {
-          throw
-        }
+        if ($feederEnabled -and $files.Count -gt 0 -and $cause.HResult -eq [int]0x80210003) { break }
+        throw ("הסריקה נעצרה בעמוד {0} (WIA 0x{1:X8}): {2}" -f $page, $cause.HResult, $cause.Message)
       }
-    } catch {
-      $cause = $_.Exception
-      while ($cause.InnerException) { $cause = $cause.InnerException }
-      if ($feederEnabled -and $files.Count -gt 0 -and $cause.HResult -eq [int]0x80210003) { break }
-      throw ("הסריקה נעצרה בעמוד {0} (WIA 0x{1:X8}): {2}" -f $page, $cause.HResult, $cause.Message)
-    }
-
-    $rawPath = Join-Path $OutputDirectory ("raw-{0:D3}.img" -f $page)
-    try {
-      [void]$image.SaveFile($rawPath)
-    } catch {
-      throw ("לא ניתן לשמור את עמוד הסריקה {0}: {1}" -f $page, $_.Exception.Message)
-    }
-    try {
-      $frameCount = 1
-      if ($duplexRequested) {
-        $capture = [System.Drawing.Image]::FromFile($rawPath)
-        try {
-          $pageDimension = [System.Drawing.Imaging.FrameDimension]::Page
-          if ($capture.FrameDimensionsList -contains $pageDimension.Guid) {
-            $frameCount = $capture.GetFrameCount($pageDimension)
-          }
-        } finally { $capture.Dispose() }
-      }
-      if ($files.Count + $frameCount -gt $maxPages) { throw "הסריקה כוללת יותר מ־200 עמודים." }
-      for ($frame = 0; $frame -lt $frameCount; $frame++) {
-        $name = "scan-{0:D3}.jpg" -f ($files.Count + 1)
-        $path = Join-Path $OutputDirectory $name
-        Save-ScanJpeg $rawPath $path $Scale $frame
+      $rawPath = Join-Path $OutputDirectory ("raw-{0:D3}.img" -f $page)
+      try {
+        [void]$image.SaveFile($rawPath)
+        $name = "scan-{0:D3}.jpg" -f $page
+        Save-ScanJpeg $rawPath (Join-Path $OutputDirectory $name) $Scale
         $files += @{ name = $name }
+      } finally {
+        Remove-Item -LiteralPath $rawPath -ErrorAction SilentlyContinue
       }
-    } catch {
-      throw ("לא ניתן להמיר את עמוד הסריקה {0} ל-JPEG: {1}" -f $page, $_.Exception.Message)
-    } finally {
-      Remove-Item -LiteralPath $rawPath -ErrorAction SilentlyContinue
+      if (-not $feederEnabled) { break }
     }
-    if (-not $feederEnabled) { break }
   }
   if ($files.Count -eq 0) { throw "לא התקבלו עמודים מהסורק." }
   if ($duplexRequested -and $files.Count % 2 -ne 0) {

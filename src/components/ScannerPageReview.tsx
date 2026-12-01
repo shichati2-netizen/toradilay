@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { scanPreviewHeight } from "@/lib/client/scan-preview-edge";
 import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Maximize2, Plus, RotateCw, X } from "lucide-react";
 import type { ScanPageSelection, TranscriptionDriveFile } from "@/lib/types";
 import { ScanModal } from "./ScanModal";
@@ -11,6 +13,7 @@ type ScanPage = {
   fileName: string;
   pageNumber: number;
   previewUrl: string;
+  cropScannerEdge?: boolean;
   rotation?: number;
 };
 
@@ -20,19 +23,24 @@ function ScanPageImage({ page, label, enlarged = false }: { page: ScanPage; labe
   const rotation = page.rotation ?? 0;
   const sideways = rotation % 180 !== 0;
   const aspectRatio = size && (sideways ? size.height / size.width : size.width / size.height);
+  const displayWidth = aspectRatio
+    ? enlarged ? `min(100%, ${100 * aspectRatio}cqh)` : `min(100%, ${26 * aspectRatio}dvh)`
+    : "100%";
 
   return (
-    <div className="relative mx-auto overflow-hidden [container-type:inline-size]" style={{
-      aspectRatio,
-      width: enlarged && aspectRatio ? `min(calc(100vw - 4.25rem), ${76 * aspectRatio}dvh)` : "100%",
-    }}>
-      <img src={page.previewUrl} alt={label}
-        onLoad={({ currentTarget }) => setSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
-        className={size ? "absolute left-1/2 top-1/2 block max-w-none" : enlarged ? "block max-h-[76dvh] max-w-full" : "block h-auto w-full"}
-        style={size && aspectRatio ? {
-          width: sideways ? `${100 / aspectRatio}cqw` : "100cqw",
-          transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-        } : undefined} />
+    <div className="relative mx-auto overflow-hidden [container-type:inline-size]" style={{ aspectRatio, width: displayWidth }}>
+      <div className={size ? "absolute left-1/2 top-1/2 overflow-hidden" : ""} style={size && aspectRatio ? {
+        aspectRatio: size.width / size.height,
+        width: sideways ? `${100 / aspectRatio}cqw` : "100cqw",
+        transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+      } : undefined}>
+        <img src={page.previewUrl} alt={label}
+          onLoad={({ currentTarget }) => setSize({
+            width: currentTarget.naturalWidth,
+            height: page.cropScannerEdge ? scanPreviewHeight(currentTarget) : currentTarget.naturalHeight,
+          })}
+          className={size ? "block h-auto w-full" : enlarged ? "mx-auto block max-h-[80dvh] max-w-full" : "mx-auto block max-h-[26dvh] max-w-full"} />
+      </div>
     </div>
   );
 }
@@ -91,7 +99,7 @@ export function ScannerPageReview({
           const url = "/api/transcription/scan-file?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
           const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
           if (!isPdf) {
-            result.push({ key: file.id + ":1", fileId: file.id, fileName: file.name, pageNumber: 1, previewUrl: url });
+            result.push({ key: file.id + ":1", fileId: file.id, fileName: file.name, pageNumber: 1, previewUrl: url, cropScannerEdge: true });
             newFiles.set(file.id, result.slice(firstPage));
             continue;
           }
@@ -145,12 +153,12 @@ export function ScannerPageReview({
     });
   };
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md sm:p-6">
-      <section dir="rtl" inert={naming} className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
-        <header className="flex items-center justify-between border-b border-white/10 p-4 sm:p-5">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] bg-slate-950">
+      <section dir="rtl" inert={naming} role="dialog" aria-modal="true" aria-labelledby="scan-review-heading" className="flex h-full w-full flex-col overflow-hidden bg-slate-900">
+        <header className="flex shrink-0 items-center justify-between border-b border-white/10 p-4">
           <div>
-            <h2 className="text-xl font-black text-white">בדיקת עמודי הסריקה</h2>
+            <h2 id="scan-review-heading" className="text-xl font-black text-white">בדיקת עמודי הסריקה</h2>
             <p className="mt-1 text-sm text-slate-400">{mode === "proofread" ? "בדוק את עמודי הסריקה ובחר את המסמך הקיים שאליו תשויך ההגהה" : "כל עמוד מוצג בנפרד. אפשר להסיר עמודים ולשנות את הסדר לפני השליחה"}</p>
           </div>
           <button type="button" onClick={onClose} disabled={submitting} aria-label="סגירה" className="rounded-xl p-2 text-slate-300 hover:bg-white/10 disabled:opacity-40"><X className="h-5 w-5" /></button>
@@ -165,15 +173,15 @@ export function ScannerPageReview({
               {pages.length === 0 ? (
                 <p className="py-8 text-center text-slate-300">לא נותרו עמודים בסריקה.</p>
               ) : (
-                <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,_14rem),1fr))] items-start gap-4">
                   {pages.map((page, index) => (
-                    <article key={page.key} className="overflow-hidden rounded-2xl border border-white/10 bg-slate-950/70">
+                    <article key={page.key} className="w-full max-w-[17rem] overflow-hidden rounded-2xl border border-white/10 bg-slate-950/70">
                   <div className="flex items-center justify-between gap-2 p-3">
                     <span className="text-sm font-bold text-white">עמוד {index + 1}</span>
                     <span className="max-w-[65%] truncate text-xs text-slate-400" title={page.fileName}>{page.fileName} · מקור {page.pageNumber}</span>
                   </div>
                   <button type="button" onClick={() => setPreviewKey(page.key)} aria-label={"פתח עמוד " + (index + 1) + " בגדול"} aria-haspopup="dialog"
-                    className="relative block w-full overflow-hidden">
+                    className="relative block w-full overflow-hidden bg-slate-950">
                     <ScanPageImage page={page} label={"תצוגת עמוד " + (index + 1)} />
                     <span className="absolute bottom-2 left-2 rounded-lg bg-slate-900/80 p-2 text-white"><Maximize2 className="h-4 w-4" /></span>
                   </button>
@@ -194,7 +202,7 @@ export function ScannerPageReview({
             </>
           )}
         </div>
-        <footer className="flex flex-col gap-3 border-t border-white/10 p-4">
+        <footer className="flex shrink-0 flex-col gap-3 border-t border-white/10 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm text-slate-300">{pages.length} עמודים בבחירה</span>
             <button type="button" onClick={onScanMore} disabled={submitting || loading || capturedPageCount >= 200} className="flex items-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">
@@ -225,8 +233,8 @@ export function ScannerPageReview({
         </footer>
       </section>
       {previewPage && (
-        <ScanModal title={"עמוד " + (previewIndex + 1)} fitContent onClose={() => setPreviewKey(null)}>
-          <div className="mt-3">
+        <ScanModal title={"עמוד " + (previewIndex + 1)} fullScreen onClose={() => setPreviewKey(null)}>
+          <div className="mt-3 flex min-h-0 flex-1 items-center justify-center overflow-hidden [container-type:size]">
             <ScanPageImage key={previewPage.key} page={previewPage} enlarged label={"תצוגה מוגדלת של עמוד " + (previewIndex + 1)} />
           </div>
         </ScanModal>
@@ -250,6 +258,7 @@ export function ScannerPageReview({
           </form>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

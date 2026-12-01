@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, ScanLine, X } from "lucide-react";
 import type { DesktopScannerPage } from "@/lib/client/api";
 
@@ -89,7 +90,7 @@ export function ScannerHardwareDialog({
     }
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-md">
       <section dir="rtl" className="w-full max-w-xl overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
         <header className="flex items-center justify-between border-b border-white/10 p-5">
@@ -115,6 +116,7 @@ export function ScannerHardwareDialog({
           </button>
         </footer>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

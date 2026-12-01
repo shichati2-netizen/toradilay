@@ -51,6 +51,19 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "electron/portable-update.ps1").Path, [ref]$null, [ref]$updaterParseErrors)
           if ($updaterParseErrors) { throw ($updaterParseErrors | Out-String) }
 
+      - name: Stage the native WIA library
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "naps2.wia.2.0.3.zip"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/naps2.wia/2.0.3/naps2.wia.2.0.3.nupkg" -OutFile $package
+          if ((Get-FileHash -Path $package -Algorithm SHA256).Hash -ne "11256ec5cde4ef8a49928978649d414d748e8e6a97ae6981e9c23bb4189b5f77") {
+            throw "The NAPS2.Wia package failed SHA-256 verification."
+          }
+          $library = Join-Path $env:RUNNER_TEMP "naps2-wia"
+          Expand-Archive -Path $package -DestinationPath $library
+          Copy-Item (Join-Path $library "lib/net462/NAPS2.Wia.dll") "electron/NAPS2.Wia.dll"
+          Copy-Item (Join-Path $library "LICENSE") "electron/NAPS2.Wia-LICENSE.txt"
+
       - name: Validate WIA scanner script with Windows PowerShell
         shell: powershell
         run: |
@@ -75,6 +88,9 @@ jobs:
 
           Add-Type -AssemblyName System.Drawing
           Add-Type -Path "electron/ScanDeskew.cs" -ReferencedAssemblies System.Drawing.dll
+          $wiaLibrary = (Resolve-Path "electron/NAPS2.Wia.dll").Path
+          Add-Type -Path $wiaLibrary
+          Add-Type -Path "electron/NativeDuplexScan.cs" -ReferencedAssemblies $wiaLibrary
           $fixture = Join-Path $env:RUNNER_TEMP "wia-bmp.img"
           $jpeg = Join-Path $env:RUNNER_TEMP "wia-output.jpg"
           $copied = Join-Path $env:RUNNER_TEMP "wia-unchanged.jpg"
@@ -187,7 +203,7 @@ jobs:
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
           try {
             $names = @($archive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") })
-            foreach ($requiredEntry in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs", "resources/app/electron/wia-scan.ps1", "resources/app/electron/ScanDeskew.cs", "resources/app/electron/portable-update.cjs", "resources/app/electron/portable-update.ps1")) {
+            foreach ($requiredEntry in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs", "resources/app/electron/wia-scan.ps1", "resources/app/electron/ScanDeskew.cs", "resources/app/electron/NativeDuplexScan.cs", "resources/app/electron/NAPS2.Wia.dll", "resources/app/electron/NAPS2.Wia-LICENSE.txt", "resources/app/electron/portable-update.cjs", "resources/app/electron/portable-update.ps1")) {
               if ($names -notcontains $requiredEntry) { throw "ZIP is missing required entry: $requiredEntry" }
             }
             if ($archive.Entries.Count -lt 20) { throw "ZIP does not look like a complete application folder: only $($archive.Entries.Count) entries found" }

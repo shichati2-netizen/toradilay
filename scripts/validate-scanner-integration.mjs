@@ -6,6 +6,7 @@ import { embedScannerImage } from "../src/lib/server/scan-image.ts";
 import path from "node:path";
 import { stageScanPages, discardLocalScanPages, readLocalScanPage } from "../src/lib/server/local-scans.ts";
 import { groupHandwritingDocuments, handwritingDocumentTitle } from "../src/lib/handwriting-documents.ts";
+import { findScanBottomEdge } from "../src/lib/client/scan-preview-edge.ts";
 
 const read = (file) => fs.readFileSync(file, "utf8");
 const route = read("src/app/api/transcription/scan-submit/route.ts");
@@ -107,6 +108,22 @@ assert.equal(groupHandwritingDocuments([
   file("other-day", "2026-12-02 - מסמך לדוגמה - תמלול ראשוני.docx", word),
 ]).length, 2);
 
+
+const previewWidth = 320;
+const previewHeight = 500;
+const preview = new Uint8ClampedArray(previewWidth * previewHeight * 4).fill(255);
+const setPreviewPixel = (x, y, value) => {
+  const i = 4 * (y * previewWidth + x);
+  preview.fill(value, i, i + 3);
+};
+assert.equal(findScanBottomEdge(preview, previewWidth, previewHeight), previewHeight);
+for (let x = 9; x < previewWidth - 9; x++) {
+  setPreviewPixel(x, 410 + Math.floor(x / 160), 195);
+}
+const previewEdge = findScanBottomEdge(preview, previewWidth, previewHeight);
+assert.ok(previewEdge >= 404 && previewEdge < 410);
+setPreviewPixel(20, 460, 65);
+assert.equal(findScanBottomEdge(preview, previewWidth, previewHeight), previewHeight);
 
 const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "scanner-staging-test-"));
 const previousDataDirectory = process.env.KIOSK_DATA_DIR;
