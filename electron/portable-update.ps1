@@ -48,6 +48,14 @@ function Move-Entry([string]$Source, [string]$Destination, [bool]$Directory) {
   }
 }
 
+function Start-PortableApp {
+  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+  $startInfo.FileName = $exe
+  $startInfo.WorkingDirectory = $root
+  $startInfo.UseShellExecute = $false
+  return [System.Diagnostics.Process]::Start($startInfo)
+}
+
 function Write-UpdateLog([string]$Message) {
   if ($LogPath) {
     try { Add-Content -LiteralPath $LogPath -Encoding UTF8 -Value ("{0:o} {1}" -f [DateTime]::UtcNow, $Message) } catch {}
@@ -91,6 +99,7 @@ try {
   [IO.File]::WriteAllText((Join-Path $stagePath 'armed'), $Version)
   if ($oldProcess -and -not $oldProcess.WaitForExit(45000)) { throw 'The application did not close before the update.' }
   $oldExited = $true
+  Write-UpdateLog "Installing update to $Version."
   [void][IO.Directory]::CreateDirectory($backup)
 
   # Only replace top-level entries shipped in the ZIP. Other files in the portable folder stay in place.
@@ -112,7 +121,7 @@ try {
   }
 
   $env:KINYAN_DAAT_UPDATE_READY_FILE = $ready
-  try { $newProcess = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru }
+  try { $newProcess = Start-PortableApp }
   finally { Remove-Item Env:KINYAN_DAAT_UPDATE_READY_FILE -ErrorAction SilentlyContinue }
   $deadline = [DateTime]::UtcNow.AddSeconds(100)
   while ([DateTime]::UtcNow -lt $deadline -and -not $newProcess.HasExited) {
@@ -146,7 +155,7 @@ try {
     }
   }
   if ($oldExited -and $restored) {
-    try { Start-Process -FilePath $exe -WorkingDirectory $root } catch { Write-UpdateLog $_.Exception.Message }
+    try { [void](Start-PortableApp) } catch { Write-UpdateLog $_.Exception.Message }
   } elseif (-not $restored) {
     Write-UpdateLog "Original files retained at $backup."
   }
