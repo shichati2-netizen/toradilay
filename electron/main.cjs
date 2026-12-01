@@ -255,7 +255,7 @@ ipcMain.handle("toradelia:update-install", async (event, pin) => {
       version: app.getVersion(),
       logPath: path.join(diagnosticLogDirectory, "portable-update.log"),
       onStatus: sendStatus,
-      request: (url, options) => electronNet.fetch(url, options),
+      network: electronNet,
     });
     if (!version) return { ok: true };
     restarting = true;

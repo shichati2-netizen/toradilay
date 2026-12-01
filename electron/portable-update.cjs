@@ -4,7 +4,7 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { execFile, spawn } = require("node:child_process");
 const { promisify } = require("node:util");
-const { Readable, Transform } = require("node:stream");
+const { Transform } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { setTimeout: delay } = require("node:timers/promises");
 
@@ -53,29 +53,51 @@ function selectUpdate(releases, installedVersion) {
   return { version, url, size: asset.size, digest: asset.digest.slice(7).toLowerCase() };
 }
 
-async function getDownload(url, signal, request) {
-  for (let redirects = 0; redirects < 5; redirects++) {
-    const target = new URL(url);
-    if (target.protocol !== "https:" || target.port || target.username || target.password || !downloadHosts.has(target.hostname)) {
-      throw new Error("ההורדה הופנתה לכתובת שאינה מורשית.");
-    }
-    const response = await request(target.href, { signal, redirect: "manual" });
-    if (response.status >= 300 && response.status < 400) {
-      const next = response.headers.get("location");
-      await response.body?.cancel();
-      if (!next) throw new Error("כתובת ההורדה אינה זמינה.");
-      url = new URL(next, target).href;
-      continue;
-    }
-    if (response.ok && response.body) return response;
-    await response.body?.cancel();
-    throw new Error(`הורדת העדכון נכשלה (HTTP ${response.status}).`);
+function verifyDownloadUrl(url) {
+  const target = new URL(url);
+  if (target.protocol !== "https:" || target.port || target.username || target.password || !downloadHosts.has(target.hostname)) {
+    throw new Error("ההורדה הופנתה לכתובת שאינה מורשית.");
   }
-  throw new Error("הורדת העדכון הופנתה יותר מדי פעמים.");
 }
 
-async function downloadUpdate(update, destination, request) {
-  const response = await getDownload(update.url, AbortSignal.timeout(20 * 60 * 1000), request);
+function getDownload(url, signal, network) {
+  verifyDownloadUrl(url);
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const request = network.request({ url, redirect: "manual", credentials: "omit" });
+    const abort = () => {
+      request.abort();
+      reject(signal.reason);
+    };
+    let redirects = 0;
+    signal.addEventListener("abort", abort, { once: true });
+    request.once("close", () => signal.removeEventListener("abort", abort));
+    request.once("error", reject);
+    request.on("redirect", (_status, _method, target) => {
+      try {
+        if (++redirects > 5) throw new Error("הורדת העדכון הופנתה יותר מדי פעמים.");
+        verifyDownloadUrl(target);
+        request.followRedirect();
+      } catch (error) {
+        request.abort();
+        reject(error);
+      }
+    });
+    request.once("response", (response) => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        reject(new Error(`הורדת העדכון נכשלה (HTTP ${response.statusCode}).`));
+        return;
+      }
+      resolve(response);
+    });
+    request.end();
+  });
+}
+
+async function downloadUpdate(update, destination, network) {
+  const signal = AbortSignal.timeout(20 * 60 * 1000);
+  const response = await getDownload(update.url, signal, network);
   const hash = createHash("sha256");
   let total = 0;
   const check = new Transform({
@@ -86,7 +108,7 @@ async function downloadUpdate(update, destination, request) {
       done(null, chunk);
     },
   });
-  await pipeline(Readable.fromWeb(response.body), check, fs.createWriteStream(destination, { flags: "wx" }));
+  await pipeline(response, check, fs.createWriteStream(destination, { flags: "wx" }), { signal });
   if (total !== update.size || hash.digest("hex") !== update.digest) {
     throw new Error("קובץ העדכון לא עבר אימות SHA-256. ההתקנה הקיימת נשארה ללא שינוי.");
   }
@@ -116,14 +138,14 @@ async function armUpdate(script, stage, root, version, logPath) {
   throw new Error("רכיב ההתקנה לא הצליח להיערך להפעלה מחדש.", { cause: childError });
 }
 
-async function preparePortableUpdate({ executable, appPath, version, logPath, onStatus, request = fetch }) {
+async function preparePortableUpdate({ executable, appPath, version, logPath, onStatus, network }) {
   const root = path.dirname(executable);
   if (path.basename(executable).toLowerCase() !== exeName.toLowerCase() ||
       path.relative(root, appPath).toLowerCase() !== path.join("resources", "app").toLowerCase()) {
     throw new Error("עדכון שקט זמין בגרסת Windows הניידת.");
   }
   onStatus("checking");
-  const response = await request(releaseApi, {
+  const response = await network.fetch(releaseApi, {
     headers: { Accept: "application/vnd.github+json" }, redirect: "error", signal: AbortSignal.timeout(20000),
   });
   if (!response.ok) throw new Error(`לא ניתן לבדוק עדכונים כרגע (HTTP ${response.status}).`);
@@ -134,7 +156,7 @@ async function preparePortableUpdate({ executable, appPath, version, logPath, on
   try {
     stage = await fsp.mkdtemp(path.join(root, ".kinyan-daat-update-"));
     onStatus("downloading", update.version);
-    await downloadUpdate(update, path.join(stage, "package.zip"), request);
+    await downloadUpdate(update, path.join(stage, "package.zip"), network);
     onStatus("preparing", update.version);
     const script = path.join(stage, "portable-update.ps1");
     await fsp.copyFile(path.join(appPath, "electron", "portable-update.ps1"), script);
