@@ -1,5 +1,5 @@
 param(
-  [Parameter(Mandatory=$true)][ValidateSet('prepare', 'install')][string]$Action,
+  [Parameter(Mandatory=$true)][ValidateSet('prepare', 'launch', 'install')][string]$Action,
   [Parameter(Mandatory=$true)][string]$Stage,
   [Parameter(Mandatory=$true)][string]$InstallDirectory,
   [Parameter(Mandatory=$true)][string]$Version,
@@ -86,6 +86,32 @@ if ($Action -eq 'prepare') {
   exit 0
 }
 
+if ($Action -eq 'launch') {
+  function Quote-ScriptValue([string]$Value) {
+    return "'" + $Value.Replace("'", "''") + "'"
+  }
+
+  # Node closes the job containing this bootstrap when the app exits.
+  # The separate PowerShell child is created outside that job by Windows.
+  $command = "& {0} -Action install -Stage {1} -InstallDirectory {2} -Version {3} -OldPid {4} -LogPath {5}; exit `$LASTEXITCODE" -f (
+    Quote-ScriptValue $PSCommandPath), (Quote-ScriptValue $stagePath), (Quote-ScriptValue $root),
+    (Quote-ScriptValue $Version), $OldPid, (Quote-ScriptValue $LogPath)
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+  $startInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+  $startInfo.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded"
+  $startInfo.WorkingDirectory = $root
+  $startInfo.UseShellExecute = $false
+  $startInfo.CreateNoWindow = $true
+  $installer = [System.Diagnostics.Process]::Start($startInfo)
+  try {
+    $installer.WaitForExit()
+    exit $installer.ExitCode
+  } finally {
+    $installer.Dispose()
+  }
+}
+
 $changes = New-Object 'System.Collections.Generic.List[object]'
 $newProcess = $null
 $ready = Join-Path $stagePath 'ready'
@@ -99,6 +125,10 @@ try {
   [IO.File]::WriteAllText((Join-Path $stagePath 'armed'), $Version)
   if ($oldProcess -and -not $oldProcess.WaitForExit(45000)) { throw 'The application did not close before the update.' }
   $oldExited = $true
+  $approval = Join-Path $stagePath 'approved'
+  if (-not [IO.File]::Exists($approval) -or [IO.File]::ReadAllText($approval) -ne $Version) {
+    throw 'The application did not confirm the update before closing.'
+  }
   Write-UpdateLog "Installing update to $Version."
   [void][IO.Directory]::CreateDirectory($backup)
 

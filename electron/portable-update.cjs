@@ -127,11 +127,11 @@ function powerShellArgs(script, action, stage, root, version) {
 }
 
 async function startInstaller(script, stage, root, version, logPath) {
-  const args = powerShellArgs(script, "install", stage, root, version);
+  // On Windows the bootstrap starts PowerShell outside Node's child-process job.
+  const args = powerShellArgs(script, process.platform === "win32" ? "launch" : "install", stage, root, version);
   const launchLog = path.join(path.dirname(logPath), "portable-update-launch.log");
   const output = await fsp.open(launchLog, "w");
   const child = spawn(powershell, [...args, "-OldPid", String(process.pid), "-LogPath", logPath], {
-    // Windows PowerShell needs its normal process startup even though its window is hidden.
     cwd: root, stdio: ["ignore", output.fd, output.fd], windowsHide: true,
   });
   let launchError;
@@ -146,6 +146,7 @@ async function startInstaller(script, stage, root, version, logPath) {
       return null;
     });
     if (readyVersion === version && !stopped()) {
+      await fsp.writeFile(path.join(stage, "approved"), version, { flag: "wx" });
       child.unref();
       return;
     }
