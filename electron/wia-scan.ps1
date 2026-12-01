@@ -17,6 +17,27 @@ function Set-WiaProperty($bag, [int]$id, $value) {
   if ($null -ne $property) { try { $property.Value = $value; return $true } catch {} }
   return $false
 }
+function Save-ScanJpeg([string]$Source, [string]$Target) {
+  $header = New-Object byte[] 3
+  $stream = [System.IO.File]::OpenRead($Source)
+  try {
+    $length = $stream.Read($header, 0, $header.Length)
+  } finally {
+    $stream.Dispose()
+  }
+  if ($length -eq 3 -and $header[0] -eq 255 -and $header[1] -eq 216 -and $header[2] -eq 255) {
+    Move-Item -LiteralPath $Source -Destination $Target
+    return
+  }
+
+  Add-Type -AssemblyName System.Drawing
+  $bitmap = [System.Drawing.Image]::FromFile($Source)
+  try {
+    $bitmap.Save($Target, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  } finally {
+    $bitmap.Dispose()
+  }
+}
 try {
   $manager = New-Object -ComObject WIA.DeviceManager
   if ($Action -eq "list") {
@@ -63,7 +84,6 @@ try {
   }
   $format = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"
   $files = @()
-  $jpegConverter = $null
   $maxPages = 200
   for ($page = 1; $page -le $maxPages; $page++) {
     try {
@@ -74,22 +94,21 @@ try {
       throw
     }
 
-    # Some drivers return their preferred format instead of the requested JPEG.
-    if ([string]$image.FormatID -ne $format) {
-      if ($null -eq $jpegConverter) {
-        $jpegConverter = New-Object -ComObject WIA.ImageProcess
-        [void]$jpegConverter.Filters.Add($jpegConverter.FilterInfos.Item("Convert").FilterID)
-        $convert = $jpegConverter.Filters.Item(1)
-        $convert.Properties.Item("FormatID").Value = $format
-        $convert.Properties.Item("Quality").Value = 90
-      }
-      $image = $jpegConverter.Apply($image)
-    }
-    if ([string]$image.FormatID -ne $format) { throw "לא ניתן להמיר את עמוד הסריקה ל-JPEG." }
-
     $name = ("scan-{0:D3}.jpg" -f $page)
     $path = Join-Path $OutputDirectory $name
-    $image.SaveFile($path)
+    $rawPath = Join-Path $OutputDirectory ("raw-{0:D3}.img" -f $page)
+    try {
+      $image.SaveFile($rawPath)
+    } catch {
+      throw ("לא ניתן לשמור את עמוד הסריקה {0}: {1}" -f $page, $_.Exception.Message)
+    }
+    try {
+      Save-ScanJpeg $rawPath $path
+    } catch {
+      throw ("לא ניתן להמיר את עמוד הסריקה {0} ל-JPEG: {1}" -f $page, $_.Exception.Message)
+    } finally {
+      Remove-Item -LiteralPath $rawPath -ErrorAction SilentlyContinue
+    }
     $files += @{ name = $name }
     if (-not $feederEnabled) { break }
   }

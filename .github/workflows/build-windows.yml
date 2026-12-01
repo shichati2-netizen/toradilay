@@ -57,12 +57,43 @@ jobs:
           }
           $tokens = $null
           $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile($scannerPath, [ref]$tokens, [ref]$errors) | Out-Null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile($scannerPath, [ref]$tokens, [ref]$errors)
           if ($errors.Count -gt 0) {
             $errors | ForEach-Object { Write-Error $_.Message }
             throw "Windows WIA scanner script contains PowerShell syntax errors."
           }
-          Write-Host "Windows WIA scanner script syntax is valid."
+          $converter = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq "Save-ScanJpeg"
+          }, $true)
+          if (!$converter) { throw "The scanner JPEG conversion function is missing." }
+          . ([scriptblock]::Create($converter.Extent.Text))
+
+          Add-Type -AssemblyName System.Drawing
+          $fixture = Join-Path $env:RUNNER_TEMP "wia-bmp.img"
+          $jpeg = Join-Path $env:RUNNER_TEMP "wia-output.jpg"
+          $copied = Join-Path $env:RUNNER_TEMP "wia-unchanged.jpg"
+          $bitmap = [System.Drawing.Bitmap]::new(2, 3)
+          try {
+            $bitmap.Save($fixture, [System.Drawing.Imaging.ImageFormat]::Bmp)
+          } finally {
+            $bitmap.Dispose()
+          }
+          Save-ScanJpeg $fixture $jpeg
+          $decoded = [System.Drawing.Image]::FromFile($jpeg)
+          try {
+            if ($decoded.RawFormat.Guid -ne [System.Drawing.Imaging.ImageFormat]::Jpeg.Guid -or $decoded.Width -ne 2 -or $decoded.Height -ne 3) {
+              throw "A BMP scanner page did not convert to a JPEG with the original dimensions."
+            }
+          } finally {
+            $decoded.Dispose()
+          }
+          $hash = (Get-FileHash -LiteralPath $jpeg).Hash
+          Save-ScanJpeg $jpeg $copied
+          if ((Get-FileHash -LiteralPath $copied).Hash -ne $hash) {
+            throw "A JPEG scanner page should be kept byte-for-byte."
+          }
+          Write-Host "Windows WIA scanner script passed syntax and image conversion checks."
 
       - name: Set a unique application version for this build
         shell: pwsh
