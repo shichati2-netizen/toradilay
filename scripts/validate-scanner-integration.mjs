@@ -46,7 +46,7 @@ assert.equal(groupedScan?.activeFile.id, "proof10");
 assert.equal(groupedScan?.proofreadPdf?.id, "proof10");
 assert.equal(groupedScan?.wordFile?.id, "word");
 assert.equal(groups.find(({ title }) => title === "כללי הגהה במסמכים")?.activeVersion, "other");
-assert.equal(groupHandwritingDocuments([file("scan", "מסמך - סריקה.pdf", pdf)]).at(0)?.activeVersion, "scan");
+assert.equal(groupHandwritingDocuments([file("scan", "מסמך - סריקה.pdf", pdf)]).length, 0);
 assert.equal(groupHandwritingDocuments([
   file("scan", "מסמך - סריקה.pdf", pdf),
   file("word", "מסמך - תמלול ראשוני.docx", word),
@@ -74,6 +74,7 @@ const [versions] = groupHandwritingDocuments(versionFiles);
 assert.equal(groupHandwritingDocuments(versionFiles).length, 1);
 assert.equal(versions.activeFile.id, "proof-ten");
 assert.equal(versions.wordFile.id, "transcription");
+assert.equal(versions.scanPdf?.id, "original");
 assert.equal(versions.proofreadNumber, 10);
 
 const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "scanner-staging-test-"));

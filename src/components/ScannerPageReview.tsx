@@ -1,10 +1,9 @@
 "use client";
 
-import type { ScanPageSelection } from "@/lib/types";
-
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Plus, RotateCw, X } from "lucide-react";
-import type { TranscriptionDriveFile } from "@/lib/types";
+import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Maximize2, Plus, RotateCw, X } from "lucide-react";
+import type { ScanPageSelection, TranscriptionDriveFile } from "@/lib/types";
+import { ScanModal } from "./ScanModal";
 
 type ScanPage = {
   key: string;
@@ -15,6 +14,20 @@ type ScanPage = {
   rotation?: number;
 };
 
+
+function ScanPageImage({ page, label }: { page: ScanPage; label: string }) {
+  const rotation = page.rotation ?? 0;
+  const sideways = rotation % 180 !== 0;
+  return (
+    <img src={page.previewUrl} alt={label} loading="lazy"
+      className="absolute left-1/2 top-1/2 max-h-none max-w-none object-contain"
+      style={{
+        width: sideways ? "100cqh" : "100cqw",
+        height: sideways ? "100cqw" : "100cqh",
+        transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+      }} />
+  );
+}
 
 export function ScannerPageReview({
   studentId,
@@ -37,6 +50,7 @@ export function ScannerPageReview({
   mode?: "new" | "proofread";
   existingDocuments?: Array<{ title: string; activeFile: TranscriptionDriveFile }>;
 }) {
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [pages, setPages] = useState<ScanPage[]>([]);
   const [allPages, setAllPages] = useState<ScanPage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,6 +60,8 @@ export function ScannerPageReview({
   const loadedPages = useRef(new Map<string, ScanPage[]>());
   const availablePages = allPages.filter((candidate) => !pages.some((selected) => selected.key === candidate.key));
   const [targetFileId, setTargetFileId] = useState("");
+  const previewIndex = pages.findIndex((page) => page.key === previewKey);
+  const previewPage = pages[previewIndex];
 
   useEffect(() => {
     let cancelled = false;
@@ -151,16 +167,18 @@ export function ScannerPageReview({
               {pages.length === 0 ? (
                 <p className="py-8 text-center text-slate-300">לא נותרו עמודים בבחירה. אפשר להוסיף עמודים מהרשימה שמתחת.</p>
               ) : (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {pages.map((page, index) => (
                     <article key={page.key} className="overflow-hidden rounded-2xl border border-white/10 bg-slate-950/70">
                   <div className="flex items-center justify-between gap-2 p-3">
                     <span className="text-sm font-bold text-white">עמוד {index + 1}</span>
                     <span className="max-w-[65%] truncate text-xs text-slate-400" title={page.fileName}>{page.fileName} · מקור {page.pageNumber}</span>
                   </div>
-                  <div className="flex h-72 items-center justify-center overflow-hidden bg-white">
-                    <img src={page.previewUrl} alt={"תצוגת עמוד " + (index + 1)} className="h-full w-full object-contain" style={{ transform: `rotate(${page.rotation ?? 0}deg) scale(${(page.rotation ?? 0) % 180 ? 0.72 : 1})` }} />
-                  </div>
+                  <button type="button" onClick={() => setPreviewKey(page.key)} aria-label={"פתח עמוד " + (index + 1) + " בגדול"} aria-haspopup="dialog"
+                    className={"relative block w-full overflow-hidden bg-white [container-type:size] " + ((page.rotation ?? 0) % 180 ? "aspect-[297/210]" : "aspect-[210/297]")}>
+                    <ScanPageImage page={page} label={"תצוגת עמוד " + (index + 1)} />
+                    <span className="absolute bottom-2 left-2 rounded-lg bg-slate-900/80 p-2 text-white"><Maximize2 className="h-4 w-4" /></span>
+                  </button>
                   <div className="flex items-center justify-between gap-2 p-3">
                     <div className="flex gap-2">
                       <button type="button" onClick={() => move(index, -1)} disabled={index === 0} aria-label="הזז למעלה" className="rounded-lg bg-white/10 p-2 text-white disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
@@ -233,6 +251,13 @@ export function ScannerPageReview({
           <p className="text-xs text-slate-400">{mode === "proofread" ? "הסריקה תישלח ללא טופס סריקה ותשויך למסמך שבחרת" : "העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך"}</p>
         </footer>
       </section>
+      {previewPage && (
+        <ScanModal title={"עמוד " + (previewIndex + 1)} wide onClose={() => setPreviewKey(null)}>
+          <div className="relative mt-3 h-[76dvh] w-full overflow-hidden rounded-lg bg-white [container-type:size]">
+            <ScanPageImage page={previewPage} label={"תצוגה מוגדלת של עמוד " + (previewIndex + 1)} />
+          </div>
+        </ScanModal>
+      )}
       {naming && (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 p-4">
           <form dir="rtl" role="dialog" aria-modal="true" aria-labelledby="scan-name-heading" onSubmit={(event) => {

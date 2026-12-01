@@ -40,7 +40,7 @@ export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
     else groups.set(key, [{ file, version }]);
   }
 
-  return [...groups.entries()].map(([key, items]) => {
+  return [...groups.entries()].flatMap(([key, items]) => {
     items.sort((a, b) =>
       String(b.file.modifiedTime || "").localeCompare(String(a.file.modifiedTime || "")) ||
       a.file.name.localeCompare(b.file.name, "he") || a.file.id.localeCompare(b.file.id),
@@ -52,15 +52,17 @@ export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
       .sort((a, b) => b.version.number - a.version.number)[0];
     const scan = items.find(({ file, version }) => isHandwritingPdf(file) && version.kind === "scan");
     const initial = items.find(({ file, version }) => isHandwritingPdf(file) && version.kind === "initial");
-    const active = proofread ?? word ?? initial ?? scan ?? items[0];
-    return {
+    const active = proofread ?? word ?? initial ?? items.find(({ version }) => version.kind !== "scan");
+    if (!active) return [];
+    return [{
       key,
       title: active.version.title,
       activeFile: active.file,
       activeVersion: active.version.kind,
       wordFile: word?.file,
+      scanPdf: scan?.file,
       proofreadPdf: proofread?.file,
       proofreadNumber: proofread?.version.number,
-    };
+    }];
   }).sort((a, b) => a.title.localeCompare(b.title, "he"));
 }

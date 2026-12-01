@@ -33,6 +33,7 @@ import { IdEntryScreen } from "./IdEntryScreen";
 import { PathLabel } from "./PathLabel";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
+import { ScanModal } from "./ScanModal";
 import { ScannerHardwareDialog } from "./ScannerHardwareDialog";
 import { TranscriptionDialog } from "./TranscriptionDialog";
 import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
@@ -173,6 +174,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
   const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
   const [scannerBusy, setScannerBusy] = useState(false);
+  const [scanConfirmation, setScanConfirmation] = useState<{ recipient?: string; requestId?: string } | null>(null);
   const [submittingScan, setSubmittingScan] = useState(false);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
   const [handwritingLoading, setHandwritingLoading] = useState(false);
@@ -395,13 +397,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       }
       void discardStagedScanApi(studentId, scannerFiles);
       setScannerFiles(null);
+      setScanConfirmation({ recipient: result.recipient, requestId: result.requestId });
       const refreshed = await fetchHandwritingFolderApi(studentId);
       if (refreshed.files) setHandwritingFiles(refreshed.files);
-      addToast({
-        type: "success",
-        title: "הסריקה נשלחה לתמלול",
-        message: "מסמך ה־PDF נשלח דרך Gmail אל " + (result.recipient || "הכתובת המוגדרת") + ". מזהה בקשה: " + (result.requestId || ""),
-      });
     } finally {
       setSubmittingScan(false);
     }
@@ -421,11 +419,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       }
       void discardStagedScanApi(studentId, scannerFiles);
       setScannerFiles(null);
-      addToast({
-        type: "success",
-        title: "ההגהה נשלחה לתמלול",
-        message: "הסריקה נשלחה אל " + (result.recipient || "הכתובת המוגדרת") + " ושויכה למסמך " + (result.targetFileName || "") + ". מזהה בקשה: " + (result.requestId || ""),
-      });
+      setScanConfirmation({ recipient: result.recipient, requestId: result.requestId });
     } finally {
       setSubmittingScan(false);
     }
@@ -523,6 +517,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setScannerFiles(null);
     setScannerMode("new");
     setScannerDialogOpen(false);
+    setScanConfirmation(null);
     setHandwritingError(null);
     setHandwritingLoading(false);
     setErrorMessage(null);
@@ -941,6 +936,15 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           onClose={() => setHandwritingAssociationOpen(false)}
           onSaved={handleHandwritingAssociationSaved}
         />
+
+        {scanConfirmation && (
+          <ScanModal title="התמלול נשלח בהצלחה!" onClose={() => setScanConfirmation(null)}>
+            <div className="mt-3 space-y-1 text-sm text-slate-300">
+              {scanConfirmation.recipient && <p>יעד השליחה <bdi>{scanConfirmation.recipient}</bdi></p>}
+              {scanConfirmation.requestId && <p>מזהה בקשה <bdi>{scanConfirmation.requestId}</bdi></p>}
+            </div>
+          </ScanModal>
+        )}
 
         <Toasts toasts={toasts} onDismiss={removeToast} />
 

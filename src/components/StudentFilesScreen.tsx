@@ -378,7 +378,7 @@ export function StudentFilesScreen({
                         <h3 className="line-clamp-2 text-[15px] font-bold leading-snug text-white" title={title}>{title}</h3>
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-slate-400">
                           <span className={"rounded px-1.5 py-px font-mono text-[10px] " + (isPdf ? "bg-rose-400/15 text-rose-200" : "bg-sky-400/15 text-sky-200")}>{ext}</span>
-                          {group.proofreadPdf ? <span className="text-emerald-200">{group.proofreadNumber ? "הגהה " + group.proofreadNumber : "הגהה"}</span> : group.activeVersion === "initial" ? <span>תמלול ראשוני</span> : group.activeVersion === "scan" ? <span>סריקה</span> : null}
+                          {group.proofreadPdf ? <span className="text-emerald-200">{group.proofreadNumber ? "הגהה " + group.proofreadNumber : "הגהה"}</span> : group.activeVersion === "initial" ? <span>תמלול ראשוני</span> : null}
                           {file.size ? <span>{formatSize(file.size)}</span> : null}
                           {file.modifiedTime ? <span>· עודכן {new Date(file.modifiedTime).toLocaleDateString("he-IL")}</span> : null}
                         </div>
@@ -396,8 +396,8 @@ export function StudentFilesScreen({
                     </div>
                     <div className="mt-auto grid grid-cols-2 gap-2.5">
                       <div className="relative">
-                        <FxButton variant="navy" disabled={handwritingPrintingId !== null || group.activeVersion === "scan"} onClick={() => {
-                          if (group.wordFile || group.proofreadPdf) setPrintMenuDocumentId(menuOpen ? null : group.key);
+                        <FxButton variant="navy" disabled={handwritingPrintingId !== null} onClick={() => {
+                          if (group.wordFile || group.proofreadPdf || group.scanPdf) setPrintMenuDocumentId(menuOpen ? null : group.key);
                           else onPrintHandwriting(group.activeFile);
                         }} className="h-12 w-full px-2 text-[13px] leading-tight">
                           {handwritingPrintingId ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Printer className="h-4 w-4 shrink-0" />}
@@ -406,6 +406,7 @@ export function StudentFilesScreen({
                         {menuOpen && (
                           <div className="absolute bottom-full z-30 mb-2 w-56 overflow-hidden rounded-xl border border-white/15 bg-slate-900 p-1 shadow-2xl">
                             <button type="button" disabled={!group.wordFile} onClick={() => { setPrintMenuDocumentId(null); if (group.wordFile) onPrintHandwriting(group.wordFile); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10 disabled:opacity-40">הדפסה רגילה (Word)</button>
+                            {group.scanPdf && <button type="button" onClick={() => { setPrintMenuDocumentId(null); if (group.scanPdf) onPrintHandwriting(group.scanPdf); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10">סריקה מקורית (PDF)</button>}
                             <button type="button" disabled={!group.proofreadPdf} onClick={() => { setPrintMenuDocumentId(null); if (group.proofreadPdf) onPrintHandwriting(group.proofreadPdf); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10 disabled:opacity-40">הדפסת הגהה (PDF)</button>
                           </div>
                         )}
