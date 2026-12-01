@@ -15,17 +15,25 @@ type ScanPage = {
 };
 
 
-function ScanPageImage({ page, label }: { page: ScanPage; label: string }) {
+function ScanPageImage({ page, label, enlarged = false }: { page: ScanPage; label: string; enlarged?: boolean }) {
+  const [size, setSize] = useState<{ width: number; height: number }>();
   const rotation = page.rotation ?? 0;
   const sideways = rotation % 180 !== 0;
+  const aspectRatio = size && (sideways ? size.height / size.width : size.width / size.height);
+
   return (
-    <img src={page.previewUrl} alt={label} loading="lazy"
-      className="absolute left-1/2 top-1/2 max-h-none max-w-none object-contain"
-      style={{
-        width: sideways ? "100cqh" : "100cqw",
-        height: sideways ? "100cqw" : "100cqh",
-        transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-      }} />
+    <div className="relative mx-auto overflow-hidden [container-type:inline-size]" style={{
+      aspectRatio,
+      width: enlarged && aspectRatio ? `min(calc(100vw - 4.25rem), ${76 * aspectRatio}dvh)` : "100%",
+    }}>
+      <img src={page.previewUrl} alt={label}
+        onLoad={({ currentTarget }) => setSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
+        className={size ? "absolute left-1/2 top-1/2 block max-w-none" : enlarged ? "block max-h-[76dvh] max-w-full" : "block h-auto w-full"}
+        style={size && aspectRatio ? {
+          width: sideways ? `${100 / aspectRatio}cqw` : "100cqw",
+          transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+        } : undefined} />
+    </div>
   );
 }
 
@@ -52,13 +60,12 @@ export function ScannerPageReview({
 }) {
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [pages, setPages] = useState<ScanPage[]>([]);
-  const [allPages, setAllPages] = useState<ScanPage[]>([]);
+  const [capturedPageCount, setCapturedPageCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [documentName, setDocumentName] = useState("");
   const [naming, setNaming] = useState(false);
   const loadedPages = useRef(new Map<string, ScanPage[]>());
-  const availablePages = allPages.filter((candidate) => !pages.some((selected) => selected.key === candidate.key));
   const [targetFileId, setTargetFileId] = useState("");
   const previewIndex = pages.findIndex((page) => page.key === previewKey);
   const previewPage = pages[previewIndex];
@@ -115,7 +122,7 @@ export function ScannerPageReview({
         if (!cancelled) {
           const addedPages = [...newFiles.values()].flat();
           newFiles.forEach((pages, fileId) => loadedPages.current.set(fileId, pages));
-          setAllPages(result);
+          setCapturedPageCount(result.length);
           setPages((current) => [...current, ...addedPages]);
         }
       } catch (reason) {
@@ -127,15 +134,6 @@ export function ScannerPageReview({
     void load();
     return () => { cancelled = true; };
   }, [files, studentId]);
-
-  const replacePage = (index: number, replacementKey: string) => {
-    const replacement = allPages.find((page) => page.key === replacementKey);
-    if (!replacement) return;
-    setPages((current) => {
-      if (current.some((page, pageIndex) => page.key === replacementKey && pageIndex !== index)) return current;
-      return current.map((page, pageIndex) => pageIndex === index ? replacement : page);
-    });
-  };
 
   const move = (index: number, delta: -1 | 1) => {
     setPages((current) => {
@@ -165,7 +163,7 @@ export function ScannerPageReview({
           ) : (
             <>
               {pages.length === 0 ? (
-                <p className="py-8 text-center text-slate-300">לא נותרו עמודים בבחירה. אפשר להוסיף עמודים מהרשימה שמתחת.</p>
+                <p className="py-8 text-center text-slate-300">לא נותרו עמודים בסריקה.</p>
               ) : (
                 <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {pages.map((page, index) => (
@@ -175,7 +173,7 @@ export function ScannerPageReview({
                     <span className="max-w-[65%] truncate text-xs text-slate-400" title={page.fileName}>{page.fileName} · מקור {page.pageNumber}</span>
                   </div>
                   <button type="button" onClick={() => setPreviewKey(page.key)} aria-label={"פתח עמוד " + (index + 1) + " בגדול"} aria-haspopup="dialog"
-                    className={"relative block w-full overflow-hidden bg-white [container-type:size] " + ((page.rotation ?? 0) % 180 ? "aspect-[297/210]" : "aspect-[210/297]")}>
+                    className="relative block w-full overflow-hidden">
                     <ScanPageImage page={page} label={"תצוגת עמוד " + (index + 1)} />
                     <span className="absolute bottom-2 left-2 rounded-lg bg-slate-900/80 p-2 text-white"><Maximize2 className="h-4 w-4" /></span>
                   </button>
@@ -186,12 +184,6 @@ export function ScannerPageReview({
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <button type="button" title="סובב 90 מעלות ימינה" aria-label="סובב עמוד ימינה" onClick={() => setPages((current) => current.map((item) => item.key === page.key ? { ...item, rotation: ((item.rotation ?? 0) + 90) % 360 } : item))} className="rounded-lg bg-white/10 p-2 text-white"><RotateCw className="h-4 w-4" /></button>
-                      {availablePages.length > 0 && <select aria-label={"החלף עמוד " + (index + 1)} value="" onChange={(event) => replacePage(index, event.target.value)} className="max-w-32 rounded-lg border border-white/10 bg-slate-800 px-2 py-2 text-xs text-white">
-                        <option value="">החלף בדף שהוסר…</option>
-                        {availablePages.map((candidate) => (
-                          <option key={candidate.key} value={candidate.key}>{candidate.fileName} · {candidate.pageNumber}</option>
-                        ))}
-                      </select>}
                       <button type="button" onClick={() => setPages((current) => current.filter((item) => item.key !== page.key))} className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"><X className="h-4 w-4" /> הסר</button>
                     </div>
                   </div>
@@ -199,32 +191,13 @@ export function ScannerPageReview({
                   ))}
                 </div>
               )}
-              {availablePages.length > 0 && (
-                <section className="mt-6 rounded-2xl border border-dashed border-white/20 bg-white/[0.03] p-4">
-                  <h3 className="mb-3 text-sm font-bold text-white">עמודים זמינים להוספה</h3>
-                  <div className="flex flex-wrap gap-2">
-                    {availablePages.map((candidate) => (
-                      <button
-                        key={candidate.key}
-                        type="button"
-                        onClick={() => setPages((current) => [...current, candidate])}
-                        disabled={submitting || pages.length >= 200}
-                        className="inline-flex items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-100 hover:bg-emerald-500/20 disabled:opacity-40"
-                      >
-                        <Plus className="h-4 w-4" />
-                        {candidate.fileName} · עמוד {candidate.pageNumber}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
             </>
           )}
         </div>
         <footer className="flex flex-col gap-3 border-t border-white/10 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm text-slate-300">{pages.length} עמודים בבחירה</span>
-            <button type="button" onClick={onScanMore} disabled={submitting || loading || allPages.length >= 200} className="flex items-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">
+            <button type="button" onClick={onScanMore} disabled={submitting || loading || capturedPageCount >= 200} className="flex items-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">
               <Plus className="h-4 w-4" /> סרוק דפים נוספים
             </button>
           </div>
@@ -252,9 +225,9 @@ export function ScannerPageReview({
         </footer>
       </section>
       {previewPage && (
-        <ScanModal title={"עמוד " + (previewIndex + 1)} wide onClose={() => setPreviewKey(null)}>
-          <div className="relative mt-3 h-[76dvh] w-full overflow-hidden rounded-lg bg-white [container-type:size]">
-            <ScanPageImage page={previewPage} label={"תצוגה מוגדלת של עמוד " + (previewIndex + 1)} />
+        <ScanModal title={"עמוד " + (previewIndex + 1)} fitContent onClose={() => setPreviewKey(null)}>
+          <div className="mt-3">
+            <ScanPageImage key={previewPage.key} page={previewPage} enlarged label={"תצוגה מוגדלת של עמוד " + (previewIndex + 1)} />
           </div>
         </ScanModal>
       )}

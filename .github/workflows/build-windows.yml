@@ -70,6 +70,7 @@ jobs:
           . ([scriptblock]::Create($converter.Extent.Text))
 
           Add-Type -AssemblyName System.Drawing
+          Add-Type -Path "electron/ScanDeskew.cs" -ReferencedAssemblies System.Drawing.dll
           $fixture = Join-Path $env:RUNNER_TEMP "wia-bmp.img"
           $jpeg = Join-Path $env:RUNNER_TEMP "wia-output.jpg"
           $copied = Join-Path $env:RUNNER_TEMP "wia-unchanged.jpg"
@@ -103,6 +104,31 @@ jobs:
           } finally {
             $scaledImage.Dispose()
           }
+          $skewed = Join-Path $env:RUNNER_TEMP "wia-skewed.bmp"
+          $straightened = Join-Path $env:RUNNER_TEMP "wia-straightened.jpg"
+          $bitmap = [System.Drawing.Bitmap]::new(600, 800)
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          try {
+            $graphics.Clear([System.Drawing.Color]::White)
+            $graphics.RotateTransform(2)
+            for ($row = 100; $row -lt 700; $row += 60) {
+              $graphics.FillRectangle([System.Drawing.Brushes]::Black, 90, $row, 440, 4)
+            }
+            $bitmap.Save($skewed, [System.Drawing.Imaging.ImageFormat]::Bmp)
+            if ([Math]::Abs([ScanDeskew]::EstimateAngle($bitmap) - 2) -gt 0.5) {
+              throw "The skewed scan fixture was not recognized."
+            }
+          } finally {
+            $graphics.Dispose()
+            $bitmap.Dispose()
+          }
+          Save-ScanJpeg $skewed $straightened
+          $corrected = [System.Drawing.Image]::FromFile($straightened)
+          try {
+            if ([ScanDeskew]::EstimateAngle($corrected) -ne 0 -or $corrected.Width -ne 600 -or $corrected.Height -ne 800) {
+              throw "Deskew should straighten the image without changing its page dimensions."
+            }
+          } finally { $corrected.Dispose() }
           Write-Host "Windows WIA scanner script passed syntax and image conversion checks."
 
       - name: Set a unique application version for this build
@@ -157,7 +183,7 @@ jobs:
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
           try {
             $names = @($archive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") })
-            foreach ($requiredEntry in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs", "resources/app/electron/wia-scan.ps1")) {
+            foreach ($requiredEntry in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs", "resources/app/electron/wia-scan.ps1", "resources/app/electron/ScanDeskew.cs")) {
               if ($names -notcontains $requiredEntry) { throw "ZIP is missing required entry: $requiredEntry" }
             }
             if ($archive.Entries.Count -lt 20) { throw "ZIP does not look like a complete application folder: only $($archive.Entries.Count) entries found" }

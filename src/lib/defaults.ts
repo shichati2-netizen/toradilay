@@ -55,6 +55,7 @@ export const DEFAULT_CONFIG: KioskConfig = {
   autoDetectRemovableDrive: true,
   limitToDEOnly: false,
   kioskLockFullscreen: false,
+  scannerDeviceIds: [],
   registrationEnabled: false,
   spreadsheetId: DEFAULT_SPREADSHEET_ID,
   personalCodeSpreadsheetId: DEFAULT_PERSONAL_CODE_SPREADSHEET_ID,
@@ -317,6 +318,9 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     ),
     limitToDEOnly: bool(r.limitToDEOnly, d.limitToDEOnly),
     kioskLockFullscreen: bool(r.kioskLockFullscreen, d.kioskLockFullscreen),
+    scannerDeviceIds: Array.isArray(r.scannerDeviceIds)
+      ? [...new Set(r.scannerDeviceIds.filter((id) => typeof id === "string" && id.length > 0 && id.length <= 512))]
+      : d.scannerDeviceIds,
     registrationEnabled: bool(r.registrationEnabled, d.registrationEnabled),
     spreadsheetId: extractGoogleId(str(r.spreadsheetId, d.spreadsheetId, 200)).replace(
       /[^A-Za-z0-9_-]/g,

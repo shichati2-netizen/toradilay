@@ -237,24 +237,21 @@ export function StudentFilesScreen({
             </FxButton>
           )}
           {activeFolder === "handwriting" && (
-            <div className="relative">
-              <FxButton
-                variant="emerald"
-                onClick={() => setScanMenuOpen((open) => !open)}
-                className="h-12 px-4 text-sm"
-                aria-expanded={scanMenuOpen}
-                aria-haspopup="menu"
-              >
+            <div className="flex flex-wrap items-center gap-2">
+              <FxButton variant="emerald" onClick={() => setScanMenuOpen((open) => !open)}
+                className="h-12 px-4 text-sm" aria-expanded={scanMenuOpen}>
                 <PenLine className="h-4 w-4" /><span>סרוק קבצים</span>
               </FxButton>
               {scanMenuOpen && (
-                <div role="menu" className="absolute end-0 top-full z-50 mt-2 min-w-48 overflow-hidden rounded-2xl border border-white/15 bg-slate-950 p-1.5 shadow-2xl">
-                  <button type="button" role="menuitem" onClick={() => { setScanMenuOpen(false); onScanNew(); }} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-right text-sm font-bold text-white transition hover:bg-white/10">
+                <div role="group" aria-label="אפשרויות סריקה" className="flex items-center gap-2">
+                  <FxButton variant="ghost" onClick={() => { setScanMenuOpen(false); onScanNew(); }}
+                    className="h-12 px-3 text-sm">
                     <FileText className="h-4 w-4 text-emerald-300" /><span>סריקה חדשה</span>
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => { setScanMenuOpen(false); onScanProofread(); }} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-right text-sm font-bold text-white transition hover:bg-white/10">
-                    <PenLine className="h-4 w-4 text-amber-300" /><span>הגהה</span>
-                  </button>
+                  </FxButton>
+                  <FxButton variant="ghost" onClick={() => { setScanMenuOpen(false); onScanProofread(); }}
+                    className="h-12 px-3 text-sm">
+                    <PenLine className="h-4 w-4 text-amber-300" /><span>סריקת הגהה</span>
+                  </FxButton>
                 </div>
               )}
             </div>
@@ -368,6 +365,11 @@ export function StudentFilesScreen({
                 const previewUrl =
                   "/api/transcription/handwriting-preview?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
                 const menuOpen = printMenuDocumentId === group.key;
+                const printOptions = [
+                  { file: group.wordFile, label: "רגילה (Word)" },
+                  { file: group.scanPdf, label: "סריקה מקורית (PDF)" },
+                  { file: group.proofreadPdf, label: "הגהה (PDF)" },
+                ].filter((option) => option.file);
                 return (
                   <article key={group.key} className="panel flex h-full select-none flex-col rounded-3xl p-4">
                     <div className="mb-3 flex items-start gap-3">
@@ -395,26 +397,30 @@ export function StudentFilesScreen({
                       </div>
                     </div>
                     <div className="mt-auto grid grid-cols-2 gap-2.5">
-                      <div className="relative">
-                        <FxButton variant="navy" disabled={handwritingPrintingId !== null} onClick={() => {
-                          if (group.wordFile || group.proofreadPdf || group.scanPdf) setPrintMenuDocumentId(menuOpen ? null : group.key);
+                      <FxButton variant="navy" disabled={handwritingPrintingId !== null}
+                        aria-expanded={printOptions.length ? menuOpen : undefined}
+                        onClick={() => {
+                          if (printOptions.length) setPrintMenuDocumentId(menuOpen ? null : group.key);
                           else onPrintHandwriting(group.activeFile);
                         }} className="h-12 w-full px-2 text-[13px] leading-tight">
-                          {handwritingPrintingId ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Printer className="h-4 w-4 shrink-0" />}
-                          <span>הדפסה</span>
-                        </FxButton>
-                        {menuOpen && (
-                          <div className="absolute bottom-full z-30 mb-2 w-56 overflow-hidden rounded-xl border border-white/15 bg-slate-900 p-1 shadow-2xl">
-                            <button type="button" disabled={!group.wordFile} onClick={() => { setPrintMenuDocumentId(null); if (group.wordFile) onPrintHandwriting(group.wordFile); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10 disabled:opacity-40">הדפסה רגילה (Word)</button>
-                            {group.scanPdf && <button type="button" onClick={() => { setPrintMenuDocumentId(null); if (group.scanPdf) onPrintHandwriting(group.scanPdf); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10">סריקה מקורית (PDF)</button>}
-                            <button type="button" disabled={!group.proofreadPdf} onClick={() => { setPrintMenuDocumentId(null); if (group.proofreadPdf) onPrintHandwriting(group.proofreadPdf); }} className="w-full rounded-lg px-3 py-2.5 text-right text-xs font-bold text-white hover:bg-white/10 disabled:opacity-40">הדפסת הגהה (PDF)</button>
-                          </div>
-                        )}
-                      </div>
+                        {handwritingPrintingId ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Printer className="h-4 w-4 shrink-0" />}
+                        <span>הדפסה</span>
+                      </FxButton>
                       <FxButton variant={group.wordFile && handwritingCopiedIds.has(group.wordFile.id) ? "done" : "emerald"} disabled={!group.wordFile || handwritingCopyingId === group.wordFile.id} onClick={() => group.wordFile && onCopyHandwriting(group.wordFile)} className="h-12 px-2 text-[13px] leading-tight" title={"העתק קובץ Word לדיסק און קי (כונן " + targetDriveLetter + ":)"}>
                         {group.wordFile && handwritingCopyingId === group.wordFile.id ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Usb className="h-4 w-4 shrink-0" />}
                         <span>{group.wordFile && handwritingCopiedIds.has(group.wordFile.id) ? "הועתק" : "העתק Word ל-USB"}</span>
                       </FxButton>
+                      {menuOpen && (
+                        <div role="group" aria-label="אפשרויות הדפסה" className="col-span-2 flex gap-2">
+                          {printOptions.map(({ file, label }) => file && (
+                            <FxButton key={label} variant="navy" disabled={handwritingPrintingId !== null}
+                              onClick={() => { setPrintMenuDocumentId(null); onPrintHandwriting(file); }}
+                              className="min-h-10 min-w-0 flex-1 px-1 py-2 text-xs leading-tight">
+                              {label}
+                            </FxButton>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </article>
                 );

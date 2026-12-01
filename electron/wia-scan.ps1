@@ -18,26 +18,18 @@ function Set-WiaProperty($bag, [int]$id, $value) {
   return $false
 }
 function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 100, [int]$FrameIndex = 0) {
-  $header = New-Object byte[] 3
-  $stream = [System.IO.File]::OpenRead($Source)
-  try {
-    $length = $stream.Read($header, 0, $header.Length)
-  } finally {
-    $stream.Dispose()
-  }
-  if ($ScalePercent -eq 100 -and $length -eq 3 -and $header[0] -eq 255 -and $header[1] -eq 216 -and $header[2] -eq 255) {
-    Move-Item -LiteralPath $Source -Destination $Target
-    return
-  }
-
-  Add-Type -AssemblyName System.Drawing
   $bitmap = [System.Drawing.Image]::FromFile($Source)
   try {
     if ($FrameIndex -gt 0) {
       [void]$bitmap.SelectActiveFrame([System.Drawing.Imaging.FrameDimension]::Page, $FrameIndex)
     }
-    if ($ScalePercent -eq 100) {
-      $bitmap.Save($Target, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    $angle = [ScanDeskew]::EstimateAngle($bitmap)
+    if ($ScalePercent -eq 100 -and $angle -eq 0) {
+      if ($bitmap.RawFormat.Guid -eq [System.Drawing.Imaging.ImageFormat]::Jpeg.Guid) {
+        Copy-Item -LiteralPath $Source -Destination $Target
+      } else {
+        $bitmap.Save($Target, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+      }
       return
     }
     $canvas = [System.Drawing.Bitmap]::new($bitmap.Width, $bitmap.Height)
@@ -46,11 +38,18 @@ function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 10
       try {
         $graphics.Clear([System.Drawing.Color]::White)
         $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-        $width = [int][Math]::Round($bitmap.Width * $ScalePercent / 100)
-        $height = [int][Math]::Round($bitmap.Height * $ScalePercent / 100)
-        $x = [int][Math]::Floor(($bitmap.Width - $width) / 2)
-        $y = [int][Math]::Floor(($bitmap.Height - $height) / 2)
-        $graphics.DrawImage($bitmap, [System.Drawing.Rectangle]::new($x, $y, $width, $height))
+        $factor = $ScalePercent / 100.0
+        if ($angle -ne 0) {
+          $radians = [Math]::Abs($angle) * [Math]::PI / 180
+          $rotatedWidth = $bitmap.Width * [Math]::Cos($radians) + $bitmap.Height * [Math]::Sin($radians)
+          $rotatedHeight = $bitmap.Height * [Math]::Cos($radians) + $bitmap.Width * [Math]::Sin($radians)
+          $factor *= [Math]::Min($bitmap.Width / $rotatedWidth, $bitmap.Height / $rotatedHeight)
+        }
+        $width = [single]($bitmap.Width * $factor)
+        $height = [single]($bitmap.Height * $factor)
+        $graphics.TranslateTransform($bitmap.Width / 2.0, $bitmap.Height / 2.0)
+        $graphics.RotateTransform(-$angle)
+        $graphics.DrawImage($bitmap, [System.Drawing.RectangleF]::new(-$width / 2, -$height / 2, $width, $height))
       } finally { $graphics.Dispose() }
       $canvas.Save($Target, [System.Drawing.Imaging.ImageFormat]::Jpeg)
     } finally { $canvas.Dispose() }
@@ -93,53 +92,73 @@ try {
   if ($null -eq $info) { throw "הסורק שנבחר אינו מחובר או אינו זמין." }
   $device = $info.Connect()
   if ($device.Items.Count -lt 1) { throw "הסורק לא הציג מקור סריקה זמין." }
-  $item = $device.Items.Item(1)
+  Add-Type -AssemblyName System.Drawing
+  Add-Type -Path (Join-Path $PSScriptRoot "ScanDeskew.cs") -ReferencedAssemblies System.Drawing.dll
   $duplexRequested = ($Duplex -eq "true")
-  $feederEnabled = $false
-  $duplexEnabled = $false
-  $itemHandling = $null
-  if ($duplexRequested) {
-    $feeder = Find-WiaFeeder $device.Items
-    if ($null -ne $feeder) {
-      $item = $feeder
-      $itemHandling = Get-WiaProperty $item.Properties 3088
-    }
-  }
+  $feeder = Find-WiaFeeder $device.Items
+  $item = $device.Items.Item(1)
+  if ($null -ne $feeder) { $item = $feeder }
   $props = $item.Properties
-  [void](Set-WiaProperty $props 6147 300)
-  [void](Set-WiaProperty $props 6148 300)
-  $handling = $itemHandling
-  if ($null -eq $handling) { $handling = Get-WiaProperty $device.Properties 3088 }
+  $handling = Get-WiaProperty $props 3088
+  $itemHandling = $null -ne $handling
+  if (-not $itemHandling) { $handling = Get-WiaProperty $device.Properties 3088 }
+  $feederEnabled = $null -ne $feeder
   if ($null -ne $handling) {
+    # WIA 2 feeder item: FRONT_ONLY or DUPLEX. Legacy device: FEEDER, optionally with DUPLEX.
+    $desired = if ($itemHandling) { 32 } else { 1 }
+    if ($duplexRequested) { $desired = if ($itemHandling) { 4 } else { 5 } }
     try {
-      $desired = 1
-      if ($duplexRequested) {
-        $desired = 5 # Legacy device-level flags: FEEDER | DUPLEX.
-        if ($null -ne $itemHandling) { $desired = 4 } # Feeder item is already the selected source.
-      }
       $handling.Value = $desired
-      if ($duplexRequested -and (([int]$handling.Value -band 4) -eq 0)) { throw "הדרייבר לא הפעיל את מצב הסריקה הדו-צדדית." }
+      if ($duplexRequested -and (([int]$handling.Value -band 4) -eq 0)) { throw "הדרייבר לא אישר סריקה דו-צדדית." }
       $feederEnabled = $true
-      $duplexEnabled = $duplexRequested
     } catch {
       if ($duplexRequested) { throw ("לא ניתן להפעיל סריקה דו-צדדית דרך WIA: " + $_.Exception.Message) }
+      if (([int]$handling.Value -band 4) -ne 0) { throw "הדרייבר לא עבר למצב סריקה חד-צדדית." }
     }
   } elseif ($duplexRequested) {
     throw "הסורק אינו מדווח על תמיכה בהגדרת דו-צדדי דרך WIA."
   }
+
+  $bmp = "{B96B3CAB-0728-11D3-9D7B-0000F81EF32E}"
+  $tiff = "{B96B3CB1-0728-11D3-9D7B-0000F81EF32E}"
   $format = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"
-  if ($duplexEnabled) { $format = "{00000000-0000-0000-0000-000000000000}" }
+  if ($duplexRequested) {
+    # Preserve the driver's default scan geometry. Request both sides of each sheet.
+    $pageProps = if ($itemHandling) { $props } else { $device.Properties }
+    if (-not (Set-WiaProperty $pageProps 3096 2)) {
+      [void](Set-WiaProperty $pageProps 3096 0)
+    }
+    $format = $bmp
+    try {
+      if (@($item.Formats) -contains $tiff) { $format = $tiff }
+    } catch {}
+  } else {
+    [void](Set-WiaProperty $props 6147 300)
+    [void](Set-WiaProperty $props 6148 300)
+  }
   $files = @()
   $maxPages = 200
   while ($files.Count -lt $maxPages) {
     $page = $files.Count + 1
     try {
-      $image = $item.Transfer($format)
+      try {
+        $image = $item.Transfer($format)
+      } catch {
+        $cause = $_.Exception
+        while ($cause.InnerException) { $cause = $cause.InnerException }
+        # E_INVALIDARG can occur when a driver advertises TIFF but rejects the format.
+        if ($duplexRequested -and $page -eq 1 -and $format -eq $tiff -and $cause.HResult -eq [int]0x80070057) {
+          $format = $bmp
+          $image = $item.Transfer($format)
+        } else {
+          throw
+        }
+      }
     } catch {
       $cause = $_.Exception
       while ($cause.InnerException) { $cause = $cause.InnerException }
       if ($feederEnabled -and $files.Count -gt 0 -and $cause.HResult -eq [int]0x80210003) { break }
-      throw ("הסריקה נעצרה בעמוד {0}: {1}" -f $page, $cause.Message)
+      throw ("הסריקה נעצרה בעמוד {0} (WIA 0x{1:X8}): {2}" -f $page, $cause.HResult, $cause.Message)
     }
 
     $rawPath = Join-Path $OutputDirectory ("raw-{0:D3}.img" -f $page)
@@ -150,8 +169,7 @@ try {
     }
     try {
       $frameCount = 1
-      if ($duplexEnabled) {
-        Add-Type -AssemblyName System.Drawing
+      if ($duplexRequested) {
         $capture = [System.Drawing.Image]::FromFile($rawPath)
         try {
           $pageDimension = [System.Drawing.Imaging.FrameDimension]::Page
@@ -175,7 +193,10 @@ try {
     if (-not $feederEnabled) { break }
   }
   if ($files.Count -eq 0) { throw "לא התקבלו עמודים מהסורק." }
-  @{ ok = $true; files = $files; duplex = $duplexEnabled; scaleApplied = ($Scale -ne 100); scale = $Scale } | ConvertTo-Json -Depth 5 -Compress
+  if ($duplexRequested -and $files.Count % 2 -ne 0) {
+    throw ("מנהל ההתקן החזיר {0} צדדים בלבד בסריקה דו-צדדית. ודא שבמנהל ההתקן לא מופעל דילוג על דפים ריקים." -f $files.Count)
+  }
+  @{ ok = $true; files = $files; duplex = $duplexRequested; scaleApplied = ($Scale -ne 100); scale = $Scale } | ConvertTo-Json -Depth 5 -Compress
 } catch {
   @{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Depth 4 -Compress
   exit 0

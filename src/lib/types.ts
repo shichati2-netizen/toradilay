@@ -68,6 +68,7 @@ export interface KioskConfig {
   autoDetectRemovableDrive: boolean;
   limitToDEOnly: boolean;
   kioskLockFullscreen: boolean;
+  scannerDeviceIds: string[];
   /** רישום תלמידים חדשים לגיליון Google Sheets מתוך העמדה */
   registrationEnabled: boolean;
   /** מזהה גיליון Google Sheets לרישום תלמידים */

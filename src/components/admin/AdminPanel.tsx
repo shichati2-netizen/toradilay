@@ -13,6 +13,7 @@ import {
   Lock,
   Mic,
   Settings2,
+  ScanLine,
   Sparkles,
   Terminal,
   X,
@@ -32,11 +33,12 @@ import { DriveTab } from "./DriveTab";
 import { EffectsTab } from "./EffectsTab";
 import { GeneralTab } from "./GeneralTab";
 import { GoogleTab } from "./GoogleTab";
+import { ScannerTab } from "./ScannerTab";
 import { SetupTab } from "./SetupTab";
 import { StatsTab } from "./StatsTab";
 import { TranscriptionTab } from "./TranscriptionTab";
 
-type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "general" | "stats" | "setup";
+type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "general" | "stats" | "setup";
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "effects", label: "אפקטים ועיצוב", icon: Sparkles },
@@ -44,6 +46,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "google", label: "חשבון Google ודרייב", icon: Cloud },
   { id: "registration", label: "רישום תלמידים", icon: FileSpreadsheet },
   { id: "transcription", label: "תמלול קולי וכתבי יד", icon: Mic },
+  { id: "scanner", label: "סורקים", icon: ScanLine },
   { id: "general", label: "כללי ומיתוג", icon: Settings2 },
   { id: "stats", label: "סטטיסטיקה ויומן", icon: BarChart3 },
   { id: "setup", label: "עמדה ויציאה", icon: Terminal },
@@ -313,6 +316,7 @@ export function AdminPanel({
                       />
                     )}
                     {tab === "transcription" && pin && <TranscriptionTab pin={pin} />}
+                    {tab === "scanner" && <ScannerTab selectedIds={draft.scannerDeviceIds} onChange={(scannerDeviceIds) => update({ scannerDeviceIds })} />}
                     {tab === "general" && (
                       <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} />
                     )}
