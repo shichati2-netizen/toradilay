@@ -157,7 +157,8 @@ export async function POST(req: Request) {
       fileNames: attachments.map((item) => item.filename),
       purpose: isProofread ? "proofread" : "initial",
       targetFileId: isProofread ? proofreadTargetFileId : undefined,
-      targetFileName: isProofread ? documentName : undefined,
+      // Keep the same stable base name in the local request ledger and Apps Script.
+      targetFileName: documentName,
     });
 
     const response = await fetch(config.transcriptionAppsScriptUrl, {
