@@ -38,5 +38,6 @@ assert.ok(appsScript.includes("purpose: purpose"), "Apps Script must persist req
 assert.ok(appsScript.includes("targetFileId: targetFileId"), "Apps Script must persist target file ID");
 assert.ok(appsScript.includes("targetFileName: targetFileName"), "Apps Script must persist target file name");
 assert.ok(appsScript.includes("if (value.request && typeof value.request === 'object')"), "Request metadata must be stored only when supplied");
+assert.ok(appsScript.includes("existingRequest"), "Request metadata must survive later OCR status updates");
 
 console.log("Scanner integration invariants validated.");
