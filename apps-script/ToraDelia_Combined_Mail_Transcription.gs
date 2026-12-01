@@ -1091,6 +1091,9 @@ function handleTranscriptionSend_(body, archiveScan) {
         !/^[A-Za-z0-9_-]{10,200}$/.test(folderId) || attachmentsInput.length !== 1)) {
       return transcriptionJsonOutput_({ ok: false, error: 'פרטי הסריקה המאושרת אינם תקינים.' });
     }
+    if (archiveScan && !recipient) {
+      return transcriptionJsonOutput_({ ok: false, error: 'כתובת היעד לסריקות כתב יד אינה תקינה.' });
+    }
     // Pass the configured destination address directly to GmailApp without rewriting it.
     if (attachmentsInput.length < 1 || attachmentsInput.length > 20) {
       return transcriptionJsonOutput_({ ok: false, error: 'יש לצרף בין קובץ אחד ל-20 קבצים.' });
@@ -1101,13 +1104,16 @@ function handleTranscriptionSend_(body, archiveScan) {
     const archiveKey = 'TORADELIA_SCAN_ARCHIVE_' + requestId;
     let archivedFileId = archiveScan ? properties.getProperty(archiveKey) : '';
     const existing = properties.getProperty(sentKey);
-    if (existing) {
+    const sentRecipient = archiveScan && existing && existing.charAt(0) === '{'
+      ? JSON.parse(existing).recipient : recipient;
+    if (existing && (!archiveScan || archivedFileId)) {
       return transcriptionJsonOutput_({
         ok: true,
         duplicate: true,
         requestId: requestId,
         archivedFileId: archivedFileId || undefined,
-        status: 'pending'
+        status: 'pending',
+        recipient: sentRecipient
       });
     }
 
@@ -1141,27 +1147,41 @@ function handleTranscriptionSend_(body, archiveScan) {
     const subject = '';
     const bodyText = '';
 
-    if (archiveScan && !archivedFileId) {
-      archivedFileId = saveApprovedScan_(folderId, requestId, targetFileName, purpose, attachments[0]);
-      properties.setProperty(archiveKey, archivedFileId);
+    if (!existing) {
+      const gmailSendStartedAt = Date.now();
+      Logger.log('ToraDelia mail send started: request=' + requestId + ', recipient=' + recipient +
+        ', fileCount=' + attachments.length + ', totalBytes=' + totalBytes);
+      try {
+        GmailApp.sendEmail(recipient, subject, bodyText, {
+          attachments: attachments,
+          name: 'שיחתי'
+        });
+      } catch (error) {
+        if (!archiveScan) throw error;
+        throw new Error('Gmail לא אישר שליחה לכתובת ' + recipient + '. ' +
+          (error && error.message ? error.message : String(error)));
+      }
+      const sentAt = new Date().toISOString();
+      properties.setProperty(sentKey, archiveScan ? JSON.stringify({ recipient: recipient, sentAt: sentAt }) : sentAt);
+      Logger.log('ToraDelia mail send completed: request=' + requestId +
+        ', recipient=' + recipient + ', elapsedMs=' + (Date.now() - gmailSendStartedAt));
     }
 
-    const gmailSendStartedAt = Date.now();
-    Logger.log(
-      'ToraDelia mail send started: request=' + requestId +
-      ', fileCount=' + attachments.length +
-      ', totalBytes=' + totalBytes
-    );
-    GmailApp.sendEmail(recipient, subject, bodyText, {
-      attachments: attachments,
-      name: 'שיחתי'
-    });
-    Logger.log(
-      'ToraDelia mail send completed: request=' + requestId +
-      ', elapsedMs=' + (Date.now() - gmailSendStartedAt)
-    );
+    if (archiveScan && !archivedFileId) {
+      try {
+        archivedFileId = saveApprovedScan_(folderId, requestId, targetFileName, purpose, attachments[0]);
+        properties.setProperty(archiveKey, archivedFileId);
+      } catch (error) {
+        Logger.log('ToraDelia scan archive failed: request=' + requestId + ', error=' + error);
+        return transcriptionJsonOutput_({
+          ok: false,
+          requestId: requestId,
+          error: 'המייל נשלח לכתובת ' + sentRecipient +
+            ', אבל השמירה ב־Drive נכשלה. לחץ שוב על שלח עם אותה בחירת דפים ושם מסמך כדי להשלים את השמירה.'
+        });
+      }
+    }
 
-    properties.setProperty(sentKey, new Date().toISOString());
     saveTranscriptionReplyStatus_(requestId, {
       status: 'pending',
       savedFileNames: [],
@@ -1175,7 +1195,7 @@ function handleTranscriptionSend_(body, archiveScan) {
         folderName: folderName,
         targetFileId: targetFileId,
         targetFileName: targetFileName,
-        recipient: recipient,
+        recipient: sentRecipient,
         createdAt: new Date().toISOString()
       }
     });
@@ -1184,7 +1204,7 @@ function handleTranscriptionSend_(body, archiveScan) {
       requestId: requestId,
       status: 'pending',
       archivedFileId: archivedFileId || undefined,
-      recipient: recipient
+      recipient: sentRecipient
     });
   } catch (error) {
     return transcriptionJsonOutput_({
