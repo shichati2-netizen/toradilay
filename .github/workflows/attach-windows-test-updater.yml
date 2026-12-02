@@ -1,0 +1,34 @@
+name: Attach Windows test updater setup
+on:
+  push:
+    branches: [test/windows-delta-delivery]
+    paths: [.github/workflows/attach-windows-test-updater.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package the one-time setup launcher
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          source = Path("windows-test-updater")
+          files = ("Enable-Test-Update.cmd", "Enable-Test-Update.ps1", "portable-update.cjs", "portable-update.ps1")
+          output = "Kinyan-Daat-Enable-Test-Update-563.zip"
+          with ZipFile(output, "x", compression=ZIP_DEFLATED) as archive:
+              for name in files:
+                  archive.write(source / name, name)
+          with ZipFile(output) as archive:
+              assert archive.testzip() is None and tuple(archive.namelist()) == files
+          PY
+      - name: Attach setup ZIP to the existing test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_REPO: ${{ github.repository }}
+        run: gh release upload portable-test-update-v1.0.567-1 Kinyan-Daat-Enable-Test-Update-563.zip --repo "$APP_REPO"
