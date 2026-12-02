@@ -193,11 +193,7 @@ export function copyToTarget(
 }
 
 /** חיפוש תיקיית תלמיד בכוננים מקומיים / דיסק און קי (גיבוי כשהדרייב לא זמין) */
-export async function searchLocalFolder(
-  cleanId: string,
-  cfg: TargetCfg,
-  studentName?: string,
-): Promise<{ folderName: string; files: KioskFile[] } | null> {
+function findLocalStudentFolder(cleanId: string, cfg: TargetCfg, studentName?: string): string | null {
   const folder = cfg.targetFolderName;
   const candidatePaths: string[] = [];
 
@@ -239,27 +235,7 @@ export async function searchLocalFolder(
       const dir = dirById || dirByName;
       if (!dir) continue;
 
-      const dirPath = path.join(searchPath, dir.name);
-      const files: KioskFile[] = fs
-        .readdirSync(dirPath, { withFileTypes: true })
-        .filter((f) => f.isFile())
-        .map((f) => {
-          const full = path.join(dirPath, f.name);
-          const st = fs.statSync(full);
-          const id = registerLocalFile(full, f.name);
-          return toKioskFile({
-            id,
-            name: f.name,
-            mimeType: isWordItem(f.name, "")
-              ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              : /\.pdf$/i.test(f.name)
-                ? "application/pdf"
-                : "application/octet-stream",
-            size: st.size,
-            modifiedTime: st.mtime.toISOString(),
-          });
-        });
-      return { folderName: dir.name, files };
+      return path.join(searchPath, dir.name);
     } catch (err) {
       console.warn("[local-search] error in", searchPath, err);
     }
@@ -267,6 +243,42 @@ export async function searchLocalFolder(
   return null;
 }
 
+export function isLocalAudioFileForStudent(fileId: string, studentId: string, cfg: TargetCfg): boolean {
+  const file = getRegisteredLocalFile(fileId);
+  if (!file) return false;
+  const folder = findLocalStudentFolder(studentId, cfg);
+  return Boolean(folder && path.dirname(file.path) === folder);
+}
+
+export async function searchLocalFolder(
+  cleanId: string,
+  cfg: TargetCfg,
+  studentName?: string,
+): Promise<{ folderName: string; files: KioskFile[] } | null> {
+  const folder = findLocalStudentFolder(cleanId, cfg, studentName);
+  if (!folder) return null;
+  try {
+    const files = fs.readdirSync(folder, { withFileTypes: true })
+      .filter((file) => file.isFile())
+      .map((file) => {
+        const full = path.join(folder, file.name);
+        const stat = fs.statSync(full);
+        return toKioskFile({
+          id: registerLocalFile(full, file.name),
+          name: file.name,
+          mimeType: isWordItem(file.name, "")
+            ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            : /\.pdf$/i.test(file.name) ? "application/pdf" : "application/octet-stream",
+          size: stat.size,
+          modifiedTime: stat.mtime.toISOString(),
+        });
+      });
+    return { folderName: path.basename(folder), files };
+  } catch (error) {
+    console.warn("[local-search] error in", folder, error);
+    return null;
+  }
+}
 
 /** חיפוש תיקיית כתב יד מקומית לפי שם מלא, בנפרד מנתיב התמלול הקולי. */
 export function searchLocalHandwritingFolder(

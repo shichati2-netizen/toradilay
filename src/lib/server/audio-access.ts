@@ -1,5 +1,5 @@
 import { matchStudentFolder, scrapeFolder } from "./drive";
-import { searchLocalFolder } from "./drives";
+import { isLocalAudioFileForStudent } from "./drives";
 import { isAudioAccessAllowed } from "./settings";
 import type { StoredConfig } from "@/lib/types";
 
@@ -17,6 +17,5 @@ export async function canOpenAudioFile(studentId: string, fileId: string, config
       return contents.files.some((file) => file.id === fileId);
     }
   }
-  const local = await searchLocalFolder(studentId, config);
-  return local?.files.some((file) => file.id === fileId) ?? false;
+  return isLocalAudioFileForStudent(fileId, studentId, config);
 }
