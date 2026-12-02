@@ -203,7 +203,7 @@ jobs:
         run: npm run build:app
 
       - name: Download and verify portable SumatraPDF for PDF printing
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:')))) || (github.event_name == 'push' && github.ref == 'refs/heads/test/windows-scanner-drive')
         shell: pwsh
         run: |
           $version = "3.6.1"
@@ -222,11 +222,11 @@ jobs:
           Write-Host "Verified and staged SumatraPDF $version for bundled PDF printing."
 
       - name: Build unpacked Portable Windows application
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:')))) || (github.event_name == 'push' && github.ref == 'refs/heads/test/windows-scanner-drive')
         run: npx electron-builder --win --x64 --dir --publish never
 
       - name: Create incremental update and full portable ZIPs
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:')))) || (github.event_name == 'push' && github.ref == 'refs/heads/test/windows-scanner-drive')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -254,7 +254,7 @@ jobs:
           "UPDATE_BASE_VERSION=$($previous.Version)" >> $env:GITHUB_ENV
 
       - name: Upload both Windows ZIP artifacts
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:')))) || (github.event_name == 'push' && github.ref == 'refs/heads/test/windows-scanner-drive')
         uses: actions/upload-artifact@v4
         with:
           name: Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
