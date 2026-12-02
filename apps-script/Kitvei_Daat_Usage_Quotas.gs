@@ -3,6 +3,9 @@ const KD_QUOTA_REPORT = 'KD_QUOTA_REPORT_ID_V1';
 const KD_QUOTA_SYNC = 'KD_QUOTA_SYNC_VERSION_V1';
 const KD_QUOTA_DETAIL = 'מכסות לפי תלמיד';
 const KD_QUOTA_MONTHLY = 'סיכום שימוש חודשי';
+const KD_QUOTA_HEADER_ROW = 7;
+const KD_SCAN_PRICE_AGOROT = 120;
+const KD_PROOF_PRICE_AGOROT = 71;
 const KD_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
   'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 
@@ -52,7 +55,7 @@ function kdStudentUsage_(master, settings, studentId) {
   const names = Object.keys(roster).filter(function(key) { return roster[key].ids.has(studentId); });
   if (names.length !== 1 || roster[names[0]].ids.size !== 1) return null;
   const month = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM');
-  const entries = master.getSheetByName(KD_QUOTA_DETAIL).getDataRange().getValues().slice(1);
+  const entries = master.getSheetByName(KD_QUOTA_DETAIL).getDataRange().getValues().slice(KD_QUOTA_HEADER_ROW);
   const rows = entries.filter(function(row) { return row[0] === month && kdName_(row[1]) === names[0]; });
   if (rows.length > 1) return null;
   const limit = settings.overrides[studentId] || settings.personal;
@@ -246,7 +249,7 @@ function kdSyncUsage_(props, settings) {
   const rosterHash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify([rosterKey, settings])));
   const currentMonth = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM');
   const reportIdHint = props.getProperty(KD_QUOTA_REPORT);
-  const version = [settings.sourceId, source.getLastUpdated().getTime(), master.getId(), rosterHash, currentMonth, '2'].join(':');
+  const version = [settings.sourceId, source.getLastUpdated().getTime(), master.getId(), rosterHash, currentMonth, '3'].join(':');
   if (props.getProperty(KD_QUOTA_SYNC) === version && master.getSheetByName(KD_QUOTA_DETAIL) &&
       master.getSheetByName(KD_QUOTA_MONTHLY) && reportIdHint) return master;
   let tempId;
@@ -321,30 +324,48 @@ function kdSyncUsage_(props, settings) {
       proof.limit, proof.remaining, proof.percent / 100, scanReached, proofReached, unlinked]));
   });
   if (parsed.overall) summaries.push(['סה״כ לפי קובץ המקור'].concat(parsed.overall, Array(9).fill('')));
+  const current = summaries.find(function(row) { return row[0] === currentMonth; });
   [master, report].forEach(function(book) {
-    kdWriteUsageReport_(book, KD_QUOTA_DETAIL, details, [10, 13]);
-    kdWriteUsageReport_(book, KD_QUOTA_MONTHLY, summaries, [10, 13]);
-    kdWriteCurrentSummary_(book.getSheetByName(KD_QUOTA_DETAIL),
-      summaries.find(function(row) { return row[0] === currentMonth; }));
+    const detailSheet = kdWriteUsageReport_(book, KD_QUOTA_DETAIL, details, [10, 13]);
+    const monthlySheet = kdWriteUsageReport_(book, KD_QUOTA_MONTHLY, summaries, [10, 13]);
+    if (detailSheet.getMaxColumns() >= 20 &&
+        detailSheet.getRange(1, 19).getValue() === 'סיכום לחודש הנוכחי') {
+      detailSheet.getRange(1, 19, 11, 2).clear();
+    }
+    [detailSheet, monthlySheet].forEach(function(sheet) {
+      kdWriteCurrentSummary_(sheet, current);
+    });
   });
   SpreadsheetApp.flush();
   props.setProperty(KD_QUOTA_SYNC, version);
   return master;
 }
 
-function kdWriteCurrentSummary_(sheet, totals) {
-  const rows = [
-    ['סיכום לחודש הנוכחי', totals[0]], ['נתון', 'עמודים'],
-    ['סריקה · בשימוש', totals[3]], ['סריקה · מכסה מוסדית', totals[7]], ['סריקה · יתרה', totals[8]],
-    ['הגהה · בשימוש', totals[5]], ['הגהה · מכסה מוסדית', totals[10]], ['הגהה · יתרה', totals[11]],
-    ['תלמידים שמיצו סריקה', totals[13]], ['תלמידים שמיצו הגהה', totals[14]],
-    ['שורות ללא שיוך', totals[15]]
+function kdCurrentSummaryRows_(totals) {
+  const scanCost = totals[3] * KD_SCAN_PRICE_AGOROT;
+  const proofCost = totals[5] * KD_PROOF_PRICE_AGOROT;
+  return [
+    ['סיכום לחודש הנוכחי', totals[0], '', '', ''],
+    ['סוג שימוש', 'עמודים שנוצלו', 'עמודים שנותרו', 'מחיר לעמוד', 'עלות לפי שימוש'],
+    ['סריקה', totals[3], totals[8], KD_SCAN_PRICE_AGOROT / 100, scanCost / 100],
+    ['הגהה', totals[5], totals[11], KD_PROOF_PRICE_AGOROT / 100, proofCost / 100],
+    ['סה״כ לחודש', totals[3] + totals[5], totals[8] + totals[11], '', (scanCost + proofCost) / 100]
   ];
-  sheet.getRange(1, 20).setNumberFormat('@');
-  sheet.getRange(1, 19, rows.length, 2).setValues(rows);
-  sheet.getRange(1, 19, 2, 2).setBackground('#183452').setFontColor('#ffffff').setFontWeight('bold');
-  sheet.getRange(3, 19, rows.length - 2, 2).setBackground('#edf4fa');
-  sheet.setColumnWidth(19, 210).setColumnWidth(20, 118);
+}
+
+function kdWriteCurrentSummary_(sheet, totals) {
+  const rows = kdCurrentSummaryRows_(totals);
+  sheet.getRange(1, 2).setNumberFormat('@');
+  sheet.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+  sheet.getRange(1, 1, 2, 5).setBackground('#183452').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
+  sheet.getRange(3, 1, 2, 5).setBackground('#edf4fa').setFontColor('#183452');
+  sheet.getRange(5, 1, 1, 5).setBackground('#d6e7f6').setFontColor('#183452').setFontWeight('bold');
+  sheet.getRange(3, 2, 3, 2).setNumberFormat('#,##0');
+  sheet.getRange(3, 4, 3, 2).setNumberFormat('"₪" #,##0.00');
+  sheet.setRowHeight(1, 34);
+  sheet.setRowHeight(2, 33);
+  sheet.setRowHeight(6, 12);
+  sheet.setColumnWidth(1, 190);
 }
 
 function kdQuotaFlag_(percent) {
@@ -354,38 +375,44 @@ function kdQuotaFlag_(percent) {
 function kdWriteUsageReport_(book, name, rows, percentColumns) {
   const sheet = book.getSheetByName(name) || book.insertSheet(name);
   const width = rows[0].length;
-  if (sheet.getMaxRows() < rows.length) sheet.insertRowsAfter(sheet.getMaxRows(), rows.length - sheet.getMaxRows());
-  const range = sheet.getRange(1, 1, rows.length, width);
-  const previous = sheet.getLastRow();
-  sheet.getRange(1, 1, rows.length, name === KD_QUOTA_DETAIL ? 2 : 1).setNumberFormat('@');
-  range.setValues(rows.map(function(row) {
-    return row.map(function(value) {
-      return typeof value === 'string' && value.startsWith('=') ? "'" + value : value;
-    });
-  }));
-  if (previous > rows.length) sheet.getRange(rows.length + 1, 1, previous - rows.length, width).clearContent();
-  sheet.setRightToLeft(true).setFrozenRows(1);
-  sheet.getRange(1, 1, 1, width).setBackground('#183452').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
-  sheet.setRowHeight(1, 38);
-  sheet.setColumnWidths(1, width, 118);
-  sheet.setColumnWidth(name === KD_QUOTA_DETAIL ? 2 : 1, 190);
+  const header = KD_QUOTA_HEADER_ROW;
+  const firstData = header + 1;
+  const lastRow = header + rows.length - 1;
+  const requiredRows = Math.max(firstData, lastRow);
+  if (sheet.getMaxRows() < requiredRows) sheet.insertRowsAfter(sheet.getMaxRows(), requiredRows - sheet.getMaxRows());
   const existingFilter = sheet.getFilter();
   const criteria = existingFilter ? Array.from({ length: width }, function(_, index) {
     return index < existingFilter.getRange().getNumColumns() ? existingFilter.getColumnFilterCriteria(index + 1) : null;
   }) : [];
   if (existingFilter) existingFilter.remove();
-  const filter = sheet.getRange(1, 1, Math.max(2, rows.length), width).createFilter();
+
+  const previous = sheet.getLastRow();
+  const title = sheet.getRange(1, 1, header - 1, width);
+  title.clear();
+  sheet.getRange(header, 1, rows.length, name === KD_QUOTA_DETAIL ? 2 : 1).setNumberFormat('@');
+  sheet.getRange(header, 1, rows.length, width).setValues(rows.map(function(row) {
+    return row.map(function(value) {
+      return typeof value === 'string' && value.startsWith('=') ? "'" + value : value;
+    });
+  }));
+  if (previous > lastRow) sheet.getRange(lastRow + 1, 1, previous - lastRow, width).clearContent();
+  sheet.setRightToLeft(true).setFrozenRows(header);
+  sheet.getRange(header, 1, 1, width).setBackground('#183452').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
+  sheet.setRowHeight(header, 38);
+  sheet.setColumnWidths(1, width, 118);
+  sheet.setColumnWidth(name === KD_QUOTA_DETAIL ? 2 : 1, 190);
+  const filter = sheet.getRange(header, 1, Math.max(2, rows.length), width).createFilter();
   criteria.forEach(function(item, index) { if (item) filter.setColumnFilterCriteria(index + 1, item); });
   if (rows.length > 1) {
     const bands = rows.slice(1).map(function(_, index) {
       return Array(width).fill(index % 2 === 0 ? '#ffffff' : '#edf4fa');
     });
-    sheet.getRange(2, 1, rows.length - 1, width).setBackgrounds(bands);
+    sheet.getRange(firstData, 1, rows.length - 1, width).setBackgrounds(bands);
     percentColumns.forEach(function(column) {
-      sheet.getRange(2, column, rows.length - 1, 1).setNumberFormat('0%');
+      sheet.getRange(firstData, column, rows.length - 1, 1).setNumberFormat('0%');
     });
-    const cells = percentColumns.map(function(column) { return sheet.getRange(2, column, rows.length - 1, 1); });
-    if (name === KD_QUOTA_DETAIL) cells.push(sheet.getRange(2, 15, rows.length - 1, 3));
+    const cells = percentColumns.map(function(column) { return sheet.getRange(firstData, column, rows.length - 1, 1); });
+    if (name === KD_QUOTA_DETAIL) cells.push(sheet.getRange(firstData, 15, rows.length - 1, 3));
     const rules = [
       SpreadsheetApp.newConditionalFormatRule().whenNumberGreaterThanOrEqualTo(1)
         .setBackground('#f4cccc').setFontColor('#990000').setRanges(cells.slice(0, 2)).build(),
@@ -399,7 +426,10 @@ function kdWriteUsageReport_(book, name, rows, percentColumns) {
         .setBackground('#fce5cd').setFontColor('#783f04').setRanges([cells[2]]).build());
     }
     sheet.setConditionalFormatRules(rules);
+  } else {
+    sheet.setConditionalFormatRules([]);
   }
+  return sheet;
 }
 
 function syncKitveiDaatUsageQuotas() {
