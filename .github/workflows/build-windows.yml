@@ -2,14 +2,7 @@ name: Build Kitvei Daat for Windows
 
 on:
   push:
-    branches: ["**"]
-  workflow_dispatch:
-    inputs:
-      build_portable:
-        description: "Build and upload the full portable Windows ZIP"
-        required: false
-        type: boolean
-        default: false
+    branches: ["test/windows-light-edition"]
 
 permissions:
   contents: read
@@ -22,6 +15,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     permissions:
+      actions: read
       contents: write
     env:
       NEXT_TELEMETRY_DISABLED: "1"
@@ -203,7 +197,6 @@ jobs:
         run: npm run build:app
 
       - name: Download and verify portable SumatraPDF for PDF printing
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         shell: pwsh
         run: |
           $version = "3.6.1"
@@ -222,69 +215,31 @@ jobs:
           Write-Host "Verified and staged SumatraPDF $version for bundled PDF printing."
 
       - name: Build unpacked Portable Windows application
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         run: npx electron-builder --win --x64 --dir --publish never
 
-      - name: Create incremental update and full portable ZIPs
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
+      - name: Package the full Light Edition ZIP
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
-          $targetVersion = [version]($version.Replace('-', '.'))
-          $releasesJson = gh api "repos/${{ github.repository }}/releases?per_page=100"
-          if ($LASTEXITCODE -ne 0) { throw "Unable to list previous Windows releases." }
-          $previous = $releasesJson | ConvertFrom-Json | ForEach-Object {
-            if (!$_.draft -and !$_.prerelease -and $_.tag_name -match '^portable-windows-v(\d+\.\d+\.\d+-\d+)$') {
-              $baseVersion = $Matches[1]
-              $baseNumber = [version]($baseVersion.Replace('-', '.'))
-              $baseAsset = "Kinyan-Daat-Windows-v$baseVersion.zip"
-              if ($baseNumber -lt $targetVersion -and $_.assets.name -contains $baseAsset) {
-                [PSCustomObject]@{ Tag = $_.tag_name; Number = $baseNumber; Version = $baseVersion; Asset = $baseAsset }
-              }
-            }
-          } | Sort-Object -Property Number -Descending | Select-Object -First 1
-          if (!$previous) { throw "No published full Windows ZIP is available as an update baseline." }
-          $baseZip = Join-Path $env:RUNNER_TEMP $previous.Asset
-          gh release download $previous.Tag --repo "${{ github.repository }}" --pattern $previous.Asset --output $baseZip --clobber
-          if ($LASTEXITCODE -ne 0) { throw "Unable to download the previous Windows ZIP." }
-          python scripts/package-portable-update.py --previous-zip $baseZip --app dist-electron/win-unpacked --output dist-electron --previous-version $previous.Version --version $version
-          if ($LASTEXITCODE -ne 0) { throw "Portable packaging failed." }
-          "UPDATE_BASE_VERSION=$($previous.Version)" >> $env:GITHUB_ENV
+          $app = "dist-electron/win-unpacked"
+          foreach ($name in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs")) {
+            if (!(Test-Path (Join-Path $app $name))) { throw "Missing $name" }
+          }
+          $zip = "dist-electron/Kinyan-Daat-Light-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip"
+          Compress-Archive -Path "$app/*" -DestinationPath $zip -CompressionLevel Optimal
+          $env:LIGHT_ZIP = $zip
+          python -c "import os, zipfile; z=zipfile.ZipFile(os.environ['LIGHT_ZIP']); names={x.replace(chr(92),'/') for x in z.namelist()}; assert 'Kinyan-Daat.exe' in names and 'resources/app/standalone/server.js' in names and z.testzip() is None"
+          if ($LASTEXITCODE -ne 0) { throw "Portable ZIP failed validation." }
 
-      - name: Upload both Windows ZIP artifacts
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
-        uses: actions/upload-artifact@v4
-        with:
-          name: Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
-          path: |
-            dist-electron/Kinyan-Daat-Update-v${{ env.UPDATE_BASE_VERSION }}-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
-            dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Publish immutable versioned Windows release
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:')))
+      - name: Publish the standalone Light Edition
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/integration/kinyan-daat-release' && 'portable-windows' || 'windows' }}-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+          tag_name: light-edition-windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
           target_commitish: ${{ github.sha }}
-          name: "כתבי דעת — Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}"
+          name: "כתבי דעת — עיצוב בהיר ל־Windows"
+          prerelease: true
+          make_latest: false
           overwrite_files: false
-          make_latest: true
-          body: |
-            ## כתבי דעת — גרסת Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}
-
-            הורד את קובץ ה-ZIP וחלץ את כל התוכן לתיקייה אחת, תוך שמירת מבנה התיקיות. הפעל את **Kinyan-Daat.exe** שבשורש התיקייה. ה-ZIP מכיל את התוכנה ואת קובצי השרת והמשאבים; אין מתקין.
-
-            בעדכון מתוך התוכנה, העדכון הקטן מיועד לגרסה ${{ env.UPDATE_BASE_VERSION }}. כשצריך חבילה מלאה, מנגנון העדכון משתמש ב-ZIP המלא.
-
-            כל גרסה נשמרת ב-ZIP ובתגית נפרדים. גרסאות קודמות אינן נמחקות או נדרסות.
-            ההגדרות ויומן הפעילות נשמרים מקומית בפרופיל המשתמש. אין צורך ב-PostgreSQL או בקובץ app.env כדי להפעיל את האפליקציה.
           fail_on_unmatched_files: true
-          files: |
-            dist-electron/Kinyan-Daat-Update-v${{ env.UPDATE_BASE_VERSION }}-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
-            dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          files: dist-electron/Kinyan-Daat-Light-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
