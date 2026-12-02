@@ -9,7 +9,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 
 const repo = "shichati2-netizen/toradilay";
 const releaseApi = `https://api.github.com/repos/${repo}/releases?per_page=30`;
-const tagPrefix = "portable-windows-v";
+const tagPrefix = "light-edition-windows-v";
 const exeName = "Kinyan-Daat.exe";
 const downloadHosts = new Set(["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]);
 const maxPackageBytes = 1024 ** 3;
@@ -43,8 +43,7 @@ function selectUpdate(releases, installedVersion) {
   if (!latest) return null;
   const { version, release } = latest;
   const names = [
-    `Kinyan-Daat-Update-v${installedVersion}-to-v${version}.zip`,
-    `Kinyan-Daat-Windows-v${version}.zip`,
+    `Kinyan-Daat-Light-Windows-v${version}.zip`,
   ];
   for (const name of names) {
     const url = `https://github.com/${repo}/releases/download/${release.tag_name}/${name}`;

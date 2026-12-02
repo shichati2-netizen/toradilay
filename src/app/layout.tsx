@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import "./liquid-glass.css";
+import "./light-edition.css";
 
 export const metadata: Metadata = {
   title: "כתבי דעת — עמדת מסמכים",
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#0a1530",
+  themeColor: "#e9f2fc",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -28,7 +29,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           rel="stylesheet"
         />
       </head>
-      <body className="overflow-hidden bg-navy-950 text-slate-100 antialiased">
+      <body className="kiosk-light overflow-hidden antialiased">
         {children}
       </body>
     </html>

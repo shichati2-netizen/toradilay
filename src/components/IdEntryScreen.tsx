@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
-  FileText,
-  Hash,
+  FileSearch,
+  ScanLine,
   Printer,
   ShieldCheck,
   Usb,
@@ -22,8 +22,8 @@ const ID_LENGTH = 9;
 export const ID_INPUT_CLASS = "kiosk-id-hidden-input";
 
 const STEPS = [
-  { icon: Hash, title: "הקלד תעודת זהות", text: "9 ספרות, והתיקייה נפתחת אוטומטית" },
-  { icon: FileText, title: "בחר את המסמך", text: "תצוגה מקדימה של כל קובץ וורד" },
+  { icon: ScanLine, title: "הקלד תעודת זהות", text: "9 ספרות, והתיקייה נפתחת אוטומטית" },
+  { icon: FileSearch, title: "בחר את המסמך", text: "תצוגה מקדימה של כל קובץ וורד" },
   { icon: Printer, title: "הדפס או העתק", text: "ישירות למדפסת או לדיסק און קי" },
 ];
 

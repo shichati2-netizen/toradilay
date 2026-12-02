@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Clock, Fingerprint, FolderCheck, Usb } from "lucide-react";
+import { Clock4, FolderCheck, KeyRound, Usb } from "lucide-react";
 import type { KioskConfig } from "@/lib/types";
 import { TorahLogo } from "./TorahLogo";
 import { FxButton } from "./FxButton";
@@ -45,7 +45,7 @@ export function Header({
 
         <div className="flex items-center gap-3 text-xs">
           <div className="hidden items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2 text-slate-200 md:flex">
-            <Clock className="h-4 w-4 text-gold-400" />
+            <Clock4 className="h-4 w-4 text-gold-400" />
             <span className="text-slate-400">{dateStr}</span>
             <span className="font-mono text-sm font-semibold tracking-wide text-white" dir="ltr">
               {timeStr}
@@ -83,7 +83,7 @@ export function Header({
               className="h-10 px-4 text-xs"
               title="חיפוש קוד אישי לפי תעודת זהות ושם"
             >
-              <Fingerprint className="h-4 w-4" />
+              <KeyRound className="h-4 w-4" />
               <span>חיפוש קוד אישי</span>
             </FxButton>
           )}

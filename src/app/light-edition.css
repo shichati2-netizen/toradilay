@@ -1,0 +1,126 @@
+.kiosk-light {
+  color-scheme: light;
+  --light-ink: #142d46;
+  --light-muted: #465f77;
+  --light-border: #c5d6e6;
+  --light-surface: #f9fcff;
+  --light-gold: #8a611c;
+  background: #e9f2fc;
+  color: var(--light-ink);
+}
+
+.kiosk-light .kiosk-root {
+  background:
+    radial-gradient(ellipse at 92% -15%, #f5e7cc 0%, transparent 42%),
+    radial-gradient(ellipse at 8% 75%, #d4eafd 0%, transparent 52%),
+    linear-gradient(135deg, #f5faff, color-mix(in srgb, var(--kiosk-background-color, #0a1530) 12%, #eef7ff));
+}
+
+.kiosk-light .grid-overlay {
+  background-image:
+    linear-gradient(#407db00e 1px, transparent 1px),
+    linear-gradient(90deg, #407db00e 1px, transparent 1px);
+}
+
+.kiosk-light .aurora i:nth-child(1) { opacity: .12; }
+.kiosk-light .aurora i:nth-child(2) { background: #74b9f1; opacity: .22; }
+.kiosk-light .aurora i:nth-child(3) { background: #79c7c6; opacity: .11; }
+
+.kiosk-light :is(.text-white, .text-slate-100, .text-slate-200) {
+  color: var(--light-ink);
+}
+
+.kiosk-light :is(.text-slate-300, .text-slate-400, .text-slate-500),
+.kiosk-light .placeholder-slate-500::placeholder {
+  color: var(--light-muted);
+}
+
+.kiosk-light :is(.text-gold-200, .text-gold-300, .text-gold-400, .text-gold-200\/80, .text-amber-200, .text-amber-300) {
+  color: var(--light-gold);
+}
+
+.kiosk-light :is(.text-emerald-100, .text-emerald-200, .text-emerald-300, .text-emerald-400) { color: #126653; }
+.kiosk-light :is(.text-blue-200, .text-sky-100, .text-sky-200, .text-sky-300, .text-sky-400) { color: #1a5787; }
+.kiosk-light :is(.text-red-100, .text-red-200, .text-red-300, .text-rose-100, .text-rose-200, .text-rose-300) { color: #9b303f; }
+
+.kiosk-light :is([class~="border-white/10"], [class~="border-white/15"], [class~="border-white/20"]) {
+  border-color: var(--light-border);
+}
+
+.kiosk-light :is([class~="bg-white/10"], [class~="bg-white/[0.04]"], [class~="bg-white/[0.06]"]) {
+  background-color: #e4eef9a6;
+}
+
+.kiosk-light :is(.bg-navy-950, .bg-navy-900, .bg-navy-800, .bg-slate-900, .bg-slate-800,
+               [class^="bg-navy-950/"], [class*=" bg-navy-950/"], [class~="bg-slate-950/50"], [class~="bg-slate-900/80"]) {
+  background-color: var(--light-surface);
+}
+
+.kiosk-light .fixed.inset-0:is([class*="bg-navy-950/"], [class*="bg-slate-950/"]) {
+  background-color: #102842a6;
+}
+
+.kiosk-light .kiosk-root .panel {
+  background: linear-gradient(155deg, #ffffffed, #f1f7fdeb);
+  border-color: #a9c2dbb3;
+  box-shadow: 0 20px 45px -30px #264a6fb3, inset 0 1px 0 #fff;
+}
+
+.kiosk-light .panel-solid {
+  background: var(--light-surface);
+  border-color: var(--light-border);
+  box-shadow: 0 22px 70px -27px #12325280;
+}
+
+.kiosk-light .kiosk-root > header > div:first-child,
+.kiosk-light .kiosk-root > footer {
+  background: #f9fcfff0;
+  border-color: var(--light-border);
+}
+
+.kiosk-light .text-gold-gradient {
+  background-image: linear-gradient(100deg, #142d46, #234d72 57%, #856126);
+  background-size: auto;
+  animation: none;
+}
+
+.kiosk-light .inset-field,
+.kiosk-light .btn:is(.btn-key, .btn-ghost) {
+  color: var(--light-ink);
+  background: linear-gradient(180deg, #fff, #e8f1fa);
+  border-color: var(--light-border);
+  box-shadow: 0 5px 15px -11px #234d7280, inset 0 1px 0 #fff;
+}
+
+.kiosk-light .btn:is(.btn-key, .btn-ghost):hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff, #dbeafb);
+  border-color: #9bb9d6;
+}
+
+.kiosk-light .btn-navy,
+.kiosk-light .btn-navy:hover:not(:disabled) {
+  color: #fff;
+  background: linear-gradient(155deg, #2a628e, #1b466c);
+  border-color: #204d76;
+}
+
+.kiosk-light .btn-gold {
+  background: linear-gradient(155deg, #f7e2ad, #e5bc67);
+  border-color: #c99943;
+  box-shadow: 0 8px 19px -12px #a0772b;
+}
+
+.kiosk-light .btn-emerald { background: linear-gradient(155deg, #187c6c, #11584e); }
+.kiosk-light .btn-done { color: #126653; }
+.kiosk-light .btn-done-blue { color: #1a5787; }
+.kiosk-light .btn:focus-visible { outline-color: #25669e; }
+
+.kiosk-light .digit-slot.is-active {
+  background: #e0ecf9;
+  border-color: #477eaa;
+  box-shadow: 0 0 0 3px #477eaa22;
+}
+
+.kiosk-light :is(header, nav) svg {
+  stroke-width: 1.8;
+}

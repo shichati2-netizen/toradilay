@@ -12,20 +12,21 @@ const { preparePortableUpdate, selectUpdate } = require("../electron/portable-up
 const sourceScript = path.resolve(__dirname, "../electron/portable-update.ps1");
 const version = "1.0.60000-1";
 const installedVersion = "1.0.551-1";
-const fullName = `Kinyan-Daat-Windows-v${version}.zip`;
+const fullName = `Kinyan-Daat-Light-Windows-v${version}.zip`;
 const deltaName = `Kinyan-Daat-Update-v${installedVersion}-to-v${version}.zip`;
-const zipUrl = (name) => `https://github.com/shichati2-netizen/toradilay/releases/download/portable-windows-v${version}/${name}`;
+const zipUrl = (name) => `https://github.com/shichati2-netizen/toradilay/releases/download/light-edition-windows-v${version}/${name}`;
 const asset = (name, size, digest) => ({ name, browser_download_url: zipUrl(name), size, digest: "sha256:" + digest });
 
 function verifySelection() {
   const digest = "a".repeat(64);
   const full = asset(fullName, 10000, digest);
   const delta = asset(deltaName, 1000, digest);
-  const release = { tag_name: "portable-windows-v" + version, assets: [full, delta] };
-  assert.equal(selectUpdate([release], installedVersion).url, zipUrl(deltaName));
+  const release = { tag_name: "light-edition-windows-v" + version, assets: [full, delta] };
+  assert.equal(selectUpdate([release], installedVersion).url, zipUrl(fullName));
   assert.equal(selectUpdate([release], "1.0.550-1").url, zipUrl(fullName));
   assert.equal(selectUpdate([release], version), null);
   assert.equal(selectUpdate([{ ...release, assets: [full, { ...delta, digest: null }] }], installedVersion).url, zipUrl(fullName));
+  assert.equal(selectUpdate([{ ...release, tag_name: "portable-windows-v" + version }], installedVersion), null);
 }
 
 async function runUpdate(root, zip, incremental) {
@@ -34,7 +35,7 @@ async function runUpdate(root, zip, incremental) {
   const assets = incremental ? [asset(fullName, archive.length, digest), asset(deltaName, archive.length, digest)] : [asset(fullName, archive.length, digest)];
   const network = {
     fetch: async () => Response.json([{
-      tag_name: "portable-windows-v" + version,
+      tag_name: "light-edition-windows-v" + version,
       assets,
     }]),
     request: ({ url }) => {
@@ -151,5 +152,5 @@ async function verify(incremental) {
 verifySelection();
 const task = process.argv[2]
   ? runUpdate(process.argv[2], process.argv[3], process.argv[4] === "delta")
-  : process.platform === "win32" ? verify(false).then(() => verify(true)) : Promise.resolve();
+  : process.platform === "win32" ? verify(false) : Promise.resolve();
 task.catch((error) => { console.error(error); process.exitCode = 1; });
