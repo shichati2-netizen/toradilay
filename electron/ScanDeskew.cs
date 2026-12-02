@@ -58,6 +58,45 @@ public static class ScanDeskew
         return bestAngle;
     }
 
+    public static bool CanRotateAtFullSize(Image page, float angle)
+    {
+        const int width = 360;
+        int height = (int)Math.Round((double)page.Height * width / page.Width);
+        if (height < 60 || height > 1800)
+            return false;
+
+        double radians = -angle * Math.PI / 180;
+        double cosine = Math.Cos(radians);
+        double sine = Math.Sin(radians);
+        using (var thumbnail = new Bitmap(width, height))
+        {
+            using (var graphics = Graphics.FromImage(thumbnail))
+            {
+                graphics.Clear(Color.White);
+                graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                graphics.DrawImage(page, 0, 0, width, height);
+            }
+
+            for (int y = 0; y < height; y++)
+            {
+                double dy = y + 0.5 - height / 2.0;
+                for (int x = 0; x < width; x++)
+                {
+                    double dx = x + 0.5 - width / 2.0;
+                    double rotatedX = dx * cosine - dy * sine + width / 2.0;
+                    double rotatedY = dx * sine + dy * cosine + height / 2.0;
+                    if (rotatedX >= 1 && rotatedX < width - 1 && rotatedY >= 1 && rotatedY < height - 1)
+                        continue;
+                    var color = thumbnail.GetPixel(x, y);
+                    if (color.R * 3 + color.G * 6 + color.B < 2350)
+                        return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     private static double Score(List<Point> ink, int height, float angle)
     {
         double slope = Math.Tan(angle * Math.PI / 180);

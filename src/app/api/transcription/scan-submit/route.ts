@@ -2,7 +2,7 @@ import type { ScanPageSelection } from "@/lib/types";
 import crypto from "node:crypto";
 import { degrees, PDFDocument } from "pdf-lib";
 import { groupHandwritingDocuments, handwritingDocumentTitle } from "@/lib/handwriting-documents";
-import { embedScannerImage } from "@/lib/server/scan-image";
+import { embedScannerImage, scannerImagePageSize } from "@/lib/server/scan-image";
 import { appendScanFormPage } from "@/lib/server/scan-form";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
@@ -129,8 +129,9 @@ export async function POST(req: Request) {
         } else {
           const imagePdf = await PDFDocument.create();
           const image = await embedScannerImage(imagePdf, buffer);
-          const page = imagePdf.addPage([image.width, image.height]);
-          page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
+          const [width, height] = scannerImagePageSize(buffer, image.width, image.height);
+          const page = imagePdf.addPage([width, height]);
+          page.drawImage(image, { x: 0, y: 0, width, height });
           sourcePdfs.set(file.id, imagePdf);
           scannedImageIds.add(file.id);
         }

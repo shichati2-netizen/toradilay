@@ -28,6 +28,9 @@ function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 10
       [void]$bitmap.SelectActiveFrame([System.Drawing.Imaging.FrameDimension]::Page, $FrameIndex)
     }
     $angle = [ScanDeskew]::EstimateAngle($bitmap)
+    if ($ScalePercent -eq 100 -and $angle -ne 0 -and -not [ScanDeskew]::CanRotateAtFullSize($bitmap, $angle)) {
+      $angle = 0
+    }
     if ($ScalePercent -eq 100 -and $angle -eq 0) {
       if ($bitmap.RawFormat.Guid -eq [System.Drawing.Imaging.ImageFormat]::Jpeg.Guid) {
         Copy-Item -LiteralPath $Source -Destination $Target
@@ -38,17 +41,14 @@ function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 10
     }
     $canvas = [System.Drawing.Bitmap]::new($bitmap.Width, $bitmap.Height)
     try {
+      if ($bitmap.HorizontalResolution -gt 0 -and $bitmap.VerticalResolution -gt 0) {
+        $canvas.SetResolution($bitmap.HorizontalResolution, $bitmap.VerticalResolution)
+      }
       $graphics = [System.Drawing.Graphics]::FromImage($canvas)
       try {
         $graphics.Clear([System.Drawing.Color]::White)
         $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
         $factor = $ScalePercent / 100.0
-        if ($angle -ne 0) {
-          $radians = [Math]::Abs($angle) * [Math]::PI / 180
-          $rotatedWidth = $bitmap.Width * [Math]::Cos($radians) + $bitmap.Height * [Math]::Sin($radians)
-          $rotatedHeight = $bitmap.Height * [Math]::Cos($radians) + $bitmap.Width * [Math]::Sin($radians)
-          $factor *= [Math]::Min($bitmap.Width / $rotatedWidth, $bitmap.Height / $rotatedHeight)
-        }
         $width = [single]($bitmap.Width * $factor)
         $height = [single]($bitmap.Height * $factor)
         $graphics.TranslateTransform($bitmap.Width / 2.0, $bitmap.Height / 2.0)

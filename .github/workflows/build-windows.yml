@@ -145,6 +145,7 @@ jobs:
           $skewed = Join-Path $env:RUNNER_TEMP "wia-skewed.bmp"
           $straightened = Join-Path $env:RUNNER_TEMP "wia-straightened.jpg"
           $bitmap = [System.Drawing.Bitmap]::new(600, 800)
+          $bitmap.SetResolution(300, 300)
           $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
           try {
             $graphics.Clear([System.Drawing.Color]::White)
@@ -156,6 +157,11 @@ jobs:
             if ([Math]::Abs([ScanDeskew]::EstimateAngle($bitmap) - 2) -gt 0.5) {
               throw "The skewed scan fixture was not recognized."
             }
+            $graphics.ResetTransform()
+            $graphics.FillRectangle([System.Drawing.Brushes]::Black, 0, 0, 10, 10)
+            if ([ScanDeskew]::CanRotateAtFullSize($bitmap, 2)) {
+              throw "Deskew would clip writing at the edge of the captured page."
+            }
           } finally {
             $graphics.Dispose()
             $bitmap.Dispose()
@@ -165,6 +171,17 @@ jobs:
           try {
             if ([ScanDeskew]::EstimateAngle($corrected) -ne 0 -or $corrected.Width -ne 600 -or $corrected.Height -ne 800) {
               throw "Deskew should straighten the image without changing its page dimensions."
+            }
+            $longestLine = 0
+            for ($y = 70; $y -lt 140; $y++) {
+              $darkPixels = 0
+              for ($x = 0; $x -lt $corrected.Width; $x++) {
+                if ($corrected.GetPixel($x, $y).R -lt 100) { $darkPixels++ }
+              }
+              $longestLine = [Math]::Max($longestLine, $darkPixels)
+            }
+            if ($longestLine -lt 433 -or [Math]::Abs($corrected.HorizontalResolution - 300) -gt 1) {
+              throw "A 100% scan must retain the length of the 440-pixel line and the source resolution."
             }
           } finally { $corrected.Dispose() }
           Write-Host "Windows WIA scanner script passed syntax and image conversion checks."

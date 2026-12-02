@@ -2,7 +2,7 @@ import fs from "node:fs";
 import assert from "node:assert/strict";
 import os from "node:os";
 import { PDFDocument } from "pdf-lib";
-import { embedScannerImage } from "../src/lib/server/scan-image.ts";
+import { embedScannerImage, scannerImagePageSize } from "../src/lib/server/scan-image.ts";
 import path from "node:path";
 import { stageScanPages, discardLocalScanPages, readLocalScanPage } from "../src/lib/server/local-scans.ts";
 import { groupHandwritingDocuments, handwritingDocumentTitle, handwritingDownloadName } from "../src/lib/handwriting-documents.ts";
@@ -131,6 +131,19 @@ for (const document of colliding) {
   }
 }
 assert.ok(route.includes('action: "send"') && !route.includes("archivedFileId"));
+
+const scanHeader = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0,
+  1, 2, 1, 1, 44, 1, 44, 0, 0,
+]);
+assert.deepEqual(scannerImagePageSize(scanHeader, 2550, 3300), [612, 792]);
+scanHeader[13] = 2;
+scanHeader.writeUInt16BE(100, 14);
+scanHeader.writeUInt16BE(100, 16);
+assert.deepEqual(scannerImagePageSize(scanHeader, 2540, 2540), [720, 720]);
+scanHeader[13] = 0;
+const [fallbackWidth, fallbackHeight] = scannerImagePageSize(scanHeader, 2550, 3300);
+assert.ok(Math.abs(fallbackWidth / fallbackHeight - 2550 / 3300) < 0.0001 && fallbackWidth <= 595.28);
 
 const previewWidth = 320;
 const previewHeight = 500;
