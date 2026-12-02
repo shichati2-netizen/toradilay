@@ -6,7 +6,7 @@ import type { CSSProperties } from "react";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CheckCircle2, RotateCcw } from "lucide-react";
+import { CheckCircle2, Loader2, RotateCcw } from "lucide-react";
 import type { KioskConfig, KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
 import { FxProvider, effectClasses, fireConfetti } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
@@ -885,7 +885,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     onSubmitProofread={handleSubmitProofread}
                     submittingScan={submittingScan}
                     scanSendingInBackground={scanSendingInBackground}
-                    onContinueWhileSending={() => setScanSendingInBackground(true)}
                     autoLogoutSeconds={active.autoLogoutSeconds}
                     targetPath={targetPath}
                     targetDriveLetter={active.targetDriveLetter}
@@ -972,10 +971,23 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           onSaved={handleHandwritingAssociationSaved}
         />
 
-        {scanConfirmation && (
-          <ScanModal title="הכתבים נשלחו לתמלול בהצלחה!" compact
-            icon={<CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-400" aria-hidden="true" />}
-            onClose={() => setScanConfirmation(false)} />
+        {(scanConfirmation || (submittingScan && !scanSendingInBackground)) && (
+          <ScanModal
+            title={scanConfirmation ? "הכתבים נשלחו לתמלול בהצלחה!" : "שולח לתמלול"}
+            announceTitle
+            compact
+            icon={scanConfirmation
+              ? <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-400" aria-hidden="true" />
+              : <Loader2 className="h-7 w-7 shrink-0 animate-spin text-sky-300" aria-hidden="true" />}
+            onClose={() => scanConfirmation ? setScanConfirmation(false) : setScanSendingInBackground(true)}
+          >
+            {!scanConfirmation && (
+              <button type="button" onClick={(event) => { event.stopPropagation(); setScanSendingInBackground(true); }}
+                className="mx-auto mt-4 block rounded-lg bg-white/10 px-3 py-2 text-sm text-slate-100">
+                המשך בזמן השליחה
+              </button>
+            )}
+          </ScanModal>
         )}
 
         <Toasts toasts={toasts} onDismiss={removeToast} />

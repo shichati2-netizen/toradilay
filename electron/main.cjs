@@ -287,7 +287,9 @@ async function runWiaScript(args, timeout = 180000) {
   const output = String(result.stdout || "").trim().split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith("{")).pop();
   if (!output) throw new Error("רכיב הסריקה לא החזיר תשובה.");
   const parsed = JSON.parse(output);
-  if (!parsed.ok) throw new Error(parsed.error || "פעולת הסורק נכשלה.");
+  if (!parsed.ok) {
+    throw Object.assign(new Error(parsed.error || "פעולת הסורק נכשלה."), { code: parsed.code });
+  }
   return parsed;
 }
 
@@ -328,10 +330,11 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
       if (stat.size <= 0 || totalBytes > 100 * 1024 * 1024) throw new Error("נפח הסריקה חורג ממגבלת 100MB.");
       files.push({ name: path.basename(filePath), mimeType: "image/jpeg", base64: fs.readFileSync(filePath).toString("base64") });
     }
-    if (!files.length) throw new Error("הסורק לא החזיר עמודים. בדוק שיש דפים במזין או במסך הסורק.");
+    if (!files.length) throw new Error("לא ניתן לקרוא את העמודים שהתקבלו מהסורק.");
     writeDiagnosticLog("info", "scanner.scan.completed", { pageCount: files.length, totalBytes, duplex, scale });
     return { ok: true, files, pageCount: files.length };
   } catch (error) {
+    if (error?.code === "no-paper") return { ok: false, files: [], code: "no-paper", error: error.message };
     writeDiagnosticLog("error", "scanner.scan.failed", { error, duplex: payload?.duplex, scale: payload?.scale });
     return { ok: false, files: [], error: error instanceof Error ? error.message : "הסריקה נכשלה." };
   } finally {

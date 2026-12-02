@@ -77,7 +77,6 @@ export function StudentFilesScreen({
   onSubmitProofread,
   submittingScan,
   scanSendingInBackground,
-  onContinueWhileSending,
   autoLogoutSeconds,
   targetPath,
   targetDriveLetter,
@@ -121,7 +120,6 @@ export function StudentFilesScreen({
   onSubmitProofread: (targetFileId: string, pages: { fileId: string; pageNumber: number }[]) => void;
   submittingScan: boolean;
   scanSendingInBackground: boolean;
-  onContinueWhileSending: () => void;
   autoLogoutSeconds: number;
   targetPath: string;
   targetDriveLetter: string;
@@ -220,7 +218,6 @@ export function StudentFilesScreen({
         onSubmitProofread={onSubmitProofread}
         submitting={submittingScan}
         hidden={scanSendingInBackground}
-        onContinueWhileSending={onContinueWhileSending}
       />
     )}
     {proofreadPrint && (

@@ -99,7 +99,7 @@ public static class NativeDuplexScan
             {
                 if (captureError != null)
                     throw captureError;
-                if (error.ErrorCode != WiaErrorCodes.PAPER_EMPTY || paths.Count == 0)
+                if (error.ErrorCode != WiaErrorCodes.PAPER_EMPTY)
                     throw;
                 completed = true;
             }

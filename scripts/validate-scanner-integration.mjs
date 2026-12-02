@@ -6,7 +6,7 @@ import { embedScannerImage } from "../src/lib/server/scan-image.ts";
 import path from "node:path";
 import { stageScanPages, discardLocalScanPages, readLocalScanPage } from "../src/lib/server/local-scans.ts";
 import { groupHandwritingDocuments, handwritingDocumentTitle, handwritingDownloadName } from "../src/lib/handwriting-documents.ts";
-import { findScanBottomEdge } from "../src/lib/client/scan-preview-edge.ts";
+import { findScanBottomEdge, findScanTopEdge } from "../src/lib/client/scan-preview-edge.ts";
 
 const read = (file) => fs.readFileSync(file, "utf8");
 const route = read("src/app/api/transcription/scan-submit/route.ts");
@@ -147,6 +147,17 @@ const previewEdge = findScanBottomEdge(preview, previewWidth, previewHeight);
 assert.ok(previewEdge >= 404 && previewEdge < 410);
 setPreviewPixel(20, 460, 65);
 assert.equal(findScanBottomEdge(preview, previewWidth, previewHeight), previewHeight);
+
+preview.fill(255);
+assert.equal(findScanTopEdge(preview, previewWidth, previewHeight), 0);
+for (let x = 9; x < previewWidth - 9; x++) setPreviewPixel(x, 48 + Math.floor(x / 160), 186);
+assert.equal(findScanTopEdge(preview, previewWidth, previewHeight), 0, "Preserve a ruled line on a white page");
+for (let y = 65; y < 95; y++) {
+  for (let x = 9; x < previewWidth - 9; x++) setPreviewPixel(x, y, 233);
+}
+assert.ok(findScanTopEdge(preview, previewWidth, previewHeight) >= 60, "Remove the seam above a visibly separate sheet");
+for (let x = 25; x < 50; x++) setPreviewPixel(x, 29, 65);
+assert.equal(findScanTopEdge(preview, previewWidth, previewHeight), 0, "Preserve visible content above a possible seam");
 
 const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "scanner-staging-test-"));
 const previousDataDirectory = process.env.KIOSK_DATA_DIR;

@@ -2,44 +2,38 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { scanPreviewHeight } from "@/lib/client/scan-preview-edge";
+import { scanPreviewBounds } from "@/lib/client/scan-preview-edge";
 import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Maximize2, Minus, Plus, RotateCcw, RotateCw, X } from "lucide-react";
 import type { ScanPageSelection, TranscriptionDriveFile } from "@/lib/types";
 import { ScanModal } from "./ScanModal";
 
-type ScanPage = {
+type ScanPage = ScanPageSelection & {
   key: string;
-  fileId: string;
   fileName: string;
-  pageNumber: number;
   previewUrl: string;
-  cropScannerEdge?: boolean;
-  rotation?: number;
+  width: number;
+  height: number;
 };
 
-
 function ScanPageImage({ page, label, enlarged = false, zoom = 100 }: { page: ScanPage; label: string; enlarged?: boolean; zoom?: number }) {
-  const [size, setSize] = useState<{ width: number; height: number }>();
   const rotation = page.rotation ?? 0;
+  const cropHeight = page.crop ? page.height * (page.crop.end - page.crop.start) : page.height;
   const sideways = rotation % 180 !== 0;
-  const aspectRatio = size && (sideways ? size.height / size.width : size.width / size.height);
-  const displayWidth = aspectRatio
-    ? enlarged ? `min(${zoom}cqw, ${zoom * aspectRatio}cqh)` : `min(100%, ${26 * aspectRatio}dvh)`
-    : "100%";
+  const aspectRatio = sideways ? cropHeight / page.width : page.width / cropHeight;
+  const displayWidth = enlarged
+    ? `min(${zoom}cqw, ${zoom * aspectRatio}cqh)`
+    : `min(100%, ${26 * aspectRatio}dvh)`;
 
   return (
     <div className="relative m-auto shrink-0 overflow-hidden [container-type:inline-size]" style={{ aspectRatio, width: displayWidth }}>
-      <div className={size ? "absolute left-1/2 top-1/2 overflow-hidden" : ""} style={size && aspectRatio ? {
-        aspectRatio: size.width / size.height,
+      <div className="absolute left-1/2 top-1/2 overflow-hidden" style={{
+        aspectRatio: page.width / cropHeight,
         width: sideways ? `${100 / aspectRatio}cqw` : "100cqw",
         transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-      } : undefined}>
-        <img src={page.previewUrl} alt={label}
-          onLoad={({ currentTarget }) => setSize({
-            width: currentTarget.naturalWidth,
-            height: page.cropScannerEdge ? scanPreviewHeight(currentTarget) : currentTarget.naturalHeight,
-          })}
-          className={size ? "block h-auto w-full" : enlarged ? "mx-auto block max-h-[80dvh] max-w-full" : "mx-auto block max-h-[26dvh] max-w-full"} />
+      }}>
+        <img src={page.previewUrl} alt={label} className="block h-auto w-full" style={{
+          transform: page.crop?.start ? `translateY(-${page.crop.start * 100}%)` : undefined,
+        }} />
       </div>
     </div>
   );
@@ -53,7 +47,6 @@ export function ScannerPageReview({
   onScanMore,
   submitting,
   hidden,
-  onContinueWhileSending,
   mode = "new",
   existingDocuments = [],
   onSubmitProofread,
@@ -66,7 +59,6 @@ export function ScannerPageReview({
   onSubmitProofread?: (targetFileId: string, pages: ScanPageSelection[]) => void;
   submitting: boolean;
   hidden: boolean;
-  onContinueWhileSending: () => void;
   mode?: "new" | "proofread";
   existingDocuments?: Array<{ title: string; activeFile: TranscriptionDriveFile }>;
 }) {
@@ -118,7 +110,16 @@ export function ScannerPageReview({
           const url = "/api/transcription/scan-file?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
           const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
           if (!isPdf) {
-            result.push({ key: file.id + ":1", fileId: file.id, fileName: file.name, pageNumber: 1, previewUrl: url, cropScannerEdge: true });
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            if (cancelled) return;
+            const bounds = scanPreviewBounds(image);
+            const crop = bounds.start || bounds.end < 1 ? bounds : undefined;
+            result.push({
+              key: file.id + ":1", fileId: file.id, fileName: file.name, pageNumber: 1, previewUrl: url,
+              width: image.naturalWidth, height: image.naturalHeight, crop,
+            });
             newFiles.set(file.id, result.slice(firstPage));
             continue;
           }
@@ -138,7 +139,10 @@ export function ScannerPageReview({
               canvas.height = Math.ceil(viewport.height);
               await page.render({ canvasContext: context, viewport }).promise;
               const previewUrl = canvas.toDataURL("image/jpeg", 0.82);
-              result.push({ key: file.id + ":" + pageNumber, fileId: file.id, fileName: file.name, pageNumber, previewUrl });
+              result.push({
+                key: file.id + ":" + pageNumber, fileId: file.id, fileName: file.name, pageNumber, previewUrl,
+                width: canvas.width, height: canvas.height,
+              });
               page.cleanup();
             }
           } finally {
@@ -239,7 +243,7 @@ export function ScannerPageReview({
                   {existingDocuments.map(({ activeFile, title }) => <option key={activeFile.id} value={activeFile.id}>{title}</option>)}
                 </select>
               </label>
-              <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber, rotation }) => ({ fileId, pageNumber, rotation })))} disabled={submitting || loading || !!error || pages.length === 0 || !targetFileId || existingDocuments.length === 0} className="flex h-12 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
+              <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber, rotation, crop }) => ({ fileId, pageNumber, rotation, crop })))} disabled={submitting || loading || !!error || pages.length === 0 || !targetFileId || existingDocuments.length === 0} className="flex h-12 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 שלח להגהה
               </button>
@@ -250,7 +254,6 @@ export function ScannerPageReview({
               <CheckCircle2 className="h-4 w-4" /> שלח
             </button>
           )}
-          {submitting && <button type="button" onClick={onContinueWhileSending} className="w-fit rounded-lg bg-white/10 px-3 py-2 text-sm text-white">המשך בזמן השליחה</button>}
           <p className="text-xs text-slate-400">{mode === "proofread" ? "הסריקה תישלח ללא טופס סריקה ותשויך למסמך שבחרת" : "העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך"}</p>
         </footer>
       </section>
@@ -272,13 +275,12 @@ export function ScannerPageReview({
           <form dir="rtl" role="dialog" aria-modal="true" aria-labelledby="scan-name-heading" onSubmit={(event) => {
             event.preventDefault();
             if (!submitting && documentName.trim().length >= 2) {
-              onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber, rotation }) => ({ fileId, pageNumber, rotation })));
+              onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber, rotation, crop }) => ({ fileId, pageNumber, rotation, crop })));
             }
           }} className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-slate-900 p-5 shadow-2xl">
             <h2 id="scan-name-heading" className="text-lg font-black text-white">בחירת שם המסמך</h2>
             <input autoFocus aria-label="שם המסמך" value={documentName} onChange={(event) => setDocumentName(event.target.value)} maxLength={100} disabled={submitting} className="h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white" />
             <div className="flex justify-end gap-3">
-              {submitting && <button type="button" onClick={onContinueWhileSending} className="rounded-xl bg-white/10 px-3 py-2 text-sm text-white">המשך בזמן השליחה</button>}
               <button type="button" onClick={() => setNaming(false)} disabled={submitting} className="rounded-xl border border-white/15 px-4 py-2 text-sm font-bold text-white">חזרה למיון</button>
               <button type="submit" disabled={submitting || documentName.trim().length < 2} className="flex items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2 text-sm font-black text-slate-950 disabled:opacity-40">
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />} שלח לתמלול

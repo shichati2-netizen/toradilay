@@ -17,7 +17,7 @@ type DesktopBridge = {
   installPortableUpdate?: (pin: string) => Promise<{ ok: boolean; version?: string; error?: string }>;
   onPortableUpdateStatus?: (listener: (status: PortableUpdateStatus) => void) => () => void;
   listScanners: () => Promise<{ ok: boolean; devices: ScannerDevice[]; error?: string }>;
-  scanWithScanner: (payload: { deviceId: string; duplex: boolean; scale: number }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; error?: string }>;
+  scanWithScanner: (payload: { deviceId: string; duplex: boolean; scale: number }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; code?: "no-paper"; error?: string }>;
 };
 declare global {
   interface Window { toradeliaDesktop?: DesktopBridge }
@@ -43,6 +43,7 @@ export function ScannerHardwareDialog({
   const [scanning, setScanning] = useState(false);
   const [batch, setBatch] = useState<{ pages: DesktopScannerPage[]; requestId: string } | null>(null);
   const [error, setError] = useState("");
+  const [noPaper, setNoPaper] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -74,10 +75,15 @@ export function ScannerHardwareDialog({
     setScanning(true);
     onBusyChange(true);
     setError("");
+    setNoPaper(false);
     try {
       let currentBatch = batch;
       if (!currentBatch) {
         const result = await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale });
+        if (result?.code === "no-paper" || (result?.ok && !result.files.length)) {
+          setNoPaper(true);
+          return;
+        }
         if (!result?.ok || !result.files?.length) throw new Error(result?.error || "הסריקה לא החזירה עמודים.");
         currentBatch = { pages: result.files, requestId: crypto.randomUUID() };
         setBatch(currentBatch);
@@ -107,6 +113,12 @@ export function ScannerHardwareDialog({
             <input type="range" min={50} max={200} step={5} value={scale} onChange={(event) => setScale(Number(event.target.value))} disabled={scanning || batch !== null} className="mt-3 w-full accent-amber-400" />
             <div className="mt-1 flex justify-between text-xs font-normal text-slate-500"><span>50%</span><span>100%</span><span>200%</span></div>
           </label>
+          {noPaper && (
+            <div role="status" className="rounded-xl border border-amber-300/30 bg-amber-300/10 p-3 text-sm text-amber-100">
+              <p className="font-bold">אין דפים לסריקה במזין</p>
+              <p className="mt-1">הכנס דפים ולחץ על ״התחל סריקה״.</p>
+            </div>
+          )}
           {error && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-500/10 p-3 text-sm text-rose-200">{error}</p>}
         </div>
         <footer className="flex justify-end gap-3 border-t border-white/10 p-5">

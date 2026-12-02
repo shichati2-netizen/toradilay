@@ -88,7 +88,12 @@ export interface GoogleOAuthClientConfig {
 export type TranscriptionKind = "audio" | "handwriting";
 export type TranscriptionModel = "model1" | "model2";
 
-export type ScanPageSelection = { fileId: string; pageNumber: number; rotation?: number };
+export type ScanPageSelection = {
+  fileId: string;
+  pageNumber: number;
+  rotation?: number;
+  crop?: { start: number; end: number };
+};
 
 export interface TranscriptionDriveFile {
   id: string;

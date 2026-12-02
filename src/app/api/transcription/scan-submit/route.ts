@@ -48,7 +48,10 @@ export async function POST(req: Request) {
       if (!pageSelections.length || pageSelections.length > 200 ||
           pageSelections.some((page) => !page || typeof page.fileId !== "string" ||
             !Number.isInteger(page.pageNumber) || page.pageNumber < 1 ||
-            ![0, 90, 180, 270].includes(page.rotation ?? 0))) {
+            ![0, 90, 180, 270].includes(page.rotation ?? 0) ||
+            (page.crop !== undefined && (!page.crop ||
+              !Number.isFinite(page.crop.start) || !Number.isFinite(page.crop.end) ||
+              page.crop.start < 0 || page.crop.end > 1 || page.crop.end - page.crop.start < 0.7)))) {
         return Response.json({ ok: false, error: "רשימת עמודי הסריקה אינה תקינה." }, { status: 400 });
       }
       const selectedPageKeys = pageSelections.map((page) => page.fileId + ":" + page.pageNumber);
@@ -106,6 +109,7 @@ export async function POST(req: Request) {
     const mergedPdf = await PDFDocument.create();
     if (!isProofread) await appendScanFormPage(mergedPdf, { studentName: fullName, studentId, documentName });
     let totalBytes = 0;
+    const scannedImageIds = new Set<string>();
     const sourcePdfs = new Map<string, PDFDocument>();
     for (const fileId of fileIds) {
       const local = localScan ? await readLocalScanPage(studentId, fileId) : null;
@@ -128,6 +132,7 @@ export async function POST(req: Request) {
           const page = imagePdf.addPage([image.width, image.height]);
           page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
           sourcePdfs.set(file.id, imagePdf);
+          scannedImageIds.add(file.id);
         }
       } catch (error) {
         console.warn("[transcription/scan-submit] page decoding failed:", error instanceof Error ? error.message : String(error));
@@ -142,6 +147,14 @@ export async function POST(req: Request) {
           throw new Error("עמוד שנבחר אינו קיים עוד בקובץ הסריקה.");
         }
         const [page] = await mergedPdf.copyPages(sourcePdf, [selection.pageNumber - 1]);
+        if (selection.crop && scannedImageIds.has(selection.fileId)) {
+          const { width, height } = page.getSize();
+          const bottom = height * (1 - selection.crop.end);
+          const visibleHeight = height * (selection.crop.end - selection.crop.start);
+          if (bottom) page.translateContent(0, -bottom);
+          page.setSize(width, visibleHeight);
+          page.setCropBox(0, 0, width, visibleHeight);
+        }
         if (selection.rotation) page.setRotation(degrees((page.getRotation().angle + selection.rotation) % 360));
         mergedPdf.addPage(page);
       }

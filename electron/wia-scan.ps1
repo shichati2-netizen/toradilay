@@ -17,6 +17,10 @@ function Set-WiaProperty($bag, [int]$id, $value) {
   if ($null -ne $property) { try { $property.Value = $value; return $true } catch {} }
   return $false
 }
+function Write-NoPaperResult {
+  @{ ok = $false; code = "no-paper"; error = "אין דפים לסריקה במזין. הכנס דפים ונסה שוב." } | ConvertTo-Json -Compress
+}
+
 function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 100, [int]$FrameIndex = 0) {
   $bitmap = [System.Drawing.Image]::FromFile($Source)
   try {
@@ -119,6 +123,10 @@ try {
     } catch {
       $cause = $_.Exception
       while ($cause.InnerException) { $cause = $cause.InnerException }
+      if ($cause -is [NAPS2.Wia.WiaException] -and $cause.ErrorCode -eq [NAPS2.Wia.WiaErrorCodes]::PAPER_EMPTY) {
+        Write-NoPaperResult
+        exit 0
+      }
       throw ("סריקה דו־צדדית דרך WIA 2.0 נכשלה: " + $cause.Message)
     }
     foreach ($rawPath in $paths) {
@@ -169,7 +177,11 @@ try {
       } catch {
         $cause = $_.Exception
         while ($cause.InnerException) { $cause = $cause.InnerException }
-        if ($feederEnabled -and $files.Count -gt 0 -and $cause.HResult -eq [int]0x80210003) { break }
+        if ($cause.HResult -eq [int]0x80210003) {
+          if ($files.Count -gt 0) { break }
+          Write-NoPaperResult
+          exit 0
+        }
         throw ("הסריקה נעצרה בעמוד {0} (WIA 0x{1:X8}): {2}" -f $page, $cause.HResult, $cause.Message)
       }
       $rawPath = Join-Path $OutputDirectory ("raw-{0:D3}.img" -f $page)
@@ -184,7 +196,10 @@ try {
       if (-not $feederEnabled) { break }
     }
   }
-  if ($files.Count -eq 0) { throw "לא התקבלו עמודים מהסורק." }
+  if ($files.Count -eq 0) {
+    Write-NoPaperResult
+    exit 0
+  }
   if ($duplexRequested -and $files.Count % 2 -ne 0) {
     throw ("מנהל ההתקן החזיר {0} צדדים בלבד בסריקה דו-צדדית. ודא שבמנהל ההתקן לא מופעל דילוג על דפים ריקים." -f $files.Count)
   }
