@@ -59,6 +59,7 @@ export function StudentFilesScreen({
   files,
   source,
   handwritingFiles,
+  audioAccessAllowed,
   handwritingAccessAllowed,
   handwritingLoading,
   handwritingError,
@@ -102,6 +103,7 @@ export function StudentFilesScreen({
   files: KioskFile[];
   source?: "drive" | "local";
   handwritingFiles: TranscriptionDriveFile[];
+  audioAccessAllowed: boolean;
   handwritingAccessAllowed: boolean;
   handwritingLoading: boolean;
   handwritingError: string | null;
@@ -148,11 +150,13 @@ export function StudentFilesScreen({
   const closeActionMenu = useCallback(() => {
     setActionMenu((current) => current === actionMenu ? null : current);
   }, [actionMenu]);
-  const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(handwritingAccessAllowed ? "folders" : "audio");
+  const canShowFolderPicker = audioAccessAllowed && handwritingAccessAllowed;
+  const initialFolder = canShowFolderPicker ? "folders" : audioAccessAllowed ? "audio" : "handwriting";
+  const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(initialFolder);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the selected subfolder when the student/access changes.
-    setActiveFolder(handwritingAccessAllowed ? "folders" : "audio");
-  }, [studentId, handwritingAccessAllowed]);
+    setActiveFolder(initialFolder);
+  }, [studentId, initialFolder]);
   const deadline = useRef(0);
   const busyRef = useRef(busy);
   const backRef = useRef(onBack);
@@ -192,7 +196,7 @@ export function StudentFilesScreen({
   const isPdfFile = (file: KioskFile) =>
     file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
   const audioPdfUrl = (fileId: string, inline = false) =>
-    "/api/drive/download?fileId=" + encodeURIComponent(fileId) + (inline ? "&inline=1" : "");
+    "/api/drive/download?fileId=" + encodeURIComponent(fileId) + "&studentId=" + encodeURIComponent(studentId) + (inline ? "&inline=1" : "");
   const handwritingUrl = (fileId: string, download = false) =>
     "/api/transcription/handwriting-file?studentId=" + encodeURIComponent(studentId) +
     "&fileId=" + encodeURIComponent(fileId) + (download ? "&download=1" : "");
@@ -250,7 +254,7 @@ export function StudentFilesScreen({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {handwritingAccessAllowed && activeFolder !== "folders" && (
+          {canShowFolderPicker && activeFolder !== "folders" && (
             <FxButton variant="ghost" onClick={() => setActiveFolder("folders")} className="h-11 px-4 text-sm">
               <ArrowLeft className="h-4 w-4" /><span>חזרה לתיקיות</span>
             </FxButton>
@@ -359,7 +363,7 @@ export function StudentFilesScreen({
                 </div>
               </article>
             ) : (
-              <FileCard key={file.id} file={file} index={index} driveLabel={targetDriveLetter}
+              <FileCard key={file.id} studentId={studentId} file={file} index={index} driveLabel={targetDriveLetter}
                 isPrinting={printingFileId === file.id} isCopying={copyingFileId === file.id}
                 isCopied={copiedFileIds.has(file.id)} isPrinted={printedFileIds.has(file.id)}
                 onPrint={onPrint} onCopy={onCopy} />

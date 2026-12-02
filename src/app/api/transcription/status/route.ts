@@ -1,4 +1,4 @@
-import { getStoredConfig } from "@/lib/server/settings";
+import { getStoredConfig, isAudioAccessAllowed } from "@/lib/server/settings";
 import {
   listTranscriptionRequests,
   updateTranscriptionRequestStatus,
@@ -62,6 +62,9 @@ export async function GET(req: Request) {
   if (studentId.length !== 9) return Response.json({ items: [] });
 
   const config = await getStoredConfig();
+  if (!isAudioAccessAllowed(studentId, config)) {
+    return Response.json({ items: [] }, { status: 403 });
+  }
 
   await syncReturnedStatuses(
     config.transcriptionAppsScriptUrl,

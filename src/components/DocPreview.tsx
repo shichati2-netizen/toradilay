@@ -26,9 +26,10 @@ function release() {
 const htmlCache = new Map<string, string>();
 
 /** תמונה מוקטנת של עמוד ראשון מתוך המסמך, כפי שהוא נראה על הנייר */
-export function DocPreview({ fileId }: { fileId: string }) {
+export function DocPreview({ fileId, studentId }: { fileId: string; studentId: string }) {
+  const cacheKey = studentId + ":" + fileId;
   const boxRef = useRef<HTMLDivElement>(null);
-  const [html, setHtml] = useState<string | null>(htmlCache.get(fileId) ?? null);
+  const [html, setHtml] = useState<string | null>(htmlCache.get(cacheKey) ?? null);
   const [error, setError] = useState(false);
   const [scale, setScale] = useState(0.5);
 
@@ -43,14 +44,14 @@ export function DocPreview({ fileId }: { fileId: string }) {
   }, []);
 
   useEffect(() => {
-    if (htmlCache.has(fileId)) return;
+    if (htmlCache.has(cacheKey)) return;
     let cancelled = false;
     (async () => {
       await acquire();
       try {
-        const res = await fetchPreview(fileId, "thumb");
+        const res = await fetchPreview(fileId, "thumb", studentId);
         if (cancelled) return;
-        htmlCache.set(fileId, res.html);
+        htmlCache.set(cacheKey, res.html);
         setHtml(res.html);
       } catch {
         if (!cancelled) setError(true);
@@ -61,7 +62,7 @@ export function DocPreview({ fileId }: { fileId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [fileId]);
+  }, [cacheKey, fileId, studentId]);
 
   return (
     <div

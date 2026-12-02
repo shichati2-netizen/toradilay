@@ -3,7 +3,7 @@ import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settin
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import { getOriginalFileBuffer, getFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 import { getLocalHandwritingFile } from "@/lib/server/drives";
-import { copyToTarget } from "@/lib/server/drives";
+import { copyToTarget, unavailableCopyTarget } from "@/lib/server/drives";
 import { logActivity } from "@/lib/server/activity";
 import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
 
@@ -22,6 +22,8 @@ export async function POST(req: Request) {
     if (!isHandwritingAccessAllowed(studentId, cfg)) {
       return Response.json({ success: false, mode: "server", message: "הגישה לתמלול כתב יד מוגבלת לחשבונות מורשים בלבד." }, { status: 403 });
     }
+    const unavailable = unavailableCopyTarget(cfg);
+    if (unavailable) return Response.json(unavailable);
     const fullName = await getHandwritingNameForStudent(studentId);
     if (!fullName) {
       return Response.json(

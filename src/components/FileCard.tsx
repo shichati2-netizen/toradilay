@@ -30,6 +30,7 @@ function formatDate(s?: string) {
 
 export function FileCard({
   file,
+  studentId,
   index,
   driveLabel,
   isPrinting,
@@ -40,6 +41,7 @@ export function FileCard({
   onCopy,
 }: {
   file: KioskFile;
+  studentId: string;
   index: number;
   driveLabel: string;
   isPrinting: boolean;
@@ -86,7 +88,7 @@ export function FileCard({
           className="relative mb-3.5 h-64 w-full overflow-hidden rounded-xl ring-1 ring-white/10"
           aria-label={`תצוגה מקדימה של ${title}`}
         >
-          <DocPreview fileId={file.id} />
+          <DocPreview studentId={studentId} fileId={file.id} />
           <div className="absolute left-2 top-2 z-10 flex flex-col gap-1.5">
             {isCopied && (
               <span className="flex items-center gap-1 rounded-lg border border-emerald-300/50 bg-emerald-500/90 px-2 py-0.5 text-[11px] font-bold text-white shadow-lg">

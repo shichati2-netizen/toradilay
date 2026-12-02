@@ -179,6 +179,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const scanSession = useRef(0);
   const activeScanSend = useRef<number | null>(null);
   const [submittingScan, setSubmittingScan] = useState(false);
+  const [audioAccessAllowed, setAudioAccessAllowed] = useState(true);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
   const [handwritingLoading, setHandwritingLoading] = useState(false);
   const [handwritingError, setHandwritingError] = useState<string | null>(null);
@@ -228,23 +229,32 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       setErrorMessage(null);
 
       try {
-        const [audioResult, requests, access] = await Promise.all([
-          searchStudent(id),
-          fetchTranscriptionStatus(id),
-          fetchTranscriptionAccess(id),
-        ]);
+        const access = await fetchTranscriptionAccess(id);
+        if (!access.enabled) {
+          setErrorMessage("לא ניתן לבדוק את הרשאות החשבון. אנא נסה שוב.");
+          return false;
+        }
+        const canOpenAudio = access.audioAllowed === true;
         const canOpenHandwriting = access.handwritingAllowed === true;
-        const handwritingResult = canOpenHandwriting ? await fetchHandwritingFolderApi(id, { freshMapping: true }) : null;
+        if (!canOpenAudio && !canOpenHandwriting) {
+          setErrorMessage("אין לחשבון זה גישה לאזורי התמלול בעמדה.");
+          return false;
+        }
+        const [audioResult, requests, handwritingResult] = await Promise.all([
+          canOpenAudio ? searchStudent(id) : null,
+          canOpenAudio ? fetchTranscriptionStatus(id) : [],
+          canOpenHandwriting ? fetchHandwritingFolderApi(id, { freshMapping: true }) : null,
+        ]);
 
-        const audioFolderExists = Boolean(audioResult.found && audioResult.folder);
-        const audioFiles = audioFolderExists ? audioResult.files ?? [] : [];
+        const audioFolderExists = Boolean(audioResult?.found && audioResult?.folder);
+        const audioFiles = audioFolderExists ? audioResult?.files ?? [] : [];
         const audioDocumentCount = audioFiles.filter((file) =>
           file.isWordDoc || file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name),
         ).length;
         const handwritingFiles = handwritingResult?.files ?? [];
         const handwritingHasFiles = handwritingFiles.length > 0;
-        const handwritingDriveFolderExists = Boolean(
-          handwritingResult?.folderId && !handwritingResult.folderId.startsWith("local:"),
+        const handwritingWorkspaceExists = Boolean(
+          handwritingResult?.folderId && (!canOpenAudio || !handwritingResult.folderId.startsWith("local:")),
         );
         const needsNameAssociation = canOpenHandwriting && handwritingResult?.needsAssociation === true;
         const handwritingQuotaExceeded = handwritingResult?.quotaExceeded === true;
@@ -259,7 +269,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         }
 
         // An empty Drive folder can receive a first scan, and a missing name can be filled in the workspace.
-        if (!audioDocumentCount && !handwritingHasFiles && !handwritingDriveFolderExists && !needsNameAssociation) {
+        if (!audioDocumentCount && !handwritingHasFiles && !handwritingWorkspaceExists && !needsNameAssociation) {
           setHandwritingFiles([]);
           setHandwritingLoading(false);
           setHandwritingAssociationOpen(false);
@@ -268,13 +278,14 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           } else if (handwritingResult?.folderMissing) {
             setErrorMessage(handwritingResult.message || "תיקיית כתב היד עדיין לא נמצאה.");
           } else {
-            setErrorMessage(audioResult.message || "לא נמצאו מסמכים לתעודת זהות \"" + id + "\" בתמלול הקולי או בכתב היד.");
+            setErrorMessage(audioResult?.message || "לא נמצאו מסמכים לתעודת זהות \"" + id + "\".");
           }
           return false;
         }
 
-        const displayName = handwritingResult?.studentName || audioResult.folder?.name || id;
-        const folderForScreen = audioResult.folder ?? { id: "student:" + id, name: displayName };
+        const displayName = handwritingResult?.studentName || audioResult?.folder?.name || id;
+        const folderForScreen = audioResult?.folder ?? { id: "student:" + id, name: displayName };
+        setAudioAccessAllowed(canOpenAudio);
         setHandwritingAccessAllowed(canOpenHandwriting);
         setPhoneUploadEnabled(access.phoneUploadEnabled === true);
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
@@ -293,7 +304,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setStudentName(displayName);
         setFolder(folderForScreen);
         setFiles(audioFiles);
-        setSource(audioResult.source);
+        setSource(audioResult?.source);
         setCopiedIds(new Set());
         setPrintedIds(new Set());
         setView("student-files");
@@ -531,7 +542,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       try {
         const originalUrl =
           "/api/drive/download?fileId=" + encodeURIComponent(file.id) +
-          "&name=" + encodeURIComponent(file.name);
+          "&name=" + encodeURIComponent(file.name) + "&studentId=" + encodeURIComponent(studentId);
         // Print original Drive bytes, never transformed preview HTML.
         await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
 
@@ -604,7 +615,15 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setHandwritingCopyingId(file.id);
     try {
       const result = await copyHandwritingFile(file, studentId);
-      if (!result.success) throw new Error(result.message);
+      if (!result.success) {
+        addToast({
+          type: result.reason === "usb-unavailable" ? "info" : "error",
+          title: result.reason === "usb-unavailable" ? "אין אונקי מחובר" : "ההעתקה לא הושלמה",
+          message: result.reason === "usb-unavailable" ? "חבר אונקי ונסה שוב." : result.message,
+          actionType: "copy",
+        });
+        return;
+      }
       setHandwritingCopiedIds(prev => new Set(prev).add(file.id));
       addToast({ type: "success", title: "הקובץ הועתק בהצלחה", message: result.message, actionType: "copy" });
     } catch {
@@ -629,6 +648,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           playSound("success");
           celebrate();
           addToast({ type: "success", title: "הקובץ הועתק בהצלחה", message: res.message, actionType: "copy" });
+        } else if (res.reason === "usb-unavailable") {
+          addToast({ type: "info", title: "אין אונקי מחובר", message: "חבר אונקי ונסה שוב.", actionType: "copy" });
         } else {
           playSound("error");
           addToast({ type: "error", title: "שגיאה בהעתקה", message: res.message, actionType: "copy" });
@@ -649,6 +670,11 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     for (const file of documentFiles) {
       const res = await copyFile(file, studentId);
       lastMessage = res.message;
+      if (res.reason === "usb-unavailable") {
+        setIsCopyingAll(false);
+        addToast({ type: "info", title: "אין אונקי מחובר", message: "חבר אונקי ונסה שוב.", actionType: "copy" });
+        return;
+      }
       if (res.success) {
         ok++;
         setCopiedIds((prev) => new Set(prev).add(file.id));
@@ -841,6 +867,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     files={files}
                     source={source}
                     handwritingFiles={handwritingFiles}
+                    audioAccessAllowed={audioAccessAllowed}
                     handwritingAccessAllowed={handwritingAccessAllowed}
                     handwritingLoading={handwritingLoading}
                     handwritingError={handwritingError}

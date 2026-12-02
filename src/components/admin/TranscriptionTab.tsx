@@ -15,6 +15,9 @@ import { Field, SectionCard, inputClass } from "./ui";
 const EMPTY: TranscriptionSettings = {
   enabled: true,
   phoneUploadEnabled: false,
+  audioFolderHidden: false,
+  audioAccessRestricted: false,
+  audioAllowedStudentIds: [],
   handwritingAccessRestricted: false,
   handwritingAllowedStudentIds: [],
   allowedStudentIds: [],
@@ -36,6 +39,7 @@ const EMPTY: TranscriptionSettings = {
 export function TranscriptionTab({ pin }: { pin: string }) {
   const [settings, setSettings] = useState<TranscriptionSettings>(EMPTY);
   const [appsScriptToken, setAppsScriptToken] = useState("");
+  const [audioAllowedIdsText, setAudioAllowedIdsText] = useState("");
   const [handwritingAllowedIdsText, setHandwritingAllowedIdsText] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -58,6 +62,7 @@ export function TranscriptionTab({ pin }: { pin: string }) {
       if (cancelled) return;
       if (result.settings) {
         setSettings(result.settings);
+        setAudioAllowedIdsText(result.settings.audioAllowedStudentIds.join("\n"));
         setHandwritingAllowedIdsText(result.settings.handwritingAllowedStudentIds.join("\n"));
       } else {
         setError(result.error || "לא ניתן לטעון את הגדרות התמלול.");
@@ -82,6 +87,9 @@ export function TranscriptionTab({ pin }: { pin: string }) {
     const input: TranscriptionSettingsInput = {
       enabled: true,
       phoneUploadEnabled: settings.phoneUploadEnabled,
+      audioFolderHidden: settings.audioFolderHidden,
+      audioAccessRestricted: settings.audioAccessRestricted,
+      audioAllowedStudentIds: audioAllowedIdsText.split(/[\s,;]+/),
       handwritingAccessRestricted: settings.handwritingAccessRestricted,
       handwritingAllowedStudentIds: handwritingAllowedIdsText.split(/[\s,;]+/).map((value) => value.replace(/\D/g, "")).filter((value) => value.length === 9),
       allowedStudentIds: [],
@@ -294,6 +302,31 @@ export function TranscriptionTab({ pin }: { pin: string }) {
             )}
           </div>
         </div>
+      </SectionCard>
+
+      <SectionCard
+        title="גישה לתמלול קולי"
+        icon={<ShieldCheck className="h-4 w-4 text-sky-300" />}
+      >
+        <label className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm font-bold text-white">
+          <input type="checkbox" checked={settings.audioFolderHidden}
+            onChange={(event) => update({ audioFolderHidden: event.target.checked })}
+            className="h-4 w-4 accent-sky-400" />
+          הסתרת תיקיית תמלול קולי לכולם
+        </label>
+        <label className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm font-bold text-white">
+          <input type="checkbox" checked={settings.audioAccessRestricted} disabled={settings.audioFolderHidden}
+            onChange={(event) => update({ audioAccessRestricted: event.target.checked })}
+            className="h-4 w-4 accent-sky-400" />
+          הגבלת תמלול קולי לחשבונות מורשים בלבד
+        </label>
+        {settings.audioAccessRestricted && !settings.audioFolderHidden && (
+          <Field label="מספרי תעודת זהות מורשים לתמלול קולי (9 ספרות, אחד בכל שורה)">
+            <textarea value={audioAllowedIdsText}
+              onChange={(event) => { setAudioAllowedIdsText(event.target.value); setSaved(false); setError(null); }}
+              rows={5} className={inputClass + " min-h-28"} dir="ltr" />
+          </Field>
+        )}
       </SectionCard>
 
       <SectionCard

@@ -96,6 +96,9 @@ async function mergeStoredFields(patch: Record<string, unknown>): Promise<void> 
     googleServiceAccountJson: null,
     transcriptionEnabled: false,
     transcriptionPhoneUploadEnabled: false,
+    transcriptionAudioFolderHidden: false,
+    transcriptionAudioAccessRestricted: false,
+    transcriptionAudioAllowedStudentIds: [],
     transcriptionAllowedStudentIds: [],
     transcriptionHandwritingAccessRestricted: false,
     transcriptionHandwritingAllowedStudentIds: [],
@@ -142,6 +145,9 @@ export async function getStoredConfig(): Promise<StoredConfig> {
           : "",
       transcriptionEnabled: raw.transcriptionEnabled === true,
       transcriptionPhoneUploadEnabled: raw.transcriptionPhoneUploadEnabled === true,
+      transcriptionAudioFolderHidden: raw.transcriptionAudioFolderHidden === true,
+      transcriptionAudioAccessRestricted: raw.transcriptionAudioAccessRestricted === true,
+      transcriptionAudioAllowedStudentIds: normalizeTranscriptionStudentIds(raw.transcriptionAudioAllowedStudentIds),
       transcriptionHandwritingAccessRestricted: raw.transcriptionHandwritingAccessRestricted === true,
       transcriptionHandwritingAllowedStudentIds: Array.isArray(raw.transcriptionHandwritingAllowedStudentIds)
         ? [...new Set(raw.transcriptionHandwritingAllowedStudentIds
@@ -200,6 +206,9 @@ export async function getStoredConfig(): Promise<StoredConfig> {
       googleServiceAccountJson: null,
       transcriptionEnabled: false,
       transcriptionPhoneUploadEnabled: false,
+      transcriptionAudioFolderHidden: false,
+      transcriptionAudioAccessRestricted: false,
+      transcriptionAudioAllowedStudentIds: [],
       transcriptionAllowedStudentIds: [],
       transcriptionHandwritingAccessRestricted: false,
       transcriptionHandwritingAllowedStudentIds: [],
@@ -229,6 +238,9 @@ export async function getPublicConfig(): Promise<KioskConfig> {
     googleServiceAccountJson: _serviceAccountJson,
     transcriptionEnabled: _transcriptionEnabled,
     transcriptionPhoneUploadEnabled: _phoneUploadEnabled,
+    transcriptionAudioFolderHidden: _audioFolderHidden,
+    transcriptionAudioAccessRestricted: _audioAccessRestricted,
+    transcriptionAudioAllowedStudentIds: _audioAllowedStudentIds,
     transcriptionAllowedStudentIds: _transcriptionAllowedStudentIds,
     transcriptionAudioModelOneEmail: _transcriptionAudioModelOneEmail,
     transcriptionAudioModelTwoEmail: _transcriptionAudioModelTwoEmail,
@@ -251,6 +263,9 @@ export async function getPublicConfig(): Promise<KioskConfig> {
   void _serviceAccountJson;
   void _transcriptionEnabled;
   void _phoneUploadEnabled;
+  void _audioFolderHidden;
+  void _audioAccessRestricted;
+  void _audioAllowedStudentIds;
   void _transcriptionAllowedStudentIds;
   void _transcriptionAudioModelOneEmail;
   void _transcriptionAudioModelTwoEmail;
@@ -372,6 +387,9 @@ export async function getTranscriptionSettings(): Promise<TranscriptionSettings>
   return {
     enabled: stored.transcriptionEnabled,
     phoneUploadEnabled: stored.transcriptionPhoneUploadEnabled,
+    audioFolderHidden: stored.transcriptionAudioFolderHidden,
+    audioAccessRestricted: stored.transcriptionAudioAccessRestricted,
+    audioAllowedStudentIds: stored.transcriptionAudioAllowedStudentIds,
     handwritingAccessRestricted: stored.transcriptionHandwritingAccessRestricted,
     handwritingAllowedStudentIds: stored.transcriptionHandwritingAllowedStudentIds,
     allowedStudentIds: stored.transcriptionAllowedStudentIds,
@@ -458,6 +476,11 @@ export async function saveTranscriptionSettings(
   await mergeStoredFields({
     transcriptionEnabled: input.enabled === true,
     transcriptionPhoneUploadEnabled: input.phoneUploadEnabled ?? current.transcriptionPhoneUploadEnabled,
+    transcriptionAudioFolderHidden: input.audioFolderHidden ?? current.transcriptionAudioFolderHidden,
+    transcriptionAudioAccessRestricted: input.audioAccessRestricted ?? current.transcriptionAudioAccessRestricted,
+    transcriptionAudioAllowedStudentIds: input.audioAllowedStudentIds === undefined
+      ? current.transcriptionAudioAllowedStudentIds
+      : normalizeTranscriptionStudentIds(input.audioAllowedStudentIds),
     transcriptionHandwritingAccessRestricted: input.handwritingAccessRestricted === true,
     transcriptionHandwritingAllowedStudentIds: handwritingAllowedStudentIds,
     transcriptionAllowedStudentIds: allowedStudentIds,
@@ -483,6 +506,18 @@ export async function saveTranscriptionSettings(
   return warnings.length
     ? { ...savedSettings, saveWarning: warnings.join(" ") }
     : savedSettings;
+}
+
+function normalizeTranscriptionStudentIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((value): value is string => typeof value === "string")
+    .map((value) => value.replace(/\D/g, ""))
+    .filter((value) => value.length === 9))];
+}
+
+export function isAudioAccessAllowed(studentId: string, config: StoredConfig): boolean {
+  return !config.transcriptionAudioFolderHidden &&
+    (!config.transcriptionAudioAccessRestricted || config.transcriptionAudioAllowedStudentIds.includes(studentId));
 }
 
 /** בדיקת הרשאה מרכזית לכל נקודות הגישה לקובצי כתב היד. */

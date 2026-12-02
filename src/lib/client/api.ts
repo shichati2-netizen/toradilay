@@ -44,9 +44,10 @@ export async function searchStudent(studentId: string): Promise<SearchResponse> 
 export async function fetchPreview(
   fileId: string,
   mode: "thumb" | "full",
+  studentId = "",
 ): Promise<{ html: string; fallback: boolean }> {
   const res = await fetch(
-    `/api/drive/preview?fileId=${encodeURIComponent(fileId)}&mode=${mode}`,
+    `/api/drive/preview?fileId=${encodeURIComponent(fileId)}&mode=${mode}&studentId=${encodeURIComponent(studentId)}`,
   );
   const data = await json<{ html?: string; fallback?: boolean; error?: string }>(res);
   if (!res.ok || !data.html) throw new Error(data.error || "שגיאה בטעינת המסמך");
@@ -71,6 +72,7 @@ export interface CopyResult {
   mode: "server" | "download";
   message: string;
   path?: string;
+  reason?: "usb-unavailable";
 }
 
 export async function copyFile(
@@ -85,7 +87,7 @@ export async function copyFile(
     });
     const data = await json<CopyResult>(res);
     if (data.success && data.mode === "download") {
-      triggerDownload(file);
+      triggerDownload(file, studentId);
       return { ...data, message: `הקובץ "${file.name}" הורד למחשב` };
     }
     return data;
@@ -94,9 +96,9 @@ export async function copyFile(
   }
 }
 
-export function triggerDownload(file: KioskFile) {
+function triggerDownload(file: KioskFile, studentId: string) {
   const a = document.createElement("a");
-  a.href = `/api/drive/download?fileId=${encodeURIComponent(file.id)}&name=${encodeURIComponent(file.name)}`;
+  a.href = `/api/drive/download?fileId=${encodeURIComponent(file.id)}&name=${encodeURIComponent(file.name)}&studentId=${encodeURIComponent(studentId)}`;
   a.download = file.name;
   document.body.appendChild(a);
   a.click();
@@ -496,6 +498,7 @@ export async function lookupPersonalCode(
 export interface TranscriptionAccess {
   enabled: boolean;
   allowed: boolean;
+  audioAllowed?: boolean;
   phoneUploadEnabled?: boolean;
   handwritingConfigured?: boolean;
   handwritingAllowed?: boolean;

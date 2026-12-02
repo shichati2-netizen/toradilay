@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
-import { getStoredConfig } from "@/lib/server/settings";
+import { audioAccessDeniedMessage } from "@/lib/server/audio-access";
+import { getStoredConfig, isAudioAccessAllowed } from "@/lib/server/settings";
 import { consumeTranscriptionFileTokens, readSelectedTranscriptionFiles, type TranscriptionKind } from "@/lib/server/transcription-files";
 import { addTranscriptionRequest, updateTranscriptionRequestStatus, type TranscriptionModel } from "@/lib/server/transcription-store";
 import { logActivity } from "@/lib/server/activity";
@@ -58,6 +59,9 @@ export async function POST(req: Request) {
     }
 
     const config = await getStoredConfig();
+    if (!isAudioAccessAllowed(studentId, config)) {
+      return Response.json({ error: audioAccessDeniedMessage }, { status: 403 });
+    }
     if (!config.transcriptionAppsScriptUrl || !config.transcriptionAppsScriptToken) {
       return Response.json({ error: "יש להגדיר כתובת Google Apps Script ומפתח חיבור בהגדרות התמלול." }, { status: 400 });
     }
