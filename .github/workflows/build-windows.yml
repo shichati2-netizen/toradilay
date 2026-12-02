@@ -251,15 +251,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Unable to download the previous Windows ZIP." }
           python scripts/package-portable-update.py --previous-zip $baseZip --app dist-electron/win-unpacked --output dist-electron --previous-version $previous.Version --version $version
           if ($LASTEXITCODE -ne 0) { throw "Portable packaging failed." }
+          if ($previous.Version -eq '1.0.574-1') {
+            $legacyVersion = '1.0.563-1'
+            $legacyAsset = "Kinyan-Daat-Windows-v$legacyVersion.zip"
+            $legacyZip = Join-Path $env:RUNNER_TEMP $legacyAsset
+            gh release download "portable-windows-v$legacyVersion" --repo "${{ github.repository }}" --pattern $legacyAsset --output $legacyZip --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Unable to download the 1.0.563-1 baseline." }
+            python scripts/package-portable-update.py --previous-zip $legacyZip --app dist-electron/win-unpacked --output dist-electron --previous-version $legacyVersion --version $version --delta-only
+            if ($LASTEXITCODE -ne 0) { throw "Packaging the direct 1.0.563-1 update failed." }
+          }
           "UPDATE_BASE_VERSION=$($previous.Version)" >> $env:GITHUB_ENV
 
-      - name: Upload both Windows ZIP artifacts
+      - name: Upload Windows ZIP artifacts
         if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         uses: actions/upload-artifact@v4
         with:
           name: Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
           path: |
-            dist-electron/Kinyan-Daat-Update-v${{ env.UPDATE_BASE_VERSION }}-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+            dist-electron/Kinyan-Daat-Update-v*-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
             dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
           if-no-files-found: error
           retention-days: 30
@@ -284,7 +293,7 @@ jobs:
             ההגדרות ויומן הפעילות נשמרים מקומית בפרופיל המשתמש. אין צורך ב-PostgreSQL או בקובץ app.env כדי להפעיל את האפליקציה.
           fail_on_unmatched_files: true
           files: |
-            dist-electron/Kinyan-Daat-Update-v${{ env.UPDATE_BASE_VERSION }}-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+            dist-electron/Kinyan-Daat-Update-v*-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
             dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

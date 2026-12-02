@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { Readable } = require("node:stream");
 const { setTimeout: delay } = require("node:timers/promises");
-const { preparePortableUpdate, selectUpdate } = require("../electron/portable-update.cjs");
+const { checkPortableUpdate, preparePortableUpdate, selectUpdate } = require("../electron/portable-update.cjs");
 
 const sourceScript = path.resolve(__dirname, "../electron/portable-update.ps1");
 const version = "1.0.60000-1";
@@ -26,6 +26,19 @@ function verifySelection() {
   assert.equal(selectUpdate([release], "1.0.550-1").url, zipUrl(fullName));
   assert.equal(selectUpdate([release], version), null);
   assert.equal(selectUpdate([{ ...release, assets: [full, { ...delta, digest: null }] }], installedVersion).url, zipUrl(fullName));
+}
+
+async function verifyReleaseDiscovery() {
+  const delta = asset(deltaName, 1000, "a".repeat(64));
+  const release = { tag_name: "portable-windows-v" + version, assets: [delta] };
+  const staleList = [{ tag_name: "portable-windows-v" + installedVersion, assets: [] }];
+  const freshLatest = { fetch: async (url) => Response.json(url.endsWith("/latest") ? release : staleList) };
+  assert.equal((await checkPortableUpdate(installedVersion, freshLatest)).url, zipUrl(deltaName));
+  const nonPortableLatest = { fetch: async (url) => Response.json(url.endsWith("/latest")
+    ? { tag_name: "windows-v1.0.60001-1", assets: [] } : [release]) };
+  assert.equal((await checkPortableUpdate(installedVersion, nonPortableLatest)).url, zipUrl(deltaName));
+  const failed = { fetch: async () => Response.json({}, { status: 503 }) };
+  await assert.rejects(checkPortableUpdate(installedVersion, failed), /עדכונים/);
 }
 
 async function runUpdate(root, zip, incremental) {
@@ -149,7 +162,7 @@ async function verify(incremental) {
 }
 
 verifySelection();
-const task = process.argv[2]
+const task = verifyReleaseDiscovery().then(() => process.argv[2]
   ? runUpdate(process.argv[2], process.argv[3], process.argv[4] === "delta")
-  : process.platform === "win32" ? verify(false).then(() => verify(true)) : Promise.resolve();
+  : process.platform === "win32" ? verify(false).then(() => verify(true)) : Promise.resolve());
 task.catch((error) => { console.error(error); process.exitCode = 1; });

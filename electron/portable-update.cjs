@@ -8,7 +8,7 @@ const { pipeline } = require("node:stream/promises");
 const { setTimeout: delay } = require("node:timers/promises");
 
 const repo = "shichati2-netizen/toradilay";
-const releaseApi = `https://api.github.com/repos/${repo}/releases?per_page=30`;
+const releasesApi = `https://api.github.com/repos/${repo}/releases`;
 const tagPrefix = "portable-windows-v";
 const exeName = "Kinyan-Daat.exe";
 const downloadHosts = new Set(["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]);
@@ -182,11 +182,33 @@ async function startInstaller(script, stage, root, version, logPath, onProgress)
 }
 
 async function checkPortableUpdate(version, network) {
-  const response = await network.fetch(releaseApi, {
-    headers: { Accept: "application/vnd.github+json" }, redirect: "error", signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) throw new Error(`לא ניתן לבדוק עדכונים כרגע (HTTP ${response.status}).`);
-  return selectUpdate(await response.json(), version);
+  const get = async (url, single) => {
+    const response = await network.fetch(url, {
+      headers: { Accept: "application/vnd.github+json", "Cache-Control": "no-cache" },
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (single && data && !Array.isArray(data) && typeof data.tag_name === "string") return [data];
+    if (Array.isArray(data)) return data;
+    throw new Error("Invalid release response.");
+  };
+
+  // GitHub's release list can lag behind the latest stable release endpoint.
+  // Read both so a cached list cannot hide a newly published portable build.
+  const [latest, list] = await Promise.allSettled([
+    get(`${releasesApi}/latest`, true),
+    get(`${releasesApi}?per_page=30&page=1`, false),
+  ]);
+  if (latest.status === "rejected" && list.status === "rejected") {
+    throw new Error("לא ניתן לבדוק עדכונים כרגע. נסה שוב או בדוק את החיבור ל־GitHub.");
+  }
+  if (list.status === "rejected" &&
+      (latest.status !== "fulfilled" || !latest.value.some((release) => release.tag_name?.startsWith(tagPrefix)))) {
+    throw new Error("רשימת עדכוני Windows אינה זמינה כרגע. נסה שוב.");
+  }
+  const releases = [latest, list].flatMap((result) => result.status === "fulfilled" ? result.value : []);
+  return selectUpdate(releases, version);
 }
 
 async function preparePortableUpdate({ executable, appPath, version, logPath, onStatus, network }) {
