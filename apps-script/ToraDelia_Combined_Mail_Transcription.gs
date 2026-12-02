@@ -886,6 +886,9 @@ function doPost(e) {
     }
   }
 
+  if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student'].includes(body.action)) {
+    return kdQuotaAction_(body);
+  }
   if (body && body.action === 'scan-check') {
     return isAuthorizedTranscriptionToken_(body.token)
       ? transcriptionJsonOutput_({ ok: true, localScanSubmission: true })
@@ -1152,6 +1155,7 @@ function handleTranscriptionSend_(body, archiveScan) {
     const bodyText = '';
 
     if (!existing) {
+      if (kind === 'handwriting' && purpose) kdCheckSubmissionQuota_(body, studentId, purpose);
       const gmailSendStartedAt = Date.now();
       Logger.log('ToraDelia mail send started: request=' + requestId + ', recipient=' + recipient +
         ', fileCount=' + attachments.length + ', totalBytes=' + totalBytes);

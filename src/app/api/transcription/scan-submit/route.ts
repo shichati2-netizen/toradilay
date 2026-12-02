@@ -166,7 +166,8 @@ export async function POST(req: Request) {
         pages.forEach((page) => mergedPdf.addPage(page));
       }
     }
-    if (mergedPdf.getPageCount() === 0) throw new Error("קובצי הסריקה לא מכילים עמודים.");
+    const billablePageCount = mergedPdf.getPageCount() - (isProofread ? 0 : 1);
+    if (billablePageCount < 1) throw new Error("קובצי הסריקה לא מכילים עמודים.");
     mergedPdf.setTitle(documentName);
     mergedPdf.setAuthor(fullName);
     mergedPdf.setSubject("סריקה לתמלול | " + studentId + " | " + documentName);
@@ -210,6 +211,7 @@ export async function POST(req: Request) {
       body: JSON.stringify({
         action: "send",
         token: config.transcriptionAppsScriptToken,
+        billablePageCount,
         requestId,
         studentId,
         kind: "handwriting",

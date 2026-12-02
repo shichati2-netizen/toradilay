@@ -31,4 +31,9 @@ if (fs.existsSync(pdfWorkerSource)) {
 } else {
   console.warn("PDF.js worker was not found at", pdfWorkerSource);
 }
+const quotaSetup = path.join(target, "apps-script-quota-setup");
+fs.mkdirSync(quotaSetup, { recursive: true });
+for (const name of ["ToraDelia_Combined_Mail_Transcription.gs", "Kitvei_Daat_Usage_Quotas.gs", "QUOTAS.md"]) {
+  fs.copyFileSync(path.join(root, "apps-script", name), path.join(quotaSetup, name));
+}
 console.log("Prepared Next.js standalone app at", target);
