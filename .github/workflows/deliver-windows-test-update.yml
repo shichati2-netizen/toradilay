@@ -1,0 +1,43 @@
+name: Publish the Windows test update
+
+on:
+  push:
+    branches: [test/windows-delta-delivery]
+    paths: [.github/workflows/deliver-windows-test-update.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish-delta:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the tested build and verify the incremental ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_REPO: ${{ github.repository }}
+        run: |
+          gh run download 46796896448 --repo "$APP_REPO" --name Kinyan-Daat-Windows-v1.0.567-1 --dir built
+          python3 - <<'PY'
+          import json
+          from zipfile import ZipFile
+          path = "built/Kinyan-Daat-Update-v1.0.563-1-to-v1.0.567-1.zip"
+          with ZipFile(path) as archive:
+              manifest = json.loads(archive.read("portable-update-delta.json"))
+              assert (manifest["format"], manifest["from"], manifest["to"]) == (1, "1.0.563-1", "1.0.567-1")
+              assert json.loads(archive.read("resources/app/package.json"))["version"] == manifest["to"]
+              assert archive.testzip() is None
+          PY
+      - name: Publish only the incremental test ZIP
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: portable-test-update-v1.0.567-1
+          target_commitish: 950341646decce02754362ee966a8231540d98ac
+          name: "Kitvei Daat test update 1.0.563-1 to 1.0.567-1"
+          prerelease: true
+          make_latest: false
+          overwrite_files: false
+          fail_on_unmatched_files: true
+          body: Incremental package for the opt-in Windows test updater. Requires version 1.0.563-1.
+          files: built/Kinyan-Daat-Update-v1.0.563-1-to-v1.0.567-1.zip
