@@ -38,18 +38,23 @@ function selectUpdate(releases, installedVersion) {
     const version = release.tag_name.slice(tagPrefix.length);
     if (!versionParts(version) || compareVersions(version, installedVersion) <= 0 ||
         (latest && compareVersions(version, latest.version) <= 0)) continue;
-    const name = `Kinyan-Daat-Windows-v${version}.zip`;
-    const url = `https://github.com/${repo}/releases/download/${release.tag_name}/${name}`;
-    const asset = release.assets?.find((candidate) => candidate.name === name && candidate.browser_download_url === url);
-    latest = { version, url, asset };
+    latest = { version, release };
   }
   if (!latest) return null;
-  const { version, url, asset } = latest;
-  if (!asset || !/^sha256:[a-f0-9]{64}$/i.test(asset.digest) ||
-      !Number.isSafeInteger(asset.size) || asset.size < 1 || asset.size > maxPackageBytes) {
-    throw new Error("הגרסה החדשה עדיין אינה זמינה להורדה מאומתת. נסה שוב בהמשך.");
+  const { version, release } = latest;
+  const names = [
+    `Kinyan-Daat-Update-v${installedVersion}-to-v${version}.zip`,
+    `Kinyan-Daat-Windows-v${version}.zip`,
+  ];
+  for (const name of names) {
+    const url = `https://github.com/${repo}/releases/download/${release.tag_name}/${name}`;
+    const asset = release.assets?.find((candidate) => candidate.name === name && candidate.browser_download_url === url);
+    if (asset && /^sha256:[a-f0-9]{64}$/i.test(asset.digest) &&
+        Number.isSafeInteger(asset.size) && asset.size > 0 && asset.size <= maxPackageBytes) {
+      return { version, url, size: asset.size, digest: asset.digest.slice(7).toLowerCase() };
+    }
   }
-  return { version, url, size: asset.size, digest: asset.digest.slice(7).toLowerCase() };
+  throw new Error("הגרסה החדשה עדיין אינה זמינה להורדה מאומתת. נסה שוב בהמשך.");
 }
 
 function verifyDownloadUrl(url) {

@@ -7,27 +7,38 @@ const os = require("node:os");
 const path = require("node:path");
 const { Readable } = require("node:stream");
 const { setTimeout: delay } = require("node:timers/promises");
-const { preparePortableUpdate } = require("../electron/portable-update.cjs");
+const { preparePortableUpdate, selectUpdate } = require("../electron/portable-update.cjs");
 
 const sourceScript = path.resolve(__dirname, "../electron/portable-update.ps1");
 const version = "1.0.60000-1";
-const zipUrl = "https://github.com/shichati2-netizen/toradilay/releases/download/portable-windows-v" + version +
-  "/Kinyan-Daat-Windows-v" + version + ".zip";
+const installedVersion = "1.0.551-1";
+const fullName = `Kinyan-Daat-Windows-v${version}.zip`;
+const deltaName = `Kinyan-Daat-Update-v${installedVersion}-to-v${version}.zip`;
+const zipUrl = (name) => `https://github.com/shichati2-netizen/toradilay/releases/download/portable-windows-v${version}/${name}`;
+const asset = (name, size, digest) => ({ name, browser_download_url: zipUrl(name), size, digest: "sha256:" + digest });
 
-async function runUpdate(root, zip) {
+function verifySelection() {
+  const digest = "a".repeat(64);
+  const full = asset(fullName, 10000, digest);
+  const delta = asset(deltaName, 1000, digest);
+  const release = { tag_name: "portable-windows-v" + version, assets: [full, delta] };
+  assert.equal(selectUpdate([release], installedVersion).url, zipUrl(deltaName));
+  assert.equal(selectUpdate([release], "1.0.550-1").url, zipUrl(fullName));
+  assert.equal(selectUpdate([release], version), null);
+  assert.equal(selectUpdate([{ ...release, assets: [full, { ...delta, digest: null }] }], installedVersion).url, zipUrl(fullName));
+}
+
+async function runUpdate(root, zip, incremental) {
   const archive = fs.readFileSync(zip);
   const digest = createHash("sha256").update(archive).digest("hex");
+  const assets = incremental ? [asset(fullName, archive.length, digest), asset(deltaName, archive.length, digest)] : [asset(fullName, archive.length, digest)];
   const network = {
     fetch: async () => Response.json([{
       tag_name: "portable-windows-v" + version,
-      assets: [{
-        name: "Kinyan-Daat-Windows-v" + version + ".zip",
-        browser_download_url: zipUrl,
-        size: archive.length,
-        digest: "sha256:" + digest,
-      }],
+      assets,
     }]),
-    request: () => {
+    request: ({ url }) => {
+      assert.equal(url, zipUrl(incremental ? deltaName : fullName));
       const request = new EventEmitter();
       request.abort = () => {};
       request.end = () => {
@@ -45,7 +56,7 @@ async function runUpdate(root, zip) {
   const result = await preparePortableUpdate({
     executable: path.join(root, "Kinyan-Daat.exe"),
     appPath: path.join(root, "resources", "app"),
-    version: "1.0.551-1",
+    version: installedVersion,
     logPath: path.join(path.dirname(root), "update.log"),
     network,
     onStatus: (phase, _version, percent) => {
@@ -63,7 +74,7 @@ async function runUpdate(root, zip) {
   assert.equal(fs.readFileSync(path.join(root, "Kinyan-Daat.exe"), "utf8"), "previous build");
 }
 
-function makePackage(base) {
+function makePackage(base, incremental) {
   const payload = path.join(base, "fixture");
   const files = {
     "Kinyan-Daat.exe": "invalid executable to exercise rollback",
@@ -73,6 +84,16 @@ function makePackage(base) {
     "resources/app/electron/portable-update.cjs": "",
     "resources/app/electron/portable-update.ps1": "",
   };
+  if (incremental) {
+    files["portable-update-delta.json"] = JSON.stringify({
+      format: 1, from: installedVersion, to: version, remove: ["resources/app/obsolete.txt"],
+    });
+    files["resources/app/new/added.txt"] = "new file";
+    delete files["resources/app/standalone/server.js"];
+    delete files["resources/app/electron/main.cjs"];
+    delete files["resources/app/electron/portable-update.cjs"];
+    delete files["resources/app/electron/portable-update.ps1"];
+  }
   for (const [name, content] of Object.entries(files)) {
     const file = path.join(payload, name);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -87,7 +108,7 @@ function makePackage(base) {
   return zip;
 }
 
-async function verify() {
+async function verify(incremental) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "kinyan-updater-"));
   try {
     const root = path.join(base, "עמדת בדיקה");
@@ -96,8 +117,12 @@ async function verify() {
     fs.copyFileSync(sourceScript, path.join(electron, "portable-update.ps1"));
     const exe = path.join(root, "Kinyan-Daat.exe");
     fs.writeFileSync(exe, "previous build");
-    const zip = makePackage(base);
-    const worker = spawnSync(process.execPath, [__filename, root, zip], { encoding: "utf8", timeout: 30000 });
+    const appPath = path.join(root, "resources", "app");
+    fs.writeFileSync(path.join(appPath, "package.json"), JSON.stringify({ version: installedVersion }));
+    fs.writeFileSync(path.join(appPath, "obsolete.txt"), "previous file");
+    fs.writeFileSync(path.join(appPath, "untouched.txt"), "retained file");
+    const zip = makePackage(base, incremental);
+    const worker = spawnSync(process.execPath, [__filename, root, zip, incremental ? "delta" : "full"], { encoding: "utf8", timeout: 30000 });
     const readLogs = () => ["update.log", "portable-update-launch.log"].map((name) => {
       const file = path.join(base, name);
       return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
@@ -112,12 +137,19 @@ async function verify() {
       await delay(150);
     }
     assert.equal(fs.readFileSync(exe, "utf8"), "previous build");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(appPath, "package.json"), "utf8")).version, installedVersion);
+    assert.equal(fs.readFileSync(path.join(appPath, "obsolete.txt"), "utf8"), "previous file");
+    assert.equal(fs.readFileSync(path.join(appPath, "untouched.txt"), "utf8"), "retained file");
+    assert.equal(fs.existsSync(path.join(appPath, "new")), false);
     assert.match(fs.readFileSync(path.join(base, "update.log"), "utf8"), /Update to .* failed:/);
-    console.log("Download progress, installer in a path with spaces and Hebrew, restart handshake, and rollback passed.");
+    console.log(`${incremental ? "Incremental" : "Full"} update download, installer handoff and rollback passed.`);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
 }
 
-const task = process.argv[2] ? runUpdate(process.argv[2], process.argv[3]) : verify();
+verifySelection();
+const task = process.argv[2]
+  ? runUpdate(process.argv[2], process.argv[3], process.argv[4] === "delta")
+  : process.platform === "win32" ? verify(false).then(() => verify(true)) : Promise.resolve();
 task.catch((error) => { console.error(error); process.exitCode = 1; });

@@ -17,8 +17,37 @@ if ($Version -notmatch '^\d{1,5}\.\d{1,5}\.\d{1,5}-\d{1,5}$' -or
 $payload = Join-Path $stagePath 'payload'
 $backup = Join-Path $stagePath 'original'
 $exe = Join-Path $root 'Kinyan-Daat.exe'
+$deltaManifest = Join-Path $payload 'portable-update-delta.json'
+$delta = $null
+
+function Get-PackagePath([string]$Base, [string]$Relative) {
+  $name = $Relative.Replace('\', '/')
+  if ($name -match '[\x00-\x1f:<>|"?*]' -or $name -match '^/|//|[ .](/|$)') {
+    throw 'Invalid path in the portable update package.'
+  }
+  $baseDirectory = [IO.Path]::GetFullPath($Base).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+  $destination = [IO.Path]::GetFullPath((Join-Path $Base $name))
+  if (-not $destination.StartsWith($baseDirectory, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'The update entry is outside the destination directory.'
+  }
+  return $destination
+}
 
 function Test-Payload {
+  $package = Get-Content -LiteralPath (Join-Path $payload 'resources/app/package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ($package.version -ne $Version) { throw 'The package version does not match the published version.' }
+  if ([IO.File]::Exists($deltaManifest)) {
+    $script:delta = Get-Content -LiteralPath $deltaManifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    $installed = Get-Content -LiteralPath (Join-Path $root 'resources/app/package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($delta.format -ne 1 -or $delta.from -ne $installed.version -or $delta.to -ne $Version) {
+      throw 'The update package does not match the installed version.'
+    }
+    foreach ($file in $delta.remove) {
+      $target = Get-PackagePath $root $file
+      if ([IO.Directory]::Exists($target)) { throw "Expected an installed file at $file." }
+    }
+    return
+  }
   foreach ($required in @(
     'Kinyan-Daat.exe',
     'resources/app/package.json',
@@ -31,8 +60,6 @@ function Test-Payload {
       throw "Missing update file: $required"
     }
   }
-  $package = Get-Content -LiteralPath (Join-Path $payload 'resources/app/package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-  if ($package.version -ne $Version) { throw 'The package version does not match the published version.' }
 }
 
 function Move-Entry([string]$Source, [string]$Destination, [bool]$Directory) {
@@ -78,16 +105,12 @@ function Expand-UpdatePackage {
     $progressFile = Join-Path $stagePath 'extract-progress'
     [IO.File]::WriteAllText($progressFile, '0')
     [void][IO.Directory]::CreateDirectory($payload)
-    $destinationRoot = [IO.Path]::GetFullPath($payload).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     $work = $size + 4096L * $archive.Entries.Count
     $done = 0L
     $reported = 0
     foreach ($entry in $archive.Entries) {
       $name = $entry.FullName.Replace('\', '/')
-      $destination = [IO.Path]::GetFullPath((Join-Path $payload $name))
-      if (-not $destination.StartsWith($destinationRoot, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'The update entry is outside the extraction directory.'
-      }
+      $destination = Get-PackagePath $payload $name
       if ($name.EndsWith('/')) {
         [void][IO.Directory]::CreateDirectory($destination)
       } else {
@@ -105,6 +128,36 @@ function Expand-UpdatePackage {
   Test-Payload
   Remove-Item -LiteralPath $packagePath
   [IO.File]::WriteAllText($progressFile, '100')
+}
+
+$changes = New-Object 'System.Collections.Generic.List[object]'
+$createdDirectories = New-Object 'System.Collections.Generic.List[string]'
+
+function New-TargetParent([string]$Target) {
+  $parent = [IO.Path]::GetDirectoryName($Target)
+  if ([IO.Directory]::Exists($parent)) { return }
+  New-TargetParent $parent
+  [void][IO.Directory]::CreateDirectory($parent)
+  $createdDirectories.Add($parent)
+}
+
+function Install-Entry([string]$Target, [string]$Source, [bool]$Directory = $false) {
+  $original = Join-Path $backup ($changes.Count.ToString())
+  $existingDirectory = [IO.Directory]::Exists($Target)
+  $change = @{
+    Target = $Target; Original = $original; OldDirectory = $existingDirectory
+    Source = $Source; NewDirectory = $Directory; BackedUp = $false; Installed = $false
+  }
+  $changes.Add($change)
+  if ($existingDirectory -or [IO.File]::Exists($Target)) {
+    Move-Entry $Target $original $existingDirectory
+    $change.BackedUp = $true
+  }
+  if ($Source) {
+    New-TargetParent $Target
+    Move-Entry $Source $Target $Directory
+    $change.Installed = $true
+  }
 }
 
 if ($Action -eq 'prepare') {
@@ -138,7 +191,6 @@ if ($Action -eq 'launch') {
   }
 }
 
-$changes = New-Object 'System.Collections.Generic.List[object]'
 $newProcess = $null
 $ready = Join-Path $stagePath 'ready'
 $oldExited = $false
@@ -158,22 +210,24 @@ try {
   Write-UpdateLog "Installing update to $Version."
   [void][IO.Directory]::CreateDirectory($backup)
 
-  # Only replace top-level entries shipped in the ZIP. Other files in the portable folder stay in place.
-  foreach ($entry in (Get-ChildItem -LiteralPath $payload -Force | Sort-Object Name)) {
-    $target = Join-Path $root $entry.Name
-    $original = Join-Path $backup $entry.Name
-    $existingDirectory = [IO.Directory]::Exists($target)
-    $change = @{
-      Target = $target; Original = $original; OldDirectory = $existingDirectory
-      NewDirectory = $entry.PSIsContainer; BackedUp = $false; Installed = $false
+  if ($delta) {
+    foreach ($file in $delta.remove) {
+      $target = Get-PackagePath $root $file
+      if ([IO.File]::Exists($target)) { Install-Entry $target '' }
     }
-    $changes.Add($change)
-    if ($existingDirectory -or [IO.File]::Exists($target)) {
-      Move-Entry $target $original $existingDirectory
-      $change.BackedUp = $true
+    Remove-Item -LiteralPath $deltaManifest
+    foreach ($entry in (Get-ChildItem -LiteralPath $payload -File -Recurse -Force)) {
+      $name = $entry.FullName.Substring($payload.Length + 1)
+      $target = Get-PackagePath $root $name
+      if ([IO.Directory]::Exists($target) -and (Get-ChildItem -LiteralPath $target -File -Recurse -Force | Select-Object -First 1)) {
+        throw "Cannot replace a directory containing files at $name."
+      }
+      Install-Entry $target $entry.FullName
     }
-    Move-Entry $entry.FullName $target $entry.PSIsContainer
-    $change.Installed = $true
+  } else {
+    foreach ($entry in (Get-ChildItem -LiteralPath $payload -Force | Sort-Object Name)) {
+      Install-Entry (Join-Path $root $entry.Name) $entry.FullName $entry.PSIsContainer
+    }
   }
 
   $env:KINYAN_DAAT_UPDATE_READY_FILE = $ready
@@ -202,13 +256,28 @@ try {
     $change = $changes[$index]
     try {
       if ($change.Installed) {
-        Move-Entry $change.Target (Join-Path $payload ([IO.Path]::GetFileName($change.Target))) $change.NewDirectory
+        Move-Entry $change.Target $change.Source $change.NewDirectory
       }
-      if ($change.BackedUp) { Move-Entry $change.Original $change.Target $change.OldDirectory }
+      if ($change.BackedUp) {
+        if (-not $change.OldDirectory -and $createdDirectories.Contains($change.Target)) {
+          $prefix = $change.Target + [IO.Path]::DirectorySeparatorChar
+          for ($directoryIndex = $createdDirectories.Count - 1; $directoryIndex -ge 0; $directoryIndex--) {
+            $directory = $createdDirectories[$directoryIndex]
+            if ([IO.Directory]::Exists($directory) -and
+                ($directory -eq $change.Target -or $directory.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase))) {
+              [IO.Directory]::Delete($directory, $false)
+            }
+          }
+        }
+        Move-Entry $change.Original $change.Target $change.OldDirectory
+      }
     } catch {
       $restored = $false
       Write-UpdateLog "Rollback failed at $($change.Target): $($_.Exception.Message)"
     }
+  }
+  for ($index = $createdDirectories.Count - 1; $index -ge 0; $index--) {
+    try { [IO.Directory]::Delete($createdDirectories[$index], $false) } catch {}
   }
   if ($oldExited -and $restored) {
     try { [void](Start-PortableApp) } catch { Write-UpdateLog $_.Exception.Message }

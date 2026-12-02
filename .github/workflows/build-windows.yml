@@ -34,6 +34,11 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Set up Python for portable packaging
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Verify portable updater handoff and rollback
         run: node scripts/validate-portable-update.cjs
 
@@ -220,38 +225,42 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         run: npx electron-builder --win --x64 --dir --publish never
 
-      - name: Verify and package the complete Portable folder as ZIP
+      - name: Create incremental update and full portable ZIPs
         if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $app = "dist-electron/win-unpacked"
-          $exe = Join-Path $app "Kinyan-Daat.exe"
-          $server = Join-Path $app "resources/app/standalone/server.js"
-          $main = Join-Path $app "resources/app/electron/main.cjs"
-          foreach ($required in @($exe, $server, $main)) {
-            if (!(Test-Path $required)) { throw "Required Portable application file is missing: $required" }
-          }
           $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
-          $zip = "dist-electron/Kinyan-Daat-Windows-v$version.zip"
-          Compress-Archive -Path "$app/*" -DestinationPath $zip -CompressionLevel Optimal
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
-          try {
-            $names = @($archive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") })
-            foreach ($requiredEntry in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs", "resources/app/electron/wia-scan.ps1", "resources/app/electron/ScanDeskew.cs", "resources/app/electron/NativeDuplexScan.cs", "resources/app/electron/NAPS2.Wia.dll", "resources/app/electron/NAPS2.Wia-LICENSE.txt", "resources/app/electron/portable-update.cjs", "resources/app/electron/portable-update.ps1")) {
-              if ($names -notcontains $requiredEntry) { throw "ZIP is missing required entry: $requiredEntry" }
+          $targetVersion = [version]($version.Replace('-', '.'))
+          $releasesJson = gh api "repos/${{ github.repository }}/releases?per_page=100"
+          if ($LASTEXITCODE -ne 0) { throw "Unable to list previous Windows releases." }
+          $previous = $releasesJson | ConvertFrom-Json | ForEach-Object {
+            if (!$_.draft -and !$_.prerelease -and $_.tag_name -match '^portable-windows-v(\d+\.\d+\.\d+-\d+)$') {
+              $baseVersion = $Matches[1]
+              $baseNumber = [version]($baseVersion.Replace('-', '.'))
+              $baseAsset = "Kinyan-Daat-Windows-v$baseVersion.zip"
+              if ($baseNumber -lt $targetVersion -and $_.assets.name -contains $baseAsset) {
+                [PSCustomObject]@{ Tag = $_.tag_name; Number = $baseNumber; Version = $baseVersion; Asset = $baseAsset }
+              }
             }
-            if ($archive.Entries.Count -lt 20) { throw "ZIP does not look like a complete application folder: only $($archive.Entries.Count) entries found" }
-            Write-Host "Verified complete Portable ZIP version $version with $($archive.Entries.Count) entries"
-          } finally { $archive.Dispose() }
-          Write-Host "ZIP size: $([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB"
+          } | Sort-Object -Property Number -Descending | Select-Object -First 1
+          if (!$previous) { throw "No published full Windows ZIP is available as an update baseline." }
+          $baseZip = Join-Path $env:RUNNER_TEMP $previous.Asset
+          gh release download $previous.Tag --repo "${{ github.repository }}" --pattern $previous.Asset --output $baseZip --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Unable to download the previous Windows ZIP." }
+          python scripts/package-portable-update.py --previous-zip $baseZip --app dist-electron/win-unpacked --output dist-electron --previous-version $previous.Version --version $version
+          if ($LASTEXITCODE -ne 0) { throw "Portable packaging failed." }
+          "UPDATE_BASE_VERSION=$($previous.Version)" >> $env:GITHUB_ENV
 
-      - name: Upload complete Portable ZIP artifact
+      - name: Upload both Windows ZIP artifacts
         if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         uses: actions/upload-artifact@v4
         with:
-          name: Kinyan-Daat-Portable-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
-          path: dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          name: Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            dist-electron/Kinyan-Daat-Update-v${{ env.UPDATE_BASE_VERSION }}-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+            dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -269,8 +278,13 @@ jobs:
 
             הורד את קובץ ה-ZIP וחלץ את כל התוכן לתיקייה אחת, תוך שמירת מבנה התיקיות. הפעל את **Kinyan-Daat.exe** שבשורש התיקייה. ה-ZIP מכיל את התוכנה ואת קובצי השרת והמשאבים; אין מתקין.
 
+            בעדכון מתוך התוכנה, העדכון הקטן מיועד לגרסה ${{ env.UPDATE_BASE_VERSION }}. כשצריך חבילה מלאה, מנגנון העדכון משתמש ב-ZIP המלא.
+
             כל גרסה נשמרת ב-ZIP ובתגית נפרדים. גרסאות קודמות אינן נמחקות או נדרסות.
             ההגדרות ויומן הפעילות נשמרים מקומית בפרופיל המשתמש. אין צורך ב-PostgreSQL או בקובץ app.env כדי להפעיל את האפליקציה.
-          files: dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          fail_on_unmatched_files: true
+          files: |
+            dist-electron/Kinyan-Daat-Update-v${{ env.UPDATE_BASE_VERSION }}-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+            dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
