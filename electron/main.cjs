@@ -7,7 +7,7 @@ const { execFile } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const execFileAsync = promisify(execFile);
-const { preparePortableUpdate, markPortableUpdateReady } = require("./portable-update.cjs");
+const { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady } = require("./portable-update.cjs");
 const portableUpdateReadyFile = process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 
@@ -226,6 +226,17 @@ function assertTrustedMainFrame(event) {
 ipcMain.handle("toradelia:update-version", (event) => {
   assertTrustedMainFrame(event);
   return app.getVersion();
+});
+
+ipcMain.handle("toradelia:update-check", async (event) => {
+  assertTrustedMainFrame(event);
+  if (process.platform !== "win32" || !app.isPackaged || portableUpdateRunning) return null;
+  try {
+    return (await checkPortableUpdate(app.getVersion(), electronNet))?.version ?? null;
+  } catch (error) {
+    writeDiagnosticLog("warn", "update.check.failed", { error });
+    return null;
+  }
 });
 
 ipcMain.handle("toradelia:update-install", async (event, pin) => {

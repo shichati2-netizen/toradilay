@@ -14,6 +14,7 @@ export type PortableUpdateStatus = {
 
 type DesktopBridge = {
   getPortableVersion?: () => Promise<string>;
+  checkPortableUpdate?: () => Promise<string | null>;
   installPortableUpdate?: (pin: string) => Promise<{ ok: boolean; version?: string; error?: string }>;
   onPortableUpdateStatus?: (listener: (status: PortableUpdateStatus) => void) => () => void;
   listScanners: () => Promise<{ ok: boolean; devices: ScannerDevice[]; error?: string }>;

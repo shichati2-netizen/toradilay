@@ -181,6 +181,14 @@ async function startInstaller(script, stage, root, version, logPath, onProgress)
   );
 }
 
+async function checkPortableUpdate(version, network) {
+  const response = await network.fetch(releaseApi, {
+    headers: { Accept: "application/vnd.github+json" }, redirect: "error", signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error(`לא ניתן לבדוק עדכונים כרגע (HTTP ${response.status}).`);
+  return selectUpdate(await response.json(), version);
+}
+
 async function preparePortableUpdate({ executable, appPath, version, logPath, onStatus, network }) {
   const root = path.dirname(executable);
   if (path.basename(executable).toLowerCase() !== exeName.toLowerCase() ||
@@ -188,11 +196,7 @@ async function preparePortableUpdate({ executable, appPath, version, logPath, on
     throw new Error("עדכון שקט זמין בגרסת Windows הניידת.");
   }
   onStatus("checking");
-  const response = await network.fetch(releaseApi, {
-    headers: { Accept: "application/vnd.github+json" }, redirect: "error", signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) throw new Error(`לא ניתן לבדוק עדכונים כרגע (HTTP ${response.status}).`);
-  const update = selectUpdate(await response.json(), version);
+  const update = await checkPortableUpdate(version, network);
   if (!update) return null;
 
   let stage;
@@ -219,4 +223,4 @@ function markPortableUpdateReady(executable, marker, version) {
   fs.writeFileSync(marker, version, { flag: "wx" });
 }
 
-module.exports = { preparePortableUpdate, markPortableUpdateReady, selectUpdate };
+module.exports = { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady, selectUpdate };

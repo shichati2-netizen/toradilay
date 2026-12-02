@@ -23,7 +23,7 @@ REQUIRED = {
 }
 
 
-def package_update(previous_zip, app, output, previous_version, version):
+def package_update(previous_zip, app, output, previous_version, version, *, delta_only=False):
     installed_files = {
         file.relative_to(app).as_posix(): file
         for file in sorted(app.rglob("*")) if file.is_file()
@@ -68,6 +68,8 @@ def package_update(previous_zip, app, output, previous_version, version):
                 delta.write(installed_files[name], name)
         print(f"{delta_path.name}: {len(changed)} new or changed files, {len(removed)} removals, {delta_path.stat().st_size} bytes")
 
+    if delta_only:
+        return
     with ZipFile(full_path, "x", compression=ZIP_DEFLATED) as full:
         for name, file in installed_files.items():
             full.write(file, name)
@@ -81,8 +83,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--previous-version", required=True)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--delta-only", action="store_true")
     args = parser.parse_args()
     for candidate in (args.previous_version, args.version):
         if not re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}-\d{1,5}", candidate):
             parser.error("Invalid application version.")
-    package_update(args.previous_zip, args.app, args.output, args.previous_version, args.version)
+    package_update(args.previous_zip, args.app, args.output, args.previous_version, args.version, delta_only=args.delta_only)

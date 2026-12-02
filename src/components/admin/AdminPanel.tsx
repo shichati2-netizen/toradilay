@@ -32,6 +32,7 @@ import { FxButton } from "../FxButton";
 import { DriveTab } from "./DriveTab";
 import { EffectsTab } from "./EffectsTab";
 import { GeneralTab } from "./GeneralTab";
+import { PortableUpdateFeedback, PortableUpdateNotice, usePortableUpdate } from "./PortableUpdateCard";
 import { GoogleTab } from "./GoogleTab";
 import { ScannerTab } from "./ScannerTab";
 import { SetupTab } from "./SetupTab";
@@ -75,6 +76,7 @@ export function AdminPanel({
   const [pinError, setPinError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [pin, setPin] = useState<string | null>(null);
+  const portableUpdate = usePortableUpdate(open, pin);
 
   const [tab, setTab] = useState<TabId>("effects");
   const [draft, setDraft] = useState<KioskConfig>(config);
@@ -153,6 +155,7 @@ export function AdminPanel({
     [draft, config, newPin, webhookUrl, savedWebhookUrl],
   );
   const pinInvalid = newPin.length > 0 && !/^\d{4,12}$/.test(newPin);
+  const updateBlocked = dirty || saving;
 
   const close = useCallback(() => {
     onPreview(null);
@@ -262,6 +265,14 @@ export function AdminPanel({
               />
             ) : (
               <>
+                {portableUpdate.availableVersion && !portableUpdate.busy && (
+                  <PortableUpdateNotice update={portableUpdate} blocked={updateBlocked} />
+                )}
+                {tab !== "setup" && (portableUpdate.status || portableUpdate.error) && (
+                  <div className="shrink-0 border-b border-white/10 px-5 pb-2">
+                    <PortableUpdateFeedback update={portableUpdate} />
+                  </div>
+                )}
                 <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                   {/* תפריט צד */}
                   <nav className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-2.5 md:w-56 md:flex-col md:overflow-visible md:border-b-0 md:border-l md:p-3">
@@ -328,7 +339,7 @@ export function AdminPanel({
                       <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} />
                     )}
                     {tab === "stats" && <StatsTab pin={pin} />}
-                    {tab === "setup" && <SetupTab pin={pin} onShutdown={onShutdown} />}
+                    {tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}
                   </div>
                 </div>
 
