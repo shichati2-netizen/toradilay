@@ -42,7 +42,7 @@ async function getFileInfo(fileId: string, studentId: string) {
   if (config.localHandwritingSearchEnabled) {
     const local = getLocalHandwritingFile(fileId, config.localHandwritingSearchPath, fullName);
     if (!local) throw new Error("הקובץ אינו נמצא בתיקיית כתב היד של התלמיד.");
-    return { name: local.name, buffer: await getFileBuffer(fileId) };
+    return { name: local.name, mimeType: undefined, buffer: await getFileBuffer(fileId) };
   }
 
   const rootFolderId = config.transcriptionHandwritingRootFolderId;
@@ -69,6 +69,7 @@ async function getFileInfo(fileId: string, studentId: string) {
   }
   return {
     name: file.name,
+    mimeType: file.mimeType,
     buffer: await getRawDriveFileBuffer(fileId, undefined, file.mimeType),
   };
 }
@@ -87,7 +88,7 @@ export async function GET(req: Request) {
       return new Response("הגישה לתמלול כתב יד מוגבלת לחשבונות מורשים בלבד.", { status: 403 });
     }
     const file = await getFileInfo(fileId, studentId);
-    if (/\.pdf$/i.test(file.name)) {
+    if (file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name)) {
       // Return the original PDF. The client/Windows PDF viewer handles rendering;
       // this avoids server-side PDF.js parsing and worker/path resolution entirely.
       return new Response(new Uint8Array(file.buffer), {
@@ -102,7 +103,11 @@ export async function GET(req: Request) {
     }
 
     let text: string;
-    if (/\.docx$/i.test(file.name)) {
+    if (
+      file.mimeType === "application/vnd.google-apps.document" ||
+      file.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      /\.docx$/i.test(file.name)
+    ) {
       const mammoth = await import("mammoth");
       const result = await mammoth.extractRawText({ buffer: file.buffer });
       text = result.value || "";
