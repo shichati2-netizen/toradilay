@@ -316,7 +316,14 @@ export function AdminPanel({
                       />
                     )}
                     {tab === "transcription" && pin && <TranscriptionTab pin={pin} />}
-                    {tab === "scanner" && <ScannerTab selectedIds={draft.scannerDeviceIds} onChange={(scannerDeviceIds) => update({ scannerDeviceIds })} />}
+                    {tab === "scanner" && (
+                      <ScannerTab
+                        selectedIds={draft.scannerDeviceIds}
+                        displayNames={draft.scannerDisplayNames}
+                        onChange={(scannerDeviceIds) => update({ scannerDeviceIds })}
+                        onDisplayNamesChange={(scannerDisplayNames) => update({ scannerDisplayNames })}
+                      />
+                    )}
                     {tab === "general" && (
                       <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} />
                     )}

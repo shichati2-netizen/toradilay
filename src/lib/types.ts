@@ -69,6 +69,7 @@ export interface KioskConfig {
   limitToDEOnly: boolean;
   kioskLockFullscreen: boolean;
   scannerDeviceIds: string[];
+  scannerDisplayNames: Record<string, string>;
   /** רישום תלמידים חדשים לגיליון Google Sheets מתוך העמדה */
   registrationEnabled: boolean;
   /** מזהה גיליון Google Sheets לרישום תלמידים */

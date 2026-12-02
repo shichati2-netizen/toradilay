@@ -5,9 +5,11 @@ import { RefreshCw, ScanLine } from "lucide-react";
 import type { ScannerDevice } from "../ScannerHardwareDialog";
 import { SectionCard } from "./ui";
 
-export function ScannerTab({ selectedIds, onChange }: {
+export function ScannerTab({ selectedIds, displayNames, onChange, onDisplayNamesChange }: {
   selectedIds: string[];
+  displayNames: Record<string, string>;
   onChange: (ids: string[]) => void;
+  onDisplayNamesChange: (names: Record<string, string>) => void;
 }) {
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{ revision: number; devices: ScannerDevice[]; error?: string }>();
@@ -29,11 +31,18 @@ export function ScannerTab({ selectedIds, onChange }: {
   }, [refresh]);
 
   const devices = result?.devices ?? [];
-  const disconnectedIds = selectedIds.filter((id) => !devices.some((device) => device.id === id));
+  const scannerRows = devices.map((device) => ({ ...device, detected: true }));
+  if (!loading && !result?.error) {
+    for (const [index, id] of selectedIds.entries()) {
+      if (!devices.some((device) => device.id === id)) {
+        scannerRows.push({ id, name: `סורק ${index + 1} (לא זמין)`, detected: false });
+      }
+    }
+  }
 
   return (
     <SectionCard title="בחירת סורקים לעמדה" icon={<ScanLine className="h-4 w-4 text-gold-400" />}
-      hint="סמן סורק אחד או יותר. העמדה תשתמש בסורק הראשי כשהוא זמין. כשאין בחירה, ייבחר הסורק הראשון ש-Windows מזהה.">
+      hint="סמן את הסורקים שיוצגו בחלון הסריקה ותן להם שמות לפי הצורך. הסורק הראשי נבחר מראש כשהוא זמין. כשאין סורקים מוגדרים, העמדה משתמשת בסורק הראשון ש-Windows מזהה.">
       <div className="space-y-3">
         <button type="button" disabled={loading} onClick={() => setRefresh((revision) => revision + 1)}
           className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm text-white disabled:opacity-50">
@@ -41,27 +50,35 @@ export function ScannerTab({ selectedIds, onChange }: {
         </button>
         {result?.error && <p role="alert" className="text-sm text-rose-200">{result.error}</p>}
         {!loading && !result?.error && !devices.length && <p className="text-sm text-slate-300">Windows לא זיהה סורקים מחוברים.</p>}
-        {devices.map(({ id, name }) => (
-          <div key={id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 px-3 py-2">
-            <label className="flex items-center gap-2 text-sm text-white">
-              <input type="checkbox" checked={selectedIds.includes(id)} onChange={(event) =>
-                onChange(event.target.checked ? [...selectedIds, id] : selectedIds.filter((selected) => selected !== id))}
-                className="accent-amber-400" />
-              {name || "סורק ללא שם"}
-            </label>
-            {selectedIds[0] === id ? <span className="text-xs text-amber-200">סורק ראשי</span> : selectedIds.includes(id) && (
-              <button type="button" onClick={() => onChange([id, ...selectedIds.filter((selected) => selected !== id)])}
-                className="rounded bg-white/10 px-2 py-1 text-xs text-white">קבע כראשי</button>
-            )}
-          </div>
-        ))}
-        {!loading && !result?.error && disconnectedIds.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-            <span>סורקים שמורים שאינם זמינים כרגע ({disconnectedIds.length})</span>
-            <button type="button" onClick={() => onChange(selectedIds.filter((id) => !disconnectedIds.includes(id)))}
-              className="rounded bg-white/10 px-2 py-1 text-xs text-white">הסר מהבחירה</button>
-          </div>
-        )}
+        {scannerRows.map(({ id, name, detected }) => {
+          const selected = selectedIds.includes(id);
+          const deviceName = name || "סורק ללא שם";
+          return (
+            <div key={id} className="space-y-2 rounded-lg border border-white/10 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-sm text-white">
+                  <input type="checkbox" checked={selected} onChange={(event) =>
+                    onChange(event.target.checked ? [...selectedIds, id] : selectedIds.filter((selectedId) => selectedId !== id))}
+                    className="accent-amber-400" />
+                  {deviceName}
+                </label>
+                {selectedIds[0] === id ? <span className="text-xs text-amber-200">סורק ראשי</span> : selected && detected && (
+                  <button type="button" onClick={() => onChange([id, ...selectedIds.filter((selectedId) => selectedId !== id)])}
+                    className="rounded bg-white/10 px-2 py-1 text-xs text-white">קבע כראשי</button>
+                )}
+              </div>
+              {selected && (
+                <label className="block text-sm text-slate-300">
+                  שם תצוגה בחלון הסריקה
+                  <input type="text" maxLength={120} value={displayNames[id] ?? ""} placeholder={deviceName}
+                    aria-label={`שם תצוגה עבור ${deviceName}`}
+                    onChange={(event) => onDisplayNamesChange({ ...displayNames, [id]: event.target.value })}
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/50 px-3 py-2 text-white placeholder:text-slate-500" />
+                </label>
+              )}
+            </div>
+          );
+        })}
       </div>
     </SectionCard>
   );

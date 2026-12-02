@@ -824,6 +824,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
             title={scannerFiles ? "סריקת דפים נוספים" : scannerMode === "proofread" ? "סריקת הגהה" : "סריקה חדשה"}
             onClose={() => setScannerDialogOpen(false)}
             preferredDeviceIds={config.scannerDeviceIds}
+            displayNames={config.scannerDisplayNames}
             onScanned={handleScannedPages}
             onBusyChange={setScannerBusy}
           />

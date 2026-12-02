@@ -56,6 +56,7 @@ export const DEFAULT_CONFIG: KioskConfig = {
   limitToDEOnly: false,
   kioskLockFullscreen: false,
   scannerDeviceIds: [],
+  scannerDisplayNames: {},
   registrationEnabled: false,
   spreadsheetId: DEFAULT_SPREADSHEET_ID,
   personalCodeSpreadsheetId: DEFAULT_PERSONAL_CODE_SPREADSHEET_ID,
@@ -287,6 +288,15 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     (typeof r.targetDriveLetter === "string"
       ? r.targetDriveLetter.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 1)
       : "") || d.targetDriveLetter;
+  const scannerDeviceIds = Array.isArray(r.scannerDeviceIds)
+    ? [...new Set(r.scannerDeviceIds.filter((id) => typeof id === "string" && id.length > 0 && id.length <= 512))]
+    : d.scannerDeviceIds;
+  const scannerDisplayNames = Object.fromEntries(
+    scannerDeviceIds.flatMap((id) => {
+      const name = str(r.scannerDisplayNames?.[id], "");
+      return name ? [[id, name]] : [];
+    }),
+  );
 
   return {
     rootFolderId: str(r.rootFolderId, d.rootFolderId, 200),
@@ -321,9 +331,8 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     ),
     limitToDEOnly: bool(r.limitToDEOnly, d.limitToDEOnly),
     kioskLockFullscreen: bool(r.kioskLockFullscreen, d.kioskLockFullscreen),
-    scannerDeviceIds: Array.isArray(r.scannerDeviceIds)
-      ? [...new Set(r.scannerDeviceIds.filter((id) => typeof id === "string" && id.length > 0 && id.length <= 512))]
-      : d.scannerDeviceIds,
+    scannerDeviceIds,
+    scannerDisplayNames,
     registrationEnabled: bool(r.registrationEnabled, d.registrationEnabled),
     spreadsheetId: extractGoogleId(str(r.spreadsheetId, d.spreadsheetId, 200)).replace(
       /[^A-Za-z0-9_-]/g,
