@@ -1113,6 +1113,7 @@ function kdQuotaMail_(props, master, settings) {
     journal.appendRow(['מזהה התראה', 'תלמיד', 'חודש', 'חריגה', 'אחוז חריגה', 'אחוז ניצול',
       'נשלח בתאריך', 'נמענים', 'מזהה משלוח', 'מדד']);
   }
+  if (journal.getRange('D1').getValue() === 'חריגה בתווים') journal.getRange('D1').setValue('חריגה');
   if (!journal.getRange('J1').getValue()) journal.getRange('J1').setValue('מדד');
   const entries = journal.getDataRange().getValues().slice(1);
   const existing = new Set(entries.flatMap(function(row) { return [row[0], row[8]]; }));
