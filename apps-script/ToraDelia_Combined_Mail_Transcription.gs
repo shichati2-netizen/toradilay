@@ -890,7 +890,7 @@ function doPost(e) {
     }
   }
 
-  if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student'].includes(body.action)) {
+  if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
   if (body && body.action === 'scan-check') {

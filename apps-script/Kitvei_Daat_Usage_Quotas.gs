@@ -31,6 +31,11 @@ function kdQuotaAction_(body) {
         return transcriptionJsonOutput_(Object.assign(output, { enabled: false }));
       }
       const master = getCombinedToraDeliaSpreadsheet_();
+      if (body.action === 'quota-save-recipients') {
+        const sheet = kdQuotaSettingsSheet_(master);
+        const recipients = kdSaveQuotaRecipients_(sheet, body.recipients, body.expectedRecipients);
+        return transcriptionJsonOutput_(Object.assign(output, { recipients: recipients }));
+      }
       const month = kdCurrentMonth_();
       const limits = kdQuotaOverrides_(props, master, settings, month);
       const editingStudent = body.action === 'quota-search' || body.action === 'quota-set-student';
@@ -71,7 +76,8 @@ function kdQuotaAction_(body) {
         const settingsSheet = kdQuotaSettingsSheet_(master);
         return transcriptionJsonOutput_(Object.assign(output, {
           settings: kdPublicQuotaConfig_(settings, limits, month), reportId: props.getProperty(KD_QUOTA_REPORT),
-          settingsUrl: master.getUrl() + '#gid=' + settingsSheet.getSheetId()
+          settingsUrl: master.getUrl() + '#gid=' + settingsSheet.getSheetId(),
+          recipients: kdReadQuotaRecipients_(settingsSheet)
         }));
       }
       const studentId = String(body.studentId || '');
@@ -500,6 +506,43 @@ function kdQuotaSettingsSheet_(master) {
   return sheet;
 }
 
+function kdReadQuotaRecipients_(sheet) {
+  return kdParseQuotaRecipients_(sheet.getDataRange().getDisplayValues().slice(1).map(function(row) { return row[0]; }));
+}
+
+function kdParseQuotaRecipients_(entries) {
+  return [...new Set(entries.flatMap(function(entry) {
+    return String(entry).toLowerCase().split(/[\s,;]+/).filter(Boolean);
+  }))];
+}
+
+function kdValidateQuotaRecipients_(recipients) {
+  if (recipients.some(function(address) {
+    return !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(address) || address.length > 254;
+  })) throw new Error('אחת מכתובות המייל להתראות אינה תקינה.');
+}
+
+function kdSaveQuotaRecipients_(sheet, entries, expected) {
+  if (typeof entries !== 'string' || entries.length > 15000 || !Array.isArray(expected)) {
+    throw new Error('רשימת נמעני ההתראות אינה תקינה.');
+  }
+  const current = kdReadQuotaRecipients_(sheet);
+  if (JSON.stringify(current) !== JSON.stringify(expected)) {
+    throw new Error('רשימת הנמענים השתנתה בשיטס. פתח מחדש את לשונית המכסות לפני שמירה.');
+  }
+  const recipients = kdParseQuotaRecipients_([entries]);
+  kdValidateQuotaRecipients_(recipients);
+  const length = Math.max(recipients.length, sheet.getLastRow() - 1);
+  if (length) {
+    if (sheet.getMaxRows() < length + 1) sheet.insertRowsAfter(sheet.getMaxRows(), length + 1 - sheet.getMaxRows());
+    sheet.getRange(2, 1, length, 1).setValues(Array.from({ length: length }, function(_, i) {
+      return [kdSafeCell_(recipients[i] || '')];
+    }));
+    SpreadsheetApp.flush();
+  }
+  return recipients;
+}
+
 function kdQueueAcceptedSubmission_(props, requestId, studentId) {
   if (!kdQuotaConfig_(props).enabled) return;
   props.setProperty(KD_QUOTA_PENDING + requestId, kdCurrentMonth_() + ':' + studentId);
@@ -514,11 +557,8 @@ function kdTryQuotaMail_(props, master, settings) {
 }
 
 function kdQuotaMail_(props, master, settings) {
-  const recipients = [...new Set(kdQuotaSettingsSheet_(master).getDataRange().getDisplayValues().slice(1)
-    .flatMap(function(row) { return row[0].toLowerCase().split(/[\s,;]+/).filter(Boolean); }))];
-  if (recipients.some(function(address) { return !/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(address); })) {
-    throw new Error('כתובת לא תקינה בלשונית הגדרות התראות מכסה.');
-  }
+  const recipients = kdReadQuotaRecipients_(kdQuotaSettingsSheet_(master));
+  kdValidateQuotaRecipients_(recipients);
   const index = kdQuotaUsageIndex_(master, settings);
   const currentMonth = kdCurrentMonth_();
   const records = Object.entries(props.getProperties());

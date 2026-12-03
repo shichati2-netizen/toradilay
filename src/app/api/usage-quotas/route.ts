@@ -5,7 +5,7 @@ import type { QuotaSettings, StudentQuota } from "@/lib/usage-quotas";
 export const dynamic = "force-dynamic";
 
 const setupError = "יש לחבר את Apps Script בלשונית התמלול ולעדכן את פריסת הסקריפט לשימוש במכסות.";
-type AdminData = { settings?: QuotaSettings; reportId?: string | null; settingsUrl?: string };
+type AdminData = { settings?: QuotaSettings; reportId?: string | null; settingsUrl?: string; recipients?: string[] };
 
 async function adminRequest(req: Request, action: string, payload: Record<string, unknown> = {}) {
   const admin = await checkAdmin(req.headers.get("x-admin-pin"));
@@ -30,6 +30,11 @@ export async function PUT(req: Request) {
 
 export async function PATCH(req: Request) {
   const body = await req.json().catch(() => null);
+  if (typeof body?.recipients === "string" && Array.isArray(body.expectedRecipients)) {
+    return adminRequest(req, "quota-save-recipients", {
+      recipients: body.recipients, expectedRecipients: body.expectedRecipients,
+    });
+  }
   if (typeof body?.query === "string") {
     return adminRequest(req, "quota-search", { query: body.query });
   }

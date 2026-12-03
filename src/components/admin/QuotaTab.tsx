@@ -11,6 +11,8 @@ export function QuotaTab({ pin }: { pin: string }) {
   const [settings, setSettings] = useState<QuotaSettings | null>(null);
   const [reportId, setReportId] = useState<string | null>(null);
   const [settingsUrl, setSettingsUrl] = useState<string | null>(null);
+  const [recipients, setRecipients] = useState<string[] | null>(null);
+  const [recipientText, setRecipientText] = useState("");
   const [thresholds, setThresholds] = useState("");
   const [newId, setNewId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,6 +29,10 @@ export function QuotaTab({ pin }: { pin: string }) {
         setSettings(data.settings);
         setReportId(data.reportId ?? null);
         setSettingsUrl(data.settingsUrl ?? null);
+        if (Array.isArray(data.recipients)) {
+          setRecipients(data.recipients);
+          setRecipientText(data.recipients.join("\n"));
+        }
         setThresholds(data.settings.alerts.join(", "));
       })
       .catch((err) => { if (!controller.signal.aborted) setError(err.message); });
@@ -54,6 +60,30 @@ export function QuotaTab({ pin }: { pin: string }) {
       setFeedback(method === "PUT" ? "המכסות נשמרו." : "דוחות השימוש עודכנו.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "הפעולה נכשלה.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveRecipients() {
+    if (!recipients) return;
+    setError("");
+    setFeedback("");
+    setBusy(true);
+    try {
+      const response = await fetch("/api/usage-quotas", {
+        method: "PATCH",
+        headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
+        body: JSON.stringify({ recipients: recipientText, expectedRecipients: recipients }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "שמירת הנמענים נכשלה.");
+      if (!Array.isArray(result.recipients)) throw new Error("יש לעדכן את פריסת Apps Script לשמירת נמענים מהתוכנה.");
+      setRecipients(result.recipients);
+      setRecipientText(result.recipients.join("\n"));
+      setFeedback("נמעני ההתראות נשמרו בשיטס.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "שמירת הנמענים נכשלה.");
     } finally {
       setBusy(false);
     }
@@ -123,10 +153,22 @@ export function QuotaTab({ pin }: { pin: string }) {
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void update("PUT")}>שמור מכסות</button>
             <button type="button" className={buttonClass} disabled={busy || !settings.enabled} onClick={() => void update("POST")}>סנכרן דוחות עכשיו</button>
-            {settingsUrl && <a className="text-sky-300 underline" href={settingsUrl} target="_blank" rel="noreferrer">הגדר נמעני התראות בשיטס</a>}
             {reportId && <a className="text-sky-300 underline" href={"https://docs.google.com/spreadsheets/d/" + reportId + "/edit"}
               target="_blank" rel="noreferrer">פתח דוח נפרד לשיתוף</a>}
           </div>
+          <fieldset className="space-y-2 rounded-xl border border-slate-700 p-4">
+            <legend className="px-1 font-bold">נמעני התראות מכסה</legend>
+            {recipients !== null && (
+              <>
+                <label className="block" htmlFor="quota-recipients">כתובות מייל, אחת בכל שורה או מופרדות בפסיקים</label>
+                <textarea id="quota-recipients" rows={3} dir="ltr" className={inputClass} maxLength={15000}
+                  value={recipientText} disabled={busy} onChange={(event) => setRecipientText(event.target.value)} />
+                <button type="button" className={buttonClass} onClick={() => void saveRecipients()}
+                  disabled={busy || recipientText === recipients.join("\n")}>שמור נמענים</button>
+              </>
+            )}
+            {settingsUrl && <a className="mr-3 text-sky-300 underline" href={settingsUrl} target="_blank" rel="noreferrer">פתח את רשימת הנמענים בשיטס</a>}
+          </fieldset>
           {settings.enabled && <QuotaStudentEditor pin={pin} monthLabel={settings.monthLabel} />}
         </>
       )}
