@@ -1,6 +1,7 @@
 const KD_QUOTA_CONFIG = 'KD_CHARACTER_QUOTA_CONFIG_V3';
 const KD_QUOTA_REPORT = 'KD_QUOTA_REPORT_ID_V1';
-const KD_QUOTA_SYNC = 'KD_CHARACTER_QUOTA_SYNC_V2';
+const KD_QUOTA_SYNC = 'KD_CHARACTER_QUOTA_SYNC_V4';
+const KD_QUOTA_GREGORIAN_LEDGER = 'בסיס לסנכרון דוח לועזי';
 const KD_QUOTA_DETAIL = 'מכסות תווים לפי תלמיד';
 const KD_QUOTA_MONTHLY = 'סיכום מכסות תווים חודשי';
 const KD_QUOTA_SETTINGS = 'הגדרות התראות מכסה';
@@ -275,58 +276,193 @@ function kdCharacterCount_(value) {
   return Number(count);
 }
 
-function kdReadWorkbook_(workbook, currentMonth) {
+function kdGregorianMonth_(input) {
+  const label = String(input).replace(/[\u200e\u200f]/g, '').trim();
+  const iso = /^(20\d{2})[-/](0?[1-9]|1[0-2])$/.exec(label);
+  if (iso) return iso[1] + '-' + iso[2].padStart(2, '0');
+  const named = /^([א-ת]+)[\s-]+(20\d{2})$/.exec(label);
+  const months = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+  const index = named ? months.indexOf(named[1]) : -1;
+  return index < 0 ? '' : named[2] + '-' + String(index + 1).padStart(2, '0');
+}
+
+function kdSourceUsageRows_(sheet, dated) {
   const names = ['תלמיד', 'שםתלמיד', 'שםהתלמיד', 'שםמלא'];
-  const total = ['תווים', 'מספרתווים', 'תוויםשנוצלו', 'סהכתווים', 'סךתווים', 'סךהכלתווים'];
+  const total = ['תווים', 'מספרתווים', 'תוויםשנוצלו', 'סהכתווים', 'סךתווים', 'סךהכלתווים', 'כמותתווים'];
   const scan = ['תוויסריקה', 'תוויםסריקה', 'תוויסריקהחדשה', 'תוויםבסריקה'];
   const proof = ['תוויהגהה', 'תוויםהגהה', 'תוויםבהגהה', 'תוויהגהות'];
+  const dates = ['תאריך', 'תאריךשימוש', 'תאריךעבודה', 'תאריךשליחה', 'תאריךתמלול'];
+  const required = dated ? [names, dates] : [names];
+  const values = sheet.getDataRange().getDisplayValues();
+  const combined = kdUsageTable_(values, required.concat([total]));
+  const separate = combined ? null : kdUsageTable_(values, required.concat([scan, proof]));
+  if (!combined && !separate) return null;
+  return (combined || separate).filter(function(row) {
+    return !/^סהכ/.test(td_normalizeHeader_(row[0]));
+  }).map(function(row) {
+    const offset = required.length;
+    const count = kdCharacterCount_(row[offset]) + (combined ? 0 : kdCharacterCount_(row[offset + 1]));
+    if (!Number.isSafeInteger(count)) throw new Error('סך התווים אינו תקין.');
+    return dated ? [row[0], count, row[1]] : [row[0], count];
+  });
+}
+
+function kdAddCharacterUsage_(detail, month, name, count) {
+  if (!detail.has(month)) detail.set(month, new Map());
+  const students = detail.get(month);
+  const key = kdName_(name);
+  const sum = (students.get(key)?.[1] || 0) + count;
+  if (!Number.isSafeInteger(sum)) throw new Error('סך התווים אינו תקין.');
+  students.set(key, [name, sum]);
+}
+
+function kdUsageRowsFromGroups_(groups) {
+  return new Map([...groups].map(function(pair) { return [pair[0], [...pair[1].values()]]; }));
+}
+
+function kdDatedUsage_(rows) {
+  const grouped = new Map();
+  rows.forEach(function(row) {
+    const local = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(row[2]);
+    const iso = local ? local[3] + '-' + local[2].padStart(2, '0') + '-' + local[1].padStart(2, '0') : row[2];
+    kdAddCharacterUsage_(grouped, kdHebrewMonthForDate_(iso), row[0], row[1]);
+  });
+  return kdUsageRowsFromGroups_(grouped);
+}
+
+function kdReadWorkbook_(workbook, currentMonth, gregorianMonth) {
   const datedSheet = workbook.getSheetByName('שימוש לפי תאריך');
   if (datedSheet) {
-    const dates = ['תאריך', 'תאריךשימוש', 'תאריךעבודה'];
-    const values = datedSheet.getDataRange().getDisplayValues();
-    const combined = kdUsageTable_(values, [names, dates, total]);
-    const separate = combined ? null : kdUsageTable_(values, [names, dates, scan, proof]);
-    if (!combined && !separate) throw new Error('בלשונית שימוש לפי תאריך נדרשות עמודות תלמיד, תאריך ותווים.');
-    const grouped = new Map();
-    (combined || separate).forEach(function(row) {
-      if (/^סהכ/.test(td_normalizeHeader_(row[0]))) return;
-      const local = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(row[1]);
-      const iso = local ? local[3] + '-' + local[2].padStart(2, '0') + '-' + local[1].padStart(2, '0') : row[1];
-      const month = kdHebrewMonthForDate_(iso);
-      const count = kdCharacterCount_(row[2]) + (combined ? 0 : kdCharacterCount_(row[3]));
-      if (!grouped.has(month)) grouped.set(month, new Map());
-      const students = grouped.get(month);
-      const key = kdName_(row[0]);
-      const sum = (students.get(key)?.[1] || 0) + count;
-      if (!Number.isSafeInteger(sum)) throw new Error('סך התווים אינו תקין.');
-      students.set(key, [row[0], sum]);
-    });
-    if (!grouped.has(currentMonth)) grouped.set(currentMonth, new Map());
-    return new Map([...grouped].map(function(pair) { return [pair[0], [...pair[1].values()]]; }));
+    const rows = kdSourceUsageRows_(datedSheet, true);
+    if (!rows) throw new Error('בלשונית שימוש לפי תאריך נדרשות עמודות תלמיד, תאריך ותווים.');
+    return { detail: kdDatedUsage_(rows) };
   }
-  const detail = new Map();
+
+  const hebrew = new Map();
+  const gregorian = new Map();
+  const dated = new Map();
+  let missingCurrentGregorian = false;
   workbook.getSheets().forEach(function(sheet) {
-    const month = kdMonth_(sheet.getName());
+    const label = sheet.getName();
+    const month = kdMonth_(label) || kdGregorianMonth_(label);
     if (!month) return;
-    const values = sheet.getDataRange().getDisplayValues();
-    const combined = kdUsageTable_(values, [names, total]);
-    const separate = combined ? null : kdUsageTable_(values, [names, scan, proof]);
-    if (!combined && !separate) {
+    const byDate = month.startsWith('20') && kdSourceUsageRows_(sheet, true);
+    const rows = byDate || kdSourceUsageRows_(sheet, false);
+    if (!rows) {
       if (month === currentMonth) throw new Error('בלשונית החודש הנוכחי חסרה עמודת תווים בדוח המקור.');
+      if (month === gregorianMonth) missingCurrentGregorian = true;
       return;
     }
-    if (detail.has(month)) throw new Error('לשונית תלמידים כפולה לחודש ' + month);
-    detail.set(month, (combined || separate).filter(function(row) {
-      return !/^סהכ/.test(td_normalizeHeader_(row[0]));
-    }).map(function(row) {
-      const count = combined ? kdCharacterCount_(row[1]) : kdCharacterCount_(row[1]) + kdCharacterCount_(row[2]);
-      if (!Number.isSafeInteger(count)) throw new Error('סך התווים אינו תקין.');
-      return [row[0], count];
-    }));
+    if (hebrew.has(month) || gregorian.has(month) || dated.has(month)) {
+      throw new Error('לשונית תלמידים כפולה לחודש ' + month);
+    }
+    const target = byDate ? dated : month.startsWith('20') ? gregorian : hebrew;
+    target.set(month, rows);
   });
-  if (!detail.size) throw new Error('לחישוב לפי חודש עברי יש לחבר דוח תווים לפי תאריך או לפי חודשי הלוח העברי.');
-  if (!detail.has(currentMonth)) detail.set(currentMonth, []);
-  return detail;
+  if (missingCurrentGregorian && !hebrew.has(currentMonth)) {
+    throw new Error('בלשונית הלועזית של החודש הנוכחי חסרה עמודת תווים. נתוני עמודים בלבד אינם מספיקים למכסת תווים.');
+  }
+  if (!hebrew.size && !dated.size && !gregorian.size) {
+    throw new Error('בדוח המקור לא נמצאו שורות תלמידים עם ספירת תווים. נתוני עמודים בלבד אינם מספיקים למכסת תווים.');
+  }
+  return { detail: kdDatedUsage_([...dated.values()].flat()), hebrew: hebrew, gregorian: gregorian, dated: dated };
+}
+
+// Monthly totals only identify how much changed since the last observation.
+function kdApplyGregorianTotals_(ledger, totals, observationDate) {
+  totals.forEach(function(rows, month) {
+    const first = month + '-01';
+    const [year, number] = month.split('-').map(Number);
+    const last = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+    if (observationDate < first) return;
+    const period = kdHebrewMonthForDate_(observationDate < last ? observationDate : last);
+    const exactInitial = kdHebrewMonthForDate_(first) === period;
+    const known = ledger.has(month);
+    const states = ledger.get(month) || new Map();
+    const byName = new Map();
+    rows.forEach(function(row) {
+      const name = kdName_(row[0]);
+      byName.set(name, byName.has(name) ? null : row);
+    });
+    byName.forEach(function(row, name) {
+      if (!row) {
+        const state = states.get(name);
+        if (state) state.ambiguous = true;
+        else states.set(name, { label: name, unassigned: 0, portions: {}, ambiguous: true, needsBaseline: true });
+        return;
+      }
+      const [label, count] = row;
+      let state = states.get(name);
+      if (!state || state.needsBaseline) {
+        const baseline = state?.needsBaseline || (!known && !exactInitial);
+        state = { label: label, unassigned: baseline ? count : 0, portions: {} };
+        if (baseline) {
+          states.set(name, state);
+          return;
+        }
+      }
+      const initial = state.unassigned + Object.values(state.portions).reduce(function(sum, value) { return sum + value; }, 0);
+      const delta = count - initial;
+      state.label = label;
+      delete state.ambiguous;
+      if (delta > 0) state.portions[period] = (state.portions[period] || 0) + delta;
+      if (delta < 0) {
+        let correction = -delta;
+        Object.keys(state.portions).sort().reverse().forEach(function(key) {
+          const removed = Math.min(correction, state.portions[key]);
+          correction -= removed;
+          state.portions[key] -= removed;
+          if (!state.portions[key]) delete state.portions[key];
+        });
+        state.unassigned -= correction;
+      }
+      states.set(name, state);
+    });
+    ledger.set(month, states);
+  });
+  return ledger;
+}
+
+function kdGregorianUsage_(master, sourceId, totals, observationDate, dated) {
+  if (!totals.size) return { detail: new Map(), unassigned: 0 };
+  const sheet = master.getSheetByName(KD_QUOTA_GREGORIAN_LEDGER) || master.insertSheet(KD_QUOTA_GREGORIAN_LEDGER);
+  const header = ['מזהה מקור', 'חודש לועזי', 'סיכומי מקור והפרשים', 'שם בדוח'];
+  if (!sheet.getLastRow()) {
+    sheet.setRightToLeft(true).setFrozenRows(1);
+    sheet.getRange('A:B').setNumberFormat('@');
+    sheet.appendRow(header);
+  }
+  const before = sheet.getDataRange().getValues().slice(1);
+  const ledger = new Map();
+  before.forEach(function(row) {
+    if (row[0] !== sourceId) return;
+    if (!ledger.has(row[1])) ledger.set(row[1], new Map());
+    if (row[3]) ledger.get(row[1]).set(kdName_(row[3]), JSON.parse(row[2]));
+  });
+  kdApplyGregorianTotals_(ledger, totals, observationDate);
+  const after = before.filter(function(row) { return row[0] !== sourceId; });
+  const groups = new Map();
+  let unassigned = 0;
+  ledger.forEach(function(students, month) {
+    if (!students.size) after.push([sourceId, month, '', '']);
+    students.forEach(function(state) {
+      after.push([sourceId, month, JSON.stringify(state), state.label]);
+      if (dated.has(month) || state.ambiguous) return;
+      unassigned += state.unassigned;
+      Object.entries(state.portions).forEach(function(pair) {
+        kdAddCharacterUsage_(groups, pair[0], state.label, pair[1]);
+      });
+    });
+  });
+  const length = Math.max(before.length, after.length);
+  if (length && JSON.stringify(before) !== JSON.stringify(after)) {
+    if (sheet.getMaxRows() < length + 1) sheet.insertRowsAfter(sheet.getMaxRows(), length + 1 - sheet.getMaxRows());
+    sheet.getRange(2, 1, length, header.length).setValues(Array.from({ length: length }, function(_, index) {
+      return (after[index] || ['', '', '', '']).map(kdSafeCell_);
+    }));
+    SpreadsheetApp.flush();
+  }
+  return { detail: kdUsageRowsFromGroups_(groups), unassigned: unassigned };
 }
 
 function kdQuotaReportCells_(balance, units) {
@@ -343,26 +479,46 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits) {
   });
   const rosterHash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify([rosterKey, kdStoredQuotaConfig_(settings), [...limits.entries()].sort()])));
   const reportId = props.getProperty(KD_QUOTA_REPORT);
-  const version = JSON.stringify([settings.sourceId, source.getLastUpdated().getTime(), master.getId(), rosterHash, currentMonth]);
+  const sourceModified = source.getLastUpdated();
+  const gregorianMonth = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM');
+  const version = JSON.stringify([settings.sourceId, sourceModified.getTime(), master.getId(), rosterHash, currentMonth, gregorianMonth]);
   if (props.getProperty(KD_QUOTA_SYNC) === version && master.getSheetByName(KD_QUOTA_DETAIL) &&
       master.getSheetByName(KD_QUOTA_MONTHLY) && reportId) return;
 
   let tempId;
-  let parsed;
+  let imported;
   try {
     if (source.getMimeType() === MimeType.GOOGLE_SHEETS) {
-      parsed = kdReadWorkbook_(SpreadsheetApp.openById(settings.sourceId), currentMonth);
+      imported = kdReadWorkbook_(SpreadsheetApp.openById(settings.sourceId), currentMonth, gregorianMonth);
     } else {
       if (!/\.xlsx$/i.test(source.getName())) throw new Error('קובץ המקור צריך להיות Excel (.xlsx) או Google Sheets.');
       if (typeof Drive === 'undefined') throw new Error('יש להפעיל את השירות המתקדם Drive API בפרויקט Apps Script.');
       tempId = Drive.Files.create({
         name: 'Kitvei Daat usage import ' + Utilities.getUuid(), mimeType: MimeType.GOOGLE_SHEETS
       }, source.getBlob(), { fields: 'id' }).id;
-      parsed = kdReadWorkbook_(SpreadsheetApp.openById(tempId), currentMonth);
+      imported = kdReadWorkbook_(SpreadsheetApp.openById(tempId), currentMonth, gregorianMonth);
     }
   } finally {
     if (tempId) DriveApp.getFileById(tempId).setTrashed(true);
   }
+
+  const parsed = imported.detail;
+  let basis = 'הנתונים משויכים לחודש העברי לפי תאריך העבודה או לפי לשוניות עבריות במקור.';
+  if (imported.gregorian?.size) {
+    const date = Utilities.formatDate(new Date(Math.min(sourceModified.getTime(), Date.now())), 'Asia/Jerusalem', 'yyyy-MM-dd');
+    const converted = kdGregorianUsage_(master, settings.sourceId, imported.gregorian, date, imported.dated);
+    const groups = new Map();
+    [parsed, converted.detail].forEach(function(detail) {
+      detail.forEach(function(rows, month) {
+        rows.forEach(function(row) { kdAddCharacterUsage_(groups, month, row[0], row[1]); });
+      });
+    });
+    kdUsageRowsFromGroups_(groups).forEach(function(rows, month) { parsed.set(month, rows); });
+    basis = 'כשיש רק סיכום לועזי, הפרשים משויכים לחודש העברי לפי תאריך עדכון המקור. ' +
+      'תווים מנקודת ייחוס שלא ניתן לשייך בדיעבד לחודש עברי: ' + converted.unassigned + '.';
+  }
+  imported.hebrew?.forEach(function(rows, month) { parsed.set(month, rows); });
+  if (!parsed.has(currentMonth)) parsed.set(currentMonth, []);
 
   const report = reportId ? SpreadsheetApp.openById(reportId) : SpreadsheetApp.create('כתבי דעת – דוח שימוש ומכסות');
   if (!reportId) {
@@ -415,8 +571,8 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits) {
     ] : ['', total / KD_CHARACTERS_PER_UNIT, '', '', '', '', total, '', '', '']), reached, unlinked]);
   });
   [master, report].forEach(function(book) {
-    kdWriteUsageReport_(book, KD_QUOTA_DETAIL, details);
-    kdWriteUsageReport_(book, KD_QUOTA_MONTHLY, summaries);
+    kdWriteUsageReport_(book, KD_QUOTA_DETAIL, details).getRange('A1').setNote(basis);
+    kdWriteUsageReport_(book, KD_QUOTA_MONTHLY, summaries).getRange('A1').setNote(basis);
   });
   SpreadsheetApp.flush();
   props.setProperty(KD_QUOTA_SYNC, version);
@@ -465,6 +621,7 @@ function kdWriteUsageReport_(book, name, rows) {
     SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=LEFT($L2,5)="התראה"')
       .setBackground('#fce5cd').setFontColor('#783f04').setRanges([range]).build()
   ]);
+  return sheet;
 }
 
 function kdSafeCell_(value) {
