@@ -6,7 +6,7 @@ export async function quotaScript<T>(action: string, payload: Record<string, unk
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...payload, action, token, metric: "characters" }),
+    body: JSON.stringify({ ...payload, action, token, metric: "characters", creditsSupported: true }),
     cache: "no-store",
     signal: AbortSignal.timeout(45_000),
   });

@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { CHARACTERS_PER_UNIT, type QuotaBalance, type QuotaStudentMatch } from "@/lib/usage-quotas";
+import { CHARACTERS_PER_UNIT, type QuotaBalance, type QuotaStudentMatch, type QuotaUsageBasis } from "@/lib/usage-quotas";
 
 const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
 const buttonClass = "shrink-0 rounded-lg border border-sky-400/30 bg-sky-900 px-4 py-2 font-bold text-sky-100 disabled:opacity-40";
 const formatter = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 const unitsLabel = (characters: number) => formatter.format(characters / CHARACTERS_PER_UNIT);
 
-export function QuotaStudentEditor({ pin, monthLabel }: { pin: string; monthLabel: string }) {
+export function QuotaStudentEditor({ pin, monthLabel, basis }: { pin: string; monthLabel: string; basis: QuotaUsageBasis }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ month: string; monthLabel: string; students: QuotaStudentMatch[] } | null>(null);
   const [selectedId, setSelectedId] = useState("");
@@ -19,6 +19,7 @@ export function QuotaStudentEditor({ pin, monthLabel }: { pin: string; monthLabe
 
   const student = results?.students.find(({ id }) => id === selectedId);
   const balance = student?.balance;
+  const unit = basis === "credits" ? "קרדיטים" : "יחידות";
 
   async function request(payload: Record<string, unknown>) {
     const response = await fetch("/api/usage-quotas", {
@@ -53,7 +54,7 @@ export function QuotaStudentEditor({ pin, monthLabel }: { pin: string; monthLabe
     setError("");
     try {
       const result: { balance: QuotaBalance | null; limit: number; synced: boolean } = await request({
-        studentId: student.id, month: results.month, expectedLimit: student.limit, units: Number(units),
+        studentId: student.id, month: results.month, expectedLimit: student.limit, usageBasis: basis, units: Number(units),
       });
       setResults({ ...results, students: results.students.map((entry) =>
         entry.id === selectedId ? { ...entry, limit: result.limit, balance: result.balance } : entry) });
@@ -96,13 +97,13 @@ export function QuotaStudentEditor({ pin, monthLabel }: { pin: string; monthLabe
       {student && (
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <dl className="grid grid-cols-2 gap-2">
-            <dt>מכסה נוכחית ביחידות</dt><dd>{unitsLabel(student.limit)}</dd>
+            <dt>מכסה נוכחית ב{unit}</dt><dd>{unitsLabel(student.limit)}</dd>
             {balance && <>
-              <dt>יחידות שנוצלו</dt><dd>{unitsLabel(balance.used)}</dd>
-              <dt>חריגה ביחידות</dt><dd>{unitsLabel(Math.max(0, balance.used - balance.limit))}</dd>
+              <dt>{unit} שנוצלו</dt><dd>{unitsLabel(balance.used)}</dd>
+              <dt>חריגה ב{unit}</dt><dd>{unitsLabel(Math.max(0, balance.used - balance.limit))}</dd>
             </>}
           </dl>
-          <label className="block">מכסת יחידות חדשה לחודש הזה
+          <label className="block">מכסת {unit} חדשה לחודש הזה
             <input className={inputClass} required disabled={busy} type="number" min={0} max={10000000} step={0.001}
               value={units} onChange={(event) => setUnits(event.target.value)} />
           </label>

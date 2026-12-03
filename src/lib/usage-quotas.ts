@@ -1,5 +1,8 @@
+export type QuotaUsageBasis = "characters" | "credits";
+
 export interface QuotaSettings {
   metric: "characters";
+  usageBasis?: QuotaUsageBasis;
   revision: string;
   monthLabel: string;
   enabled: boolean;
@@ -22,7 +25,7 @@ export interface QuotaBalance {
 export type StudentQuota =
   | { enabled: false }
   | { enabled: true; pendingAssociation: true }
-  | { enabled: true; month: string; balance: QuotaBalance };
+  | { enabled: true; month: string; usageBasis?: QuotaUsageBasis; usageNote?: string; balance: QuotaBalance };
 
 export const CHARACTERS_PER_UNIT = 1000;
 

@@ -43,7 +43,7 @@ export async function PATCH(req: Request) {
     return Response.json({ error: "פרטי עדכון המכסה חסרים." }, { status: 400 });
   }
   return adminRequest(req, "quota-set-student", {
-    studentId: body.studentId, units: body.units, expectedLimit: body.expectedLimit, month: body.month,
+    studentId: body.studentId, units: body.units, expectedLimit: body.expectedLimit, month: body.month, usageBasis: body.usageBasis,
   });
 }
 

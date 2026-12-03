@@ -34,7 +34,7 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
         return;
       }
       const { alerts, percent, reached } = current.balance;
-      const key = ["kitvei-daat-character-alerts", current.month, studentId].join(":");
+      const key = ["kitvei-daat-character-alerts", current.usageBasis ?? "characters", current.month, studentId].join(":");
       let seen: number[] = [];
       try {
         const saved: unknown = JSON.parse(localStorage.getItem(key) || "[]");
@@ -61,6 +61,10 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
   if (!quota?.enabled) return null;
   if ("pendingAssociation" in quota) return <span className="text-xs text-amber-200">ממתין לשיוך שם בדוח השימוש</span>;
   const { used, limit, remaining, percent, reached } = quota.balance;
+  const credits = quota.usageBasis === "credits";
+  const unit = credits ? "קרדיטים" : "יחידות";
+  const detailUnit = credits ? "קרדיטים" : "תווים";
+  const detailValue = credits ? units : (value: number) => numbers.format(value);
   const label = percentLabel(percent);
   const summary = !dismissedSummary || Boolean(notice);
   const meterColor = reached ? "#f87171" : "#7dd3fc";
@@ -69,7 +73,7 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
       <button type="button" aria-haspopup="dialog" onClick={() => setDetails(true)}
         className={"mt-2 inline-flex items-center gap-3 rounded-lg border px-3 py-1 text-sm font-bold " +
           (reached ? "border-red-400 bg-red-950 text-red-100 shadow-[0_0_14px_#ef444480]" : "border-sky-400/30 bg-slate-900 text-sky-100")}>
-        <span>נוצלו {units(used)} מתוך {units(limit)} יחידות</span>
+        <span>נוצלו {units(used)} מתוך {units(limit)} {unit}</span>
         <span className="inline-grid h-14 w-14 shrink-0 place-items-center rounded-full p-[3px]"
           style={{ background: `conic-gradient(${meterColor} ${reached ? 100 : percent ?? 0}%, #334155 0)` }}>
           <span className="grid h-full w-full place-items-center rounded-full bg-slate-950 text-[11px] leading-none" dir="ltr">{label}</span>
@@ -78,20 +82,21 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
       {summary && (
         <ScanModal title={reached ? "הגעת למכסה החודשית" : "המכסה החודשית שלך"} onClose={dismiss}>
           <div className="mt-4 space-y-2">
-            <p>נוצלו {units(used)} מתוך {units(limit)} יחידות</p>
-            <p>נותרו {units(remaining)} יחידות</p>
+            <p>נוצלו {units(used)} מתוך {units(limit)} {unit}</p>
+            <p>נותרו {units(remaining)} {unit}</p>
             <p>אחוז ניצול <b dir="ltr">{label}</b></p>
+            {quota.usageNote && <p className="text-xs text-slate-300">{quota.usageNote}</p>}
             {reached && <p role="alert" className="font-bold text-red-300">אפשר להמשיך לשלוח. מנהל המערכת יקבל התראה על החריגה אם הוגדרו נמענים.</p>}
           </div>
         </ScanModal>
       )}
       {!summary && details && (
-        <ScanModal title="פירוט מכסה בתווים" onClose={() => setDetails(false)}>
+        <ScanModal title={`פירוט מכסה ב${detailUnit}`} onClose={() => setDetails(false)}>
           <dl className="mt-4 grid grid-cols-2 gap-2">
-            <dt>מכסת תווים</dt><dd>{numbers.format(limit)}</dd>
-            <dt>תווים שנוצלו</dt><dd>{numbers.format(used)}</dd>
-            <dt>תווים שנותרו</dt><dd>{numbers.format(remaining)}</dd>
-            {used > limit && <><dt className="text-red-300">תווים בחריגה</dt><dd className="text-red-300">{numbers.format(used - limit)}</dd></>}
+            <dt>מכסת {detailUnit}</dt><dd>{detailValue(limit)}</dd>
+            <dt>{detailUnit} שנוצלו</dt><dd>{detailValue(used)}</dd>
+            <dt>{detailUnit} שנותרו</dt><dd>{detailValue(remaining)}</dd>
+            {used > limit && <><dt className="text-red-300">{detailUnit} בחריגה</dt><dd className="text-red-300">{detailValue(used - limit)}</dd></>}
           </dl>
         </ScanModal>
       )}
