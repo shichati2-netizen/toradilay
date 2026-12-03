@@ -6,14 +6,15 @@ export async function quotaScript<T>(action: string, payload: Record<string, unk
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...payload, action, token }),
+    body: JSON.stringify({ ...payload, action, token, metric: "characters" }),
     cache: "no-store",
     signal: AbortSignal.timeout(45_000),
   });
-  const result = await response.json().catch(() => null) as (T & { ok?: boolean; error?: string; action?: string }) | null;
+  const result = await response.json().catch(() => null) as (T & { ok?: boolean; error?: string; action?: string; metric?: string }) | null;
   if (result?.action === action) return null;
   if (!response.ok || result?.ok !== true) {
     throw new Error(result?.error || "דוח המכסות אינו זמין כעת.");
   }
+  if (result.metric !== "characters") throw new Error("יש לעדכן את פריסת Apps Script למכסות תווים.");
   return result;
 }

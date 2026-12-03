@@ -873,6 +873,10 @@ function processTranscriptionReplies() {
  * - action=emails/transcriptions/all/ping: תאימות לממשק ה-Web App הישן.
  */
 function doPost(e) {
+  if (e?.parameter?.action === 'quota-edit-save' &&
+      /^application\/x-www-form-urlencoded(?:;|$)/i.test(e.postData?.type || '')) {
+    return kdQuotaEditPage_(e.parameter, true);
+  }
   const raw = e && e.postData && e.postData.contents
     ? String(e.postData.contents)
     : '';
@@ -886,7 +890,7 @@ function doPost(e) {
     }
   }
 
-  if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student'].includes(body.action)) {
+  if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
   if (body && body.action === 'scan-check') {
@@ -1155,7 +1159,6 @@ function handleTranscriptionSend_(body, archiveScan) {
     const bodyText = '';
 
     if (!existing) {
-      if (kind === 'handwriting' && purpose) kdCheckSubmissionQuota_(body, studentId, purpose);
       const gmailSendStartedAt = Date.now();
       Logger.log('ToraDelia mail send started: request=' + requestId + ', recipient=' + recipient +
         ', fileCount=' + attachments.length + ', totalBytes=' + totalBytes);
@@ -1170,6 +1173,13 @@ function handleTranscriptionSend_(body, archiveScan) {
       }
       const sentAt = new Date().toISOString();
       properties.setProperty(sentKey, archiveScan ? JSON.stringify({ recipient: recipient, sentAt: sentAt }) : sentAt);
+      if (kind === 'handwriting' && purpose) {
+        try {
+          kdQueueAcceptedSubmission_(properties, requestId, studentId);
+        } catch (quotaError) {
+          console.error('Kitvei Daat quota queue:', quotaError.message);
+        }
+      }
       Logger.log('ToraDelia mail send completed: request=' + requestId +
         ', recipient=' + recipient + ', elapsedMs=' + (Date.now() - gmailSendStartedAt));
     }
@@ -1285,6 +1295,7 @@ function handleLegacyWebAppAction_(actionValue) {
 /** Web App endpoint שבו ToraDelia בודקת אם בקשת תמלול הסתיימה. */
 function doGet(e) {
   const action = e && e.parameter ? String(e.parameter.action || '') : '';
+  if (action === 'quota-edit') return kdQuotaEditPage_(e.parameter, false);
   if (action !== 'status') {
     return handleLegacyWebAppAction_(action || 'ping');
   }

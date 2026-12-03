@@ -14,7 +14,7 @@ import { ScanModal } from "./ScanModal";
 import { AnchoredChoices } from "./AnchoredChoices";
 import { PdfTextPreview } from "./PdfTextPreview";
 import { ScannerPageReview } from "./ScannerPageReview";
-import { StudentUsageQuota, useStudentUsageQuota } from "./StudentUsageQuota";
+import { StudentUsageQuota } from "./StudentUsageQuota";
 
 const choiceClass = "aspect-square w-full flex-col gap-3 px-2 text-sm leading-tight";
 
@@ -149,8 +149,6 @@ export function StudentFilesScreen({
   const closeActionMenu = useCallback(() => {
     setActionMenu((current) => current === actionMenu ? null : current);
   }, [actionMenu]);
-  const usage = useStudentUsageQuota(studentId, submittingScan);
-  const quota = usage.quota?.enabled && "month" in usage.quota ? usage.quota : null;
   const canShowFolderPicker = audioAccessAllowed && handwritingAccessAllowed;
   const initialFolder = canShowFolderPicker ? "folders" : audioAccessAllowed ? "audio" : "handwriting";
   const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(initialFolder);
@@ -250,7 +248,7 @@ export function StudentFilesScreen({
                   : "מסמכי Word וקובצי PDF של כתב היד · " + handwritingDocuments.length + " מסמכים"}
               {source === "local" && <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200"><Database className="h-3 w-3" /> מכונן מקומי</span>}
             </p>
-            <StudentUsageQuota usage={usage} />
+            <StudentUsageQuota studentId={studentId} submitting={submittingScan} />
           </div>
         </div>
 
@@ -275,10 +273,10 @@ export function StudentFilesScreen({
           )}
           {activeFolder === "handwriting" && actionMenu?.kind === "scan" && (
             <AnchoredChoices anchor={actionMenu.anchor} label="אפשרויות סריקה" onClose={closeActionMenu}>
-              <FxButton variant="navy" onClick={() => { closeActionMenu(); onScanNew(); }} disabled={quota?.scan.remaining === 0} className={choiceClass}>
+              <FxButton variant="navy" onClick={() => { closeActionMenu(); onScanNew(); }} className={choiceClass}>
                 <FileText className="h-6 w-6 text-emerald-300" /><span>סריקה חדשה</span>
               </FxButton>
-              <FxButton variant="navy" onClick={() => { closeActionMenu(); onScanProofread(); }} disabled={quota?.proof.remaining === 0} className={choiceClass}>
+              <FxButton variant="navy" onClick={() => { closeActionMenu(); onScanProofread(); }} className={choiceClass}>
                 <PenLine className="h-6 w-6 text-amber-300" /><span>סריקת הגהה</span>
               </FxButton>
             </AnchoredChoices>

@@ -5,7 +5,7 @@ import type { QuotaSettings, StudentQuota } from "@/lib/usage-quotas";
 export const dynamic = "force-dynamic";
 
 const setupError = "יש לחבר את Apps Script בלשונית התמלול ולעדכן את פריסת הסקריפט לשימוש במכסות.";
-type AdminData = { settings?: QuotaSettings; reportId?: string | null };
+type AdminData = { settings?: QuotaSettings; reportId?: string | null; settingsUrl?: string };
 
 async function adminRequest(req: Request, action: string, payload: Record<string, unknown> = {}) {
   const admin = await checkAdmin(req.headers.get("x-admin-pin"));
@@ -26,6 +26,20 @@ export async function PUT(req: Request) {
   const settings: unknown = await req.json().catch(() => null);
   if (!settings || typeof settings !== "object") return Response.json({ error: "הגדרות חסרות." }, { status: 400 });
   return adminRequest(req, "quota-save", { settings });
+}
+
+export async function PATCH(req: Request) {
+  const body = await req.json().catch(() => null);
+  if (typeof body?.query === "string") {
+    return adminRequest(req, "quota-search", { query: body.query });
+  }
+  if (!body || typeof body.studentId !== "string" || typeof body.units !== "number" ||
+      typeof body.expectedLimit !== "number" || typeof body.month !== "string") {
+    return Response.json({ error: "פרטי עדכון המכסה חסרים." }, { status: 400 });
+  }
+  return adminRequest(req, "quota-set-student", {
+    studentId: body.studentId, units: body.units, expectedLimit: body.expectedLimit, month: body.month,
+  });
 }
 
 export async function POST(req: Request) {

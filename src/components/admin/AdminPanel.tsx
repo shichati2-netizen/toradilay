@@ -49,7 +49,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "registration", label: "רישום תלמידים", icon: FileSpreadsheet },
   { id: "transcription", label: "תמלול קולי וכתבי יד", icon: Mic },
   { id: "scanner", label: "סורקים", icon: ScanLine },
-  { id: "quotas", label: "מכסה והגבלות", icon: BarChart3 },
+  { id: "quotas", label: "מכסות תווים", icon: BarChart3 },
   { id: "general", label: "כללי ומיתוג", icon: Settings2 },
   { id: "stats", label: "סטטיסטיקה ויומן", icon: BarChart3 },
   { id: "setup", label: "עמדה ויציאה", icon: Terminal },

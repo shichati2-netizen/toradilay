@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { QUOTA_LABELS, type QuotaKind, type StudentQuota } from "@/lib/usage-quotas";
-import { FxButton } from "./FxButton";
+import { CHARACTERS_PER_UNIT, type StudentQuota } from "@/lib/usage-quotas";
 import { ScanModal } from "./ScanModal";
 
-const kinds = ["scan", "proof"] as const;
-type Notice = { kind: QuotaKind; percent: number; storageKey: string; thresholds: number[] };
+const numbers = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
+const units = (characters: number) => numbers.format(characters / CHARACTERS_PER_UNIT);
+const percentLabel = (percent: number | null) => percent === null
+  ? "—"
+  : numbers.format(Math.floor(percent * 100) / 100) + "%";
 
-export function useStudentUsageQuota(studentId: string, submitting: boolean) {
+export function StudentUsageQuota({ studentId, submitting }: { studentId: string; submitting: boolean }) {
   const [quota, setQuota] = useState<StudentQuota | null>(null);
   const [unavailable, setUnavailable] = useState(false);
-  const [notices, setNotices] = useState<Notice[]>([]);
+  const [dismissedSummary, setDismissedSummary] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [notice, setNotice] = useState<{ key: string; thresholds: number[] } | null>(null);
 
   useEffect(() => {
     if (submitting) return;
@@ -25,19 +29,20 @@ export function useStudentUsageQuota(studentId: string, submitting: boolean) {
       if (controller.signal.aborted) return;
       setUnavailable(false);
       setQuota(current);
-      if (!current.enabled || !("month" in current)) return;
-      const reached = kinds.flatMap((kind) => {
-        const { alerts, percent } = current[kind];
-        const storageKey = ["kitvei-daat-usage-alerts", current.month, studentId, kind].join(":");
-        let seen: number[] = [];
-        try {
-          const saved: unknown = JSON.parse(localStorage.getItem(storageKey) || "[]");
-          if (Array.isArray(saved)) seen = saved;
-        } catch { /* retry notice when storage is unavailable */ }
-        const thresholds = alerts.filter((threshold) => threshold <= percent && !seen.includes(threshold));
-        return thresholds.length ? [{ kind, percent, storageKey, thresholds: [...seen, ...thresholds] }] : [];
-      });
-      setNotices(reached);
+      if (!current.enabled || !("balance" in current)) {
+        setNotice(null);
+        return;
+      }
+      const { alerts, percent, reached } = current.balance;
+      const key = ["kitvei-daat-character-alerts", current.month, studentId].join(":");
+      let seen: number[] = [];
+      try {
+        const saved: unknown = JSON.parse(localStorage.getItem(key) || "[]");
+        if (Array.isArray(saved)) seen = saved;
+      } catch { /* The session summary still shows the current balance. */ }
+      const thresholds = [...new Set([...alerts, 100])].filter((threshold) =>
+        (threshold === 100 ? reached : percent !== null && percent >= threshold) && !seen.includes(threshold));
+      setNotice(thresholds.length ? { key, thresholds: [...seen, ...thresholds] } : null);
     }).catch(() => {
       if (!controller.signal.aborted) setUnavailable(true);
     });
@@ -45,38 +50,49 @@ export function useStudentUsageQuota(studentId: string, submitting: boolean) {
   }, [studentId, submitting]);
 
   function dismiss() {
-    for (const notice of notices) {
-      try { localStorage.setItem(notice.storageKey, JSON.stringify(notice.thresholds)); } catch { /* kiosk storage may be unavailable */ }
+    setDismissedSummary(true);
+    if (notice) {
+      try { localStorage.setItem(notice.key, JSON.stringify(notice.thresholds)); } catch { /* The next login can show the alert again. */ }
     }
-    setNotices([]);
+    setNotice(null);
   }
 
-  return { quota, unavailable, notices, dismiss };
-}
-
-export function StudentUsageQuota({ usage }: { usage: ReturnType<typeof useStudentUsageQuota> }) {
-  const { quota, unavailable, notices, dismiss } = usage;
-  if (unavailable) return <span role="status" className="text-xs text-amber-200">יתרות המכסה לא עודכנו</span>;
+  if (unavailable) return <span role="status" className="text-xs text-amber-200">יתרת המכסה לא עודכנה</span>;
   if (!quota?.enabled) return null;
   if ("pendingAssociation" in quota) return <span className="text-xs text-amber-200">ממתין לשיוך שם בדוח השימוש</span>;
+  const { used, limit, remaining, percent, reached } = quota.balance;
+  const label = percentLabel(percent);
+  const summary = !dismissedSummary || Boolean(notice);
+  const meterColor = reached ? "#f87171" : "#7dd3fc";
   return (
     <>
-      <div className="flex flex-wrap gap-2" aria-label="יתרת מכסות עמודים">
-        {kinds.map((kind) => (
-          <span key={kind} className={"rounded-lg border px-2 py-1 text-xs " +
-            (quota[kind].remaining === 0 ? "border-red-400/50 text-red-200" : "border-sky-400/25 text-sky-100")}>
-            {QUOTA_LABELS[kind]} · {quota[kind].remaining.toLocaleString("he-IL")} עמודים נותרו
-          </span>
-        ))}
-      </div>
-      {notices.length > 0 && (
-        <ScanModal title="תזכורת מכסה" onClose={dismiss}>
-          <div className="space-y-3">
-            {notices.map(({ kind, percent }) => (
-              <p key={kind} className="text-slate-100">להזכירך! מימשת עד היום {percent}% ממכסת {QUOTA_LABELS[kind]}.</p>
-            ))}
-            <FxButton variant="navy" onClick={dismiss}>הבנתי</FxButton>
+      <button type="button" aria-haspopup="dialog" onClick={() => setDetails(true)}
+        className={"mt-2 inline-flex items-center gap-3 rounded-lg border px-3 py-1 text-sm font-bold " +
+          (reached ? "border-red-400 bg-red-950 text-red-100 shadow-[0_0_14px_#ef444480]" : "border-sky-400/30 bg-slate-900 text-sky-100")}>
+        <span>נוצלו {units(used)} מתוך {units(limit)} יחידות</span>
+        <span className="inline-grid h-14 w-14 shrink-0 place-items-center rounded-full p-[3px]"
+          style={{ background: `conic-gradient(${meterColor} ${reached ? 100 : percent ?? 0}%, #334155 0)` }}>
+          <span className="grid h-full w-full place-items-center rounded-full bg-slate-950 text-[11px] leading-none" dir="ltr">{label}</span>
+        </span>
+      </button>
+      {summary && (
+        <ScanModal title={reached ? "הגעת למכסה החודשית" : "המכסה החודשית שלך"} onClose={dismiss}>
+          <div className="mt-4 space-y-2">
+            <p>נוצלו {units(used)} מתוך {units(limit)} יחידות</p>
+            <p>נותרו {units(remaining)} יחידות</p>
+            <p>אחוז ניצול <b dir="ltr">{label}</b></p>
+            {reached && <p role="alert" className="font-bold text-red-300">אפשר להמשיך לשלוח. מנהל המערכת יקבל התראה על החריגה אם הוגדרו נמענים.</p>}
           </div>
+        </ScanModal>
+      )}
+      {!summary && details && (
+        <ScanModal title="פירוט מכסה בתווים" onClose={() => setDetails(false)}>
+          <dl className="mt-4 grid grid-cols-2 gap-2">
+            <dt>מכסת תווים</dt><dd>{numbers.format(limit)}</dd>
+            <dt>תווים שנוצלו</dt><dd>{numbers.format(used)}</dd>
+            <dt>תווים שנותרו</dt><dd>{numbers.format(remaining)}</dd>
+            {used > limit && <><dt className="text-red-300">תווים בחריגה</dt><dd className="text-red-300">{numbers.format(used - limit)}</dd></>}
+          </dl>
         </ScanModal>
       )}
     </>

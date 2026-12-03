@@ -1,138 +1,177 @@
-const KD_QUOTA_CONFIG = 'KD_QUOTA_CONFIG_V1';
+const KD_QUOTA_CONFIG = 'KD_CHARACTER_QUOTA_CONFIG_V3';
 const KD_QUOTA_REPORT = 'KD_QUOTA_REPORT_ID_V1';
-const KD_QUOTA_SYNC = 'KD_QUOTA_SYNC_VERSION_V1';
-const KD_QUOTA_DETAIL = 'מכסות לפי תלמיד';
-const KD_QUOTA_MONTHLY = 'סיכום שימוש חודשי';
-const KD_QUOTA_HEADER_ROW = 7;
-const KD_SCAN_PRICE_AGOROT = 120;
-const KD_PROOF_PRICE_AGOROT = 71;
-const KD_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
-  'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+const KD_QUOTA_SYNC = 'KD_CHARACTER_QUOTA_SYNC_V2';
+const KD_QUOTA_DETAIL = 'מכסות תווים לפי תלמיד';
+const KD_QUOTA_MONTHLY = 'סיכום מכסות תווים חודשי';
+const KD_QUOTA_SETTINGS = 'הגדרות התראות מכסה';
+const KD_QUOTA_MAIL = 'יומן התראות מכסה';
+const KD_QUOTA_OVERRIDES = 'מכסות אישיות לפי חודש';
+const KD_QUOTA_EDIT = 'KD_QUOTA_EDIT_';
+const KD_QUOTA_PENDING = 'KD_QUOTA_ACCEPTED_';
+const KD_CHARACTERS_PER_UNIT = 1000;
+const KD_HEBREW_MONTHS = ['תשרי', 'חשוון', 'כסלו', 'טבת', 'שבט', 'אדר א', 'אדר', 'ניסן', 'אייר',
+  'סיוון', 'תמוז', 'אב', 'אלול'];
 
 function kdQuotaAction_(body) {
   if (!isAuthorizedTranscriptionToken_(body.token)) {
     return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
   }
+  if (body.metric !== 'characters') {
+    return transcriptionJsonOutput_(body.action === 'quota-student' ? { ok: true, enabled: false } :
+      { ok: false, error: 'יש לעדכן את התוכנה לגרסת מכסות התווים.' });
+  }
   const props = PropertiesService.getScriptProperties();
   const lock = LockService.getScriptLock();
   try {
-    if (body.action === 'quota-config') {
-      return transcriptionJsonOutput_({ ok: true, settings: kdQuotaConfig_(props), reportId: props.getProperty(KD_QUOTA_REPORT) });
-    }
-    if (!lock.tryLock(4000)) {
-      return transcriptionJsonOutput_({ ok: false, error: 'דוח השימוש מתעדכן. נסה שוב בעוד מספר רגעים.' });
-    }
+    if (!lock.tryLock(4000)) throw new Error('דוח השימוש מתעדכן. נסה שוב בעוד מספר רגעים.');
     try {
-      if (body.action === 'quota-save') {
-        const settings = kdQuotaValidate_(body.settings);
-        if (settings.enabled) kdSyncUsage_(props, settings);
-        props.setProperty(KD_QUOTA_CONFIG, JSON.stringify(settings));
-        return transcriptionJsonOutput_({ ok: true, settings, reportId: props.getProperty(KD_QUOTA_REPORT) });
+      let settings = kdQuotaConfig_(props);
+      const output = { ok: true, metric: 'characters' };
+      if (body.action === 'quota-student' && !settings.enabled) {
+        return transcriptionJsonOutput_(Object.assign(output, { enabled: false }));
       }
-      const settings = kdQuotaConfig_(props);
-      if (!settings.enabled) return transcriptionJsonOutput_({ ok: true, enabled: false });
-      const master = kdSyncUsage_(props, settings);
-      if (body.action === 'quota-sync') {
-        return transcriptionJsonOutput_({ ok: true, reportId: props.getProperty(KD_QUOTA_REPORT) });
+      const master = getCombinedToraDeliaSpreadsheet_();
+      const month = kdCurrentMonth_();
+      const limits = kdQuotaOverrides_(props, master, settings, month);
+      const editingStudent = body.action === 'quota-search' || body.action === 'quota-set-student';
+      if (body.action === 'quota-save') {
+        if (body.settings?.revision !== kdQuotaRevision_(settings, month)) throw new Error('המכסות השתנו. פתח מחדש את לשונית המכסות ונסה שוב.');
+        settings = kdQuotaValidate_(body.settings);
+        if (settings.enabled) kdSyncUsage_(props, master, settings, month, limits);
+        kdStoreQuotaConfig_(props, settings);
+      } else if (settings.enabled && body.action !== 'quota-config') {
+        if (editingStudent) kdTryQuotaRefresh_(props, master, settings, month, limits);
+        else kdSyncUsage_(props, master, settings, month, limits);
+      }
+      if (editingStudent) {
+        if (!settings.enabled) throw new Error('יש להפעיל את מעקב המכסות תחילה.');
+        const index = kdQuotaUsageIndex_(master, settings);
+        if (body.action === 'quota-search') {
+          return transcriptionJsonOutput_(Object.assign(output, {
+            students: kdQuotaSearch_(master, settings, index, limits, month, body.query), monthLabel: kdMonthLabel_(month), month: month
+          }));
+        }
+        if (body.month !== month) throw new Error('התחיל חודש חדש. חפש שוב את הבחור לפני שמירה.');
+        const id = String(body.studentId || '');
+        const key = month + ':' + id;
+        const student = /^\d{9}$/.test(id) && kdQuotaSearch_(master, settings, index, limits, month, id)
+          .find(function(entry) { return entry.id === id; });
+        if (!student || student.limit !== body.expectedLimit) throw new Error('המכסה או השיוך השתנו. חפש שוב את הבחור.');
+        const units = kdValidateQuotaUnits_(body.units);
+        const updated = kdUpdateStudentQuota_(props, master, settings, limits, month, key, units);
+        const limit = Math.round(units * KD_CHARACTERS_PER_UNIT);
+        return transcriptionJsonOutput_(Object.assign(output, { synced: updated, limit: limit,
+          balance: student.balance ? kdQuotaBalance_(student.balance.used, limit, settings.alerts) : null
+        }));
+      }
+      if (settings.enabled && ['quota-save', 'quota-sync'].includes(body.action)) {
+        kdTryQuotaMail_(props, master, settings);
+      }
+      if (body.action !== 'quota-student') {
+        const settingsSheet = kdQuotaSettingsSheet_(master);
+        return transcriptionJsonOutput_(Object.assign(output, {
+          settings: kdPublicQuotaConfig_(settings, limits, month), reportId: props.getProperty(KD_QUOTA_REPORT),
+          settingsUrl: master.getUrl() + '#gid=' + settingsSheet.getSheetId()
+        }));
       }
       const studentId = String(body.studentId || '');
       if (!/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
-      const usage = kdStudentUsage_(master, settings, studentId);
-      if (!usage) return transcriptionJsonOutput_({ ok: true, enabled: true, pendingAssociation: true });
-      return transcriptionJsonOutput_({ ok: true, enabled: true, month: usage.month,
-        scan: usage.scan, proof: usage.proof });
+      const usage = kdQuotaUsageIndex_(master, settings).get(month + ':' + studentId);
+      return transcriptionJsonOutput_(Object.assign(output, usage ? {
+        enabled: true, month: month, balance: usage.balance
+      } : { enabled: true, pendingAssociation: true }));
     } finally {
       lock.releaseLock();
     }
   } catch (error) {
-    console.error('Kitvei Daat usage quotas:', error.message);
+    console.error('Kitvei Daat character quotas:', error.message);
     return transcriptionJsonOutput_({ ok: false, error: String(error.message || error) });
   }
 }
 
-function kdStudentUsage_(master, settings, studentId) {
-  const roster = kdQuotaRoster_(master, settings);
-  const names = Object.keys(roster).filter(function(key) { return roster[key].ids.has(studentId); });
-  if (names.length !== 1 || roster[names[0]].ids.size !== 1) return null;
-  const month = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM');
-  const entries = master.getSheetByName(KD_QUOTA_DETAIL).getDataRange().getValues().slice(KD_QUOTA_HEADER_ROW);
-  const rows = entries.filter(function(row) { return row[0] === month && kdName_(row[1]) === names[0]; });
-  if (rows.length > 1) return null;
-  const limit = settings.overrides[studentId] || settings.personal;
-  const row = rows[0];
-  return {
-    month: month,
-    scan: kdQuotaBalance_(row ? row[3] : 0, limit.scan, settings.alerts.scan),
-    proof: kdQuotaBalance_(row ? row[5] : 0, limit.proof, settings.alerts.proof)
-  };
+function kdCurrentMonth_() {
+  return kdHebrewMonthForDate_(Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd'));
 }
 
-function kdCheckSubmissionQuota_(body, studentId, purpose) {
-  const props = PropertiesService.getScriptProperties();
-  if (!kdQuotaConfig_(props).enabled) return;
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(12000)) throw new Error('מכסות השימוש מתעדכנות. יש לנסות שוב בעוד מספר רגעים.');
-  try {
-    const settings = kdQuotaConfig_(props);
-    if (!settings.enabled) return;
-    const pages = body.billablePageCount;
-    if (!Number.isSafeInteger(pages) || pages < 1) {
-      throw new Error('יש לעדכן את כתבי דעת לגרסה התומכת בבדיקת מכסה לפני השליחה.');
-    }
-    const master = kdSyncUsage_(props, settings);
-    const usage = kdStudentUsage_(master, settings, studentId);
-    if (!usage) throw new Error('לא ניתן לשייך את חשבון התלמיד לדוח המכסות. נא לפנות למנהל.');
-    const kind = purpose === 'proofread' ? 'proof' : 'scan';
-    const remaining = usage[kind].remaining;
-    if (pages > remaining) {
-      const label = kind === 'proof' ? 'הגהה' : 'סריקה חדשה';
-      throw new Error('לא ניתן לשלוח ' + pages + ' עמודים. נותרו ' + remaining + ' עמודים במכסת ' + label + ' לחודש זה.');
-    }
-  } finally {
-    lock.releaseLock();
+// Hebrew calendar postponements, using 1 Tishri 5784 as the Gregorian anchor.
+function kdHebrewNewYear_(year) {
+  function elapsed(y) {
+    const months = Math.floor((235 * y - 234) / 19);
+    const days = 29 * months + Math.floor((12084 + 13753 * months) / 25920);
+    return (3 * (days + 1)) % 7 < 3 ? days + 1 : days;
   }
+  const base = elapsed(year);
+  const delay = elapsed(year + 1) - base === 356 ? 2 : base - elapsed(year - 1) === 382 ? 1 : 0;
+  return base + delay;
+}
+
+function kdHebrewMonthForDate_(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match || Number(match[1]) < 1900) throw new Error('נדרש תאריך לועזי תקין (YYYY-MM-DD).');
+  const date = new Date(iso + 'T00:00:00Z');
+  if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== iso) {
+    throw new Error('נדרש תאריך לועזי תקין (YYYY-MM-DD).');
+  }
+  const day = (date.valueOf() - Date.UTC(2023, 8, 16)) / 86400000 + kdHebrewNewYear_(5784);
+  let year = Number(match[1]) + 3760;
+  while (kdHebrewNewYear_(year + 1) <= day) year++;
+  while (kdHebrewNewYear_(year) > day) year--;
+  const start = kdHebrewNewYear_(year);
+  const length = kdHebrewNewYear_(year + 1) - start;
+  const months = [30, length % 10 === 5 ? 30 : 29, length % 10 === 3 ? 29 : 30, 29, 30,
+    length > 380 ? 30 : 0, 29, 30, 29, 30, 29, 30, 29];
+  let remaining = day - start;
+  for (let month = 0; month < months.length; month++) {
+    if (remaining < months[month]) return year + '-' + String(month + 1).padStart(2, '0');
+    remaining -= months[month];
+  }
+  throw new Error('לא ניתן לחשב את חודש המכסה.');
+}
+
+function kdMonthLabel_(key) {
+  const [year, month] = key.split('-').map(Number);
+  const isLeap = kdHebrewNewYear_(year + 1) - kdHebrewNewYear_(year) > 380;
+  return (month === 7 && isLeap ? 'אדר ב' : KD_HEBREW_MONTHS[month - 1]) + ' ' + year;
 }
 
 function kdQuotaBalance_(used, limit, alerts) {
-  const percent = limit > 0 ? Math.floor(used * 100 / limit) : (used > 0 ? 100 : 0);
-  return { used: used, limit: limit, remaining: Math.max(0, limit - used), percent: percent, alerts: alerts };
+  return {
+    used: used, limit: limit, remaining: Math.max(0, limit - used),
+    percent: limit ? used * 100 / limit : null, reached: used >= limit, alerts: alerts
+  };
+}
+
+function kdValidateQuotaUnits_(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10000000 ||
+      Math.round(value * KD_CHARACTERS_PER_UNIT) / KD_CHARACTERS_PER_UNIT !== value) {
+    throw new Error('מכסה ביחידות חייבת להיות מספר חיובי או אפס, עד שלוש ספרות אחרי הנקודה.');
+  }
+  return value;
 }
 
 function kdQuotaValidate_(raw) {
   raw = raw || {};
-  function integer(value, max) {
-    if (!Number.isSafeInteger(value) || value < 0 || value > max) throw new Error('ערך מכסה או אחוז התראה אינו תקין.');
-    return value;
-  }
-  function limits(value) {
-    value = value || {};
-    return { scan: integer(value.scan, 10000000), proof: integer(value.proof, 10000000) };
-  }
-  function thresholds(values) {
-    if (!Array.isArray(values) || values.length > 100) throw new Error('ספי ההתראה אינם תקינים.');
-    return [...new Set(values.map(function(value) {
-      if (value === 0) throw new Error('סף התראה חייב להיות בין 1 ל־100.');
-      return integer(value, 100);
-    }))].sort(function(a, b) { return a - b; });
-  }
+  if (raw.metric !== 'characters') throw new Error('יש לעדכן את התוכנה לגרסת מכסות התווים.');
+  if (!Array.isArray(raw.alerts) || raw.alerts.some(function(value) {
+    return !Number.isInteger(value) || value < 1 || value > 100;
+  })) throw new Error('ספי ההתראה חייבים להיות אחוזים שלמים בין 1 ל־100.');
   const suppliedSource = String(raw.sourceId || '').trim();
   const openId = suppliedSource.match(/^https:\/\/drive\.google\.com\/open\?(?:[^#]*&)?id=([\w-]+)(?:[&#].*)?$/);
   const match = suppliedSource.match(/^(?:https:\/\/drive\.google\.com\/file\/d\/|https:\/\/docs\.google\.com\/spreadsheets\/d\/)([\w-]+)(?:[/?#].*)?$|^([\w-]+)$/);
   const sourceId = match ? match[1] || match[2] : openId ? openId[1] : '';
   if ((raw.enabled || suppliedSource) && !/^[\w-]{10,120}$/.test(sourceId)) {
-    throw new Error('יש להזין מזהה או קישור תקין לקובץ המקור ב־Drive.');
+    throw new Error('יש להזין מזהה או קישור תקין לדוח התווים ב־Drive.');
   }
   const overrides = {};
   Object.entries(raw.overrides || {}).forEach(function(pair) {
     if (!/^\d{9}$/.test(pair[0])) throw new Error('תעודת זהות בהחרגות אינה תקינה.');
-    const value = limits(pair[1]);
-    overrides[pair[0]] = { scan: value.scan, proof: value.proof, sourceName: String(pair[1].sourceName || '').trim().slice(0, 200) };
+    overrides[pair[0]] = { units: pair[1].units === null ? null : kdValidateQuotaUnits_(pair[1].units),
+      sourceName: String(pair[1].sourceName || '').trim().slice(0, 200) };
   });
-  const settings = {
-    enabled: raw.enabled === true, sourceId: sourceId, institution: limits(raw.institution),
-    personal: limits(raw.personal), alerts: { scan: thresholds(raw.alerts.scan), proof: thresholds(raw.alerts.proof) },
-    overrides: overrides
-  };
+  const settings = { metric: 'characters', enabled: raw.enabled === true, sourceId: sourceId,
+    institutionUnits: kdValidateQuotaUnits_(raw.institutionUnits), personalUnits: kdValidateQuotaUnits_(raw.personalUnits),
+    alerts: [...new Set(raw.alerts)].sort(function(a, b) { return a - b; }), overrides: overrides };
+  if (settings.enabled && !settings.personalUnits) throw new Error('יש להגדיר מכסת ברירת מחדל לתלמיד לפני הפעלה.');
   if (Utilities.newBlob(JSON.stringify(settings)).getBytes().length > 8500) {
     throw new Error('הגדרות ההחרגות גדולות מדי לשמירה.');
   }
@@ -141,10 +180,565 @@ function kdQuotaValidate_(raw) {
 
 function kdQuotaConfig_(props) {
   const existing = props.getProperty(KD_QUOTA_CONFIG);
-  return existing ? JSON.parse(existing) : {
-    enabled: false, sourceId: '', institution: { scan: 0, proof: 0 },
-    personal: { scan: 0, proof: 0 }, alerts: { scan: [50, 75, 100], proof: [50, 75, 100] }, overrides: {}
-  };
+  if (existing) return JSON.parse(existing);
+  const previous = props.getProperty('KD_CHARACTER_QUOTA_CONFIG_V2');
+  if (previous) return JSON.parse(previous);
+  const legacy = JSON.parse(props.getProperty('KD_QUOTA_CONFIG_V1') || '{}');
+  const overrides = {};
+  Object.entries(legacy.overrides || {}).forEach(function(pair) {
+    overrides[pair[0]] = { units: null, sourceName: pair[1].sourceName || '' };
+  });
+  return { metric: 'characters', enabled: false, sourceId: legacy.sourceId || '',
+    institutionUnits: 0, personalUnits: 0, alerts: [50, 75, 100], overrides: overrides };
+}
+
+function kdStoredQuotaConfig_(settings) {
+  const aliases = {};
+  Object.entries(settings.overrides).forEach(function(pair) {
+    if (pair[1].sourceName) aliases[pair[0]] = { units: null, sourceName: pair[1].sourceName };
+  });
+  return Object.assign({}, settings, { overrides: aliases });
+}
+
+function kdStoreQuotaConfig_(props, settings) {
+  props.setProperty(KD_QUOTA_CONFIG, JSON.stringify(kdStoredQuotaConfig_(settings)));
+}
+
+function kdQuotaOverrides_(props, master, settings, month) {
+  const limits = new Map();
+  const sheet = master.getSheetByName(KD_QUOTA_OVERRIDES);
+  if (sheet) sheet.getDataRange().getValues().slice(1).forEach(function(row) {
+    const key = row[0] + ':' + row[1];
+    if (!/^5\d{3}-\d{2}:\d{9}$/.test(key)) return;
+    if (row[2] === '') limits.delete(key);
+    else limits.set(key, kdValidateQuotaUnits_(row[2]));
+  });
+  if (!props.getProperty(KD_QUOTA_CONFIG)) {
+    const previous = new Map(limits);
+    Object.entries(settings.overrides).forEach(function(pair) {
+      const key = month + ':' + pair[0];
+      if (pair[1].units !== null && !limits.has(key)) limits.set(key, pair[1].units);
+    });
+    kdWritePeriodOverrides_(master, previous, limits, month);
+    kdStoreQuotaConfig_(props, settings);
+  }
+  return limits;
+}
+
+function kdWritePeriodOverrides_(master, previous, limits, month) {
+  const edits = [];
+  const keys = new Set([...previous.keys(), ...limits.keys()]);
+  keys.forEach(function(key) {
+    if (key.startsWith(month + ':') && previous.get(key) !== limits.get(key)) {
+      edits.push([month, key.split(':')[1], limits.get(key) ?? '', new Date()]);
+    }
+  });
+  if (!edits.length) return;
+  const sheet = master.getSheetByName(KD_QUOTA_OVERRIDES) || master.insertSheet(KD_QUOTA_OVERRIDES);
+  if (!sheet.getLastRow()) {
+    sheet.setRightToLeft(true).setFrozenRows(1);
+    sheet.getRange('A:B').setNumberFormat('@');
+    sheet.appendRow(['חודש עברי', 'תעודת זהות', 'מכסה ביחידות', 'עודכן בתאריך']);
+  }
+  sheet.getRange(sheet.getLastRow() + 1, 1, edits.length, edits[0].length).setValues(edits);
+  SpreadsheetApp.flush();
+}
+
+function kdQuotaRevision_(settings, month) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify([month, kdStoredQuotaConfig_(settings)])));
+}
+
+function kdPublicQuotaConfig_(settings, limits, month) {
+  const output = kdStoredQuotaConfig_(settings);
+  limits.forEach(function(units, key) {
+    if (!key.startsWith(month + ':')) return;
+    const id = key.split(':')[1];
+    output.overrides[id] = { units: units, sourceName: output.overrides[id]?.sourceName || '' };
+  });
+  output.revision = kdQuotaRevision_(settings, month);
+  output.monthLabel = kdMonthLabel_(month);
+  return output;
+}
+
+function kdCharacterCount_(value) {
+  const count = String(value).replace(/[,\s]/g, '');
+  if (!/^\d+$/.test(count) || !Number.isSafeInteger(Number(count))) {
+    throw new Error('נדרש מספר תווים שלם. אם אין שימוש יש להזין 0.');
+  }
+  return Number(count);
+}
+
+function kdReadWorkbook_(workbook, currentMonth) {
+  const names = ['תלמיד', 'שםתלמיד', 'שםהתלמיד', 'שםמלא'];
+  const total = ['תווים', 'מספרתווים', 'תוויםשנוצלו', 'סהכתווים', 'סךתווים', 'סךהכלתווים'];
+  const scan = ['תוויסריקה', 'תוויםסריקה', 'תוויסריקהחדשה', 'תוויםבסריקה'];
+  const proof = ['תוויהגהה', 'תוויםהגהה', 'תוויםבהגהה', 'תוויהגהות'];
+  const datedSheet = workbook.getSheetByName('שימוש לפי תאריך');
+  if (datedSheet) {
+    const dates = ['תאריך', 'תאריךשימוש', 'תאריךעבודה'];
+    const values = datedSheet.getDataRange().getDisplayValues();
+    const combined = kdUsageTable_(values, [names, dates, total]);
+    const separate = combined ? null : kdUsageTable_(values, [names, dates, scan, proof]);
+    if (!combined && !separate) throw new Error('בלשונית שימוש לפי תאריך נדרשות עמודות תלמיד, תאריך ותווים.');
+    const grouped = new Map();
+    (combined || separate).forEach(function(row) {
+      if (/^סהכ/.test(td_normalizeHeader_(row[0]))) return;
+      const local = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(row[1]);
+      const iso = local ? local[3] + '-' + local[2].padStart(2, '0') + '-' + local[1].padStart(2, '0') : row[1];
+      const month = kdHebrewMonthForDate_(iso);
+      const count = kdCharacterCount_(row[2]) + (combined ? 0 : kdCharacterCount_(row[3]));
+      if (!grouped.has(month)) grouped.set(month, new Map());
+      const students = grouped.get(month);
+      const key = kdName_(row[0]);
+      const sum = (students.get(key)?.[1] || 0) + count;
+      if (!Number.isSafeInteger(sum)) throw new Error('סך התווים אינו תקין.');
+      students.set(key, [row[0], sum]);
+    });
+    if (!grouped.has(currentMonth)) grouped.set(currentMonth, new Map());
+    return new Map([...grouped].map(function(pair) { return [pair[0], [...pair[1].values()]]; }));
+  }
+  const detail = new Map();
+  workbook.getSheets().forEach(function(sheet) {
+    const month = kdMonth_(sheet.getName());
+    if (!month) return;
+    const values = sheet.getDataRange().getDisplayValues();
+    const combined = kdUsageTable_(values, [names, total]);
+    const separate = combined ? null : kdUsageTable_(values, [names, scan, proof]);
+    if (!combined && !separate) {
+      if (month === currentMonth) throw new Error('בלשונית החודש הנוכחי חסרה עמודת תווים בדוח המקור.');
+      return;
+    }
+    if (detail.has(month)) throw new Error('לשונית תלמידים כפולה לחודש ' + month);
+    detail.set(month, (combined || separate).filter(function(row) {
+      return !/^סהכ/.test(td_normalizeHeader_(row[0]));
+    }).map(function(row) {
+      const count = combined ? kdCharacterCount_(row[1]) : kdCharacterCount_(row[1]) + kdCharacterCount_(row[2]);
+      if (!Number.isSafeInteger(count)) throw new Error('סך התווים אינו תקין.');
+      return [row[0], count];
+    }));
+  });
+  if (!detail.size) throw new Error('לחישוב לפי חודש עברי יש לחבר דוח תווים לפי תאריך או לפי חודשי הלוח העברי.');
+  if (!detail.has(currentMonth)) detail.set(currentMonth, []);
+  return detail;
+}
+
+function kdQuotaReportCells_(balance, units) {
+  const divisor = units ? KD_CHARACTERS_PER_UNIT : 1;
+  return [balance.limit / divisor, balance.used / divisor, balance.remaining / divisor,
+    Math.max(0, balance.used - balance.limit) / divisor];
+}
+
+function kdSyncUsage_(props, master, settings, currentMonth, limits) {
+  const source = DriveApp.getFileById(settings.sourceId);
+  const roster = kdQuotaRoster_(master, settings);
+  const rosterKey = Object.keys(roster).sort().map(function(key) {
+    return [key, roster[key].name, [...roster[key].ids].sort()];
+  });
+  const rosterHash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify([rosterKey, kdStoredQuotaConfig_(settings), [...limits.entries()].sort()])));
+  const reportId = props.getProperty(KD_QUOTA_REPORT);
+  const version = JSON.stringify([settings.sourceId, source.getLastUpdated().getTime(), master.getId(), rosterHash, currentMonth]);
+  if (props.getProperty(KD_QUOTA_SYNC) === version && master.getSheetByName(KD_QUOTA_DETAIL) &&
+      master.getSheetByName(KD_QUOTA_MONTHLY) && reportId) return;
+
+  let tempId;
+  let parsed;
+  try {
+    if (source.getMimeType() === MimeType.GOOGLE_SHEETS) {
+      parsed = kdReadWorkbook_(SpreadsheetApp.openById(settings.sourceId), currentMonth);
+    } else {
+      if (!/\.xlsx$/i.test(source.getName())) throw new Error('קובץ המקור צריך להיות Excel (.xlsx) או Google Sheets.');
+      if (typeof Drive === 'undefined') throw new Error('יש להפעיל את השירות המתקדם Drive API בפרויקט Apps Script.');
+      tempId = Drive.Files.create({
+        name: 'Kitvei Daat usage import ' + Utilities.getUuid(), mimeType: MimeType.GOOGLE_SHEETS
+      }, source.getBlob(), { fields: 'id' }).id;
+      parsed = kdReadWorkbook_(SpreadsheetApp.openById(tempId), currentMonth);
+    }
+  } finally {
+    if (tempId) DriveApp.getFileById(tempId).setTrashed(true);
+  }
+
+  const report = reportId ? SpreadsheetApp.openById(reportId) : SpreadsheetApp.create('כתבי דעת – דוח שימוש ומכסות');
+  if (!reportId) {
+    props.setProperty(KD_QUOTA_REPORT, report.getId());
+    report.getSheets()[0].setName(KD_QUOTA_DETAIL);
+  }
+  const metrics = ['מכסה ביחידות', 'יחידות שנוצלו', 'יחידות שנותרו', 'חריגה ביחידות', 'אחוז ניצול',
+    'מכסת תווים', 'תווים שנוצלו', 'תווים שנותרו', 'חריגה בתווים', 'מצב'];
+  const details = [['חודש', 'תלמיד', ...metrics, 'שיוך']];
+  const summaries = [['חודש', 'תלמידים בדוח', ...metrics, 'תלמידים שהגיעו למכסה', 'שורות ללא שיוך']];
+  const thresholds = settings.alerts;
+  const monthKeys = [...parsed.keys()].sort().reverse();
+  monthKeys.forEach(function(month) {
+    const sourceRows = parsed.get(month);
+    const rows = [...sourceRows];
+    const counts = Object.create(null);
+    let reached = 0;
+    let unlinked = 0;
+    sourceRows.forEach(function(row) {
+      const key = kdName_(row[0]);
+      counts[key] = (counts[key] || 0) + 1;
+    });
+    if (month === currentMonth) Object.entries(roster).forEach(function(pair) {
+      if (pair[1].ids.size !== 1 || counts[pair[0]]) return;
+      rows.push([pair[1].name, 0]);
+      counts[pair[0]] = 1;
+    });
+    rows.forEach(function(row) {
+      const key = kdName_(row[0]);
+      const ids = roster[key]?.ids;
+      const duplicate = counts[key] !== 1 || (ids && ids.size > 1);
+      const id = !duplicate && ids?.size === 1 ? [...ids][0] : '';
+      if (!id) {
+        unlinked++;
+        details.push([kdMonthLabel_(month), row[0], '', row[1] / KD_CHARACTERS_PER_UNIT, '', '', '', '', row[1], '', '', '',
+          duplicate ? 'כפילות' : 'טרם שויך']);
+        return;
+      }
+      const balance = kdQuotaBalance_(row[1], kdStudentQuotaLimit_(settings, limits, month, id), thresholds);
+      if (balance.reached) reached++;
+      details.push([kdMonthLabel_(month), row[0], ...kdQuotaReportCells_(balance, true), balance.percent === null ? '' : balance.percent / 100,
+        ...kdQuotaReportCells_(balance, false), kdQuotaFlag_(balance), 'משויך']);
+    });
+    const total = sourceRows.reduce(function(sum, row) { return sum + row[1]; }, 0);
+    if (!Number.isSafeInteger(total)) throw new Error('סך התווים לחודש אינו תקין.');
+    const institution = Math.round(settings.institutionUnits * KD_CHARACTERS_PER_UNIT);
+    const balance = kdQuotaBalance_(total, institution, thresholds);
+    summaries.push([kdMonthLabel_(month), sourceRows.length, ...(institution ? [
+      ...kdQuotaReportCells_(balance, true), balance.percent / 100, ...kdQuotaReportCells_(balance, false), kdQuotaFlag_(balance)
+    ] : ['', total / KD_CHARACTERS_PER_UNIT, '', '', '', '', total, '', '', '']), reached, unlinked]);
+  });
+  [master, report].forEach(function(book) {
+    kdWriteUsageReport_(book, KD_QUOTA_DETAIL, details);
+    kdWriteUsageReport_(book, KD_QUOTA_MONTHLY, summaries);
+  });
+  SpreadsheetApp.flush();
+  props.setProperty(KD_QUOTA_SYNC, version);
+}
+
+function kdQuotaFlag_(balance) {
+  if (balance.used > balance.limit) return 'חריגה מהמכסה';
+  if (balance.reached) return 'המכסה מוצתה';
+  const threshold = balance.alerts.filter(function(value) { return value <= balance.percent; }).pop();
+  return threshold ? 'התראה מ־' + threshold + '%' : 'תקין';
+}
+
+function kdWriteUsageReport_(book, name, rows) {
+  const sheet = book.getSheetByName(name) || book.insertSheet(name);
+  const width = rows[0].length;
+  const requiredRows = Math.max(2, rows.length);
+  if (sheet.getMaxRows() < requiredRows) sheet.insertRowsAfter(sheet.getMaxRows(), requiredRows - sheet.getMaxRows());
+  const filter = sheet.getFilter();
+  const criteria = filter ? Array.from({ length: width }, function(_, index) {
+    return index < filter.getRange().getNumColumns() ? filter.getColumnFilterCriteria(index + 1) : null;
+  }) : [];
+  if (filter) filter.remove();
+  const previous = sheet.getLastRow();
+  sheet.getRange(1, 1, requiredRows, name === KD_QUOTA_DETAIL ? 2 : 1).setNumberFormat('@');
+  sheet.getRange(1, 1, rows.length, width).setValues(rows.map(function(row) { return row.map(kdSafeCell_); }));
+  if (previous > rows.length) sheet.getRange(rows.length + 1, 1, previous - rows.length, width).clearContent();
+  sheet.setRightToLeft(true).setFrozenRows(1);
+  sheet.getRange(1, 1, 1, width).setBackground('#183452').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
+  sheet.setRowHeight(1, 38);
+  sheet.setColumnWidths(1, width, 124);
+  sheet.setColumnWidth(2, 190);
+  const newFilter = sheet.getRange(1, 1, requiredRows, width).createFilter();
+  criteria.forEach(function(item, index) { if (item) newFilter.setColumnFilterCriteria(index + 1, item); });
+  const length = requiredRows - 1;
+  sheet.getRange(2, 3, length, 4).setNumberFormat('#,##0.###');
+  sheet.getRange(2, 7, length, 1).setNumberFormat('0.00%');
+  sheet.getRange(2, 8, length, 4).setNumberFormat('#,##0');
+  if (sheet.getColumnGroupDepth(8) === 0) {
+    sheet.getRange('H:K').shiftColumnGroupDepth(1);
+    sheet.getColumnGroup(8, 1).collapse();
+  }
+  const range = sheet.getRange(2, 1, length, width);
+  sheet.setConditionalFormatRules([
+    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=OR($L2="חריגה מהמכסה",$L2="המכסה מוצתה")')
+      .setBackground('#f4cccc').setFontColor('#990000').setRanges([range]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=LEFT($L2,5)="התראה"')
+      .setBackground('#fce5cd').setFontColor('#783f04').setRanges([range]).build()
+  ]);
+}
+
+function kdSafeCell_(value) {
+  return typeof value === 'string' && value.startsWith('=') ? "'" + value : value;
+}
+
+function kdQuotaUsageIndex_(master, settings) {
+  const byStudent = new Map();
+  const sheet = master.getSheetByName(KD_QUOTA_DETAIL);
+  if (!sheet) return byStudent;
+  const roster = kdQuotaRoster_(master, settings);
+  const ambiguous = new Set();
+  sheet.getDataRange().getValues().slice(1).forEach(function(row) {
+    if (row[12] !== 'משויך') return;
+    const ids = roster[kdName_(row[1])]?.ids;
+    if (ids?.size !== 1) return;
+    const id = [...ids][0];
+    const month = kdMonth_(row[0]);
+    if (!month) return;
+    const key = month + ':' + id;
+    if (byStudent.has(key)) ambiguous.add(key);
+    byStudent.set(key, {
+      name: row[1], balance: kdQuotaBalance_(row[8], row[7], settings.alerts)
+    });
+  });
+  ambiguous.forEach(function(key) { byStudent.delete(key); });
+  return byStudent;
+}
+
+function kdQuotaSettingsSheet_(master) {
+  const existing = master.getSheetByName(KD_QUOTA_SETTINGS);
+  if (existing) return existing;
+  const sheet = master.insertSheet(KD_QUOTA_SETTINGS);
+  sheet.setRightToLeft(true).setFrozenRows(1);
+  sheet.getRange('A1').setValue('כתובות מייל להתראות מכסה').setFontWeight('bold')
+    .setNote('הזינו כתובת אחת בכל שורה החל מ־A2, או מספר כתובות מופרדות בפסיקים.');
+  sheet.getRange('A:A').setNumberFormat('@');
+  sheet.setColumnWidth(1, 360);
+  return sheet;
+}
+
+function kdQueueAcceptedSubmission_(props, requestId, studentId) {
+  if (!kdQuotaConfig_(props).enabled) return;
+  props.setProperty(KD_QUOTA_PENDING + requestId, kdCurrentMonth_() + ':' + studentId);
+}
+
+function kdTryQuotaMail_(props, master, settings) {
+  try {
+    kdQuotaMail_(props, master, settings);
+  } catch (error) {
+    console.error('Kitvei Daat quota email:', error.message);
+  }
+}
+
+function kdQuotaMail_(props, master, settings) {
+  const recipients = [...new Set(kdQuotaSettingsSheet_(master).getDataRange().getDisplayValues().slice(1)
+    .flatMap(function(row) { return row[0].toLowerCase().split(/[\s,;]+/).filter(Boolean); }))];
+  if (recipients.some(function(address) { return !/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(address); })) {
+    throw new Error('כתובת לא תקינה בלשונית הגדרות התראות מכסה.');
+  }
+  const index = kdQuotaUsageIndex_(master, settings);
+  const currentMonth = kdCurrentMonth_();
+  const records = Object.entries(props.getProperties());
+  records.forEach(function(pair) {
+    if (pair[0].startsWith(KD_QUOTA_EDIT) && !pair[1].startsWith(currentMonth + ':')) props.deleteProperty(pair[0]);
+  });
+  const pending = records.filter(function(pair) { return pair[0].startsWith(KD_QUOTA_PENDING); });
+  const journal = master.getSheetByName(KD_QUOTA_MAIL) || master.insertSheet(KD_QUOTA_MAIL);
+  if (!journal.getLastRow()) {
+    journal.setRightToLeft(true).setFrozenRows(1);
+    journal.appendRow(['מזהה התראה', 'תלמיד', 'חודש', 'חריגה בתווים', 'אחוז חריגה', 'אחוז ניצול',
+      'נשלח בתאריך', 'נמענים', 'מזהה משלוח']);
+  }
+  const entries = journal.getDataRange().getValues().slice(1);
+  const existing = new Set(entries.flatMap(function(row) { return [row[0], row[8]]; }));
+  const events = [];
+  const firstAlerts = new Map();
+  index.forEach(function(usage, key) {
+    if (!recipients.length || !key.startsWith(currentMonth + ':') || !usage.balance.used || !usage.balance.reached) return;
+    const limitId = 'limit:' + key;
+    const overId = 'over:' + key;
+    if (usage.balance.used > usage.balance.limit ? !existing.has(overId) : !existing.has(limitId) && !existing.has(overId)) {
+      const event = { key: key, usage: usage, request: '' };
+      events.push(event);
+      firstAlerts.set(key, event);
+    }
+  });
+  pending.forEach(function(pair) {
+    const [request, key] = pair;
+    const usage = index.get(key);
+    if (!existing.has(request) && recipients.length && !usage && key.startsWith(currentMonth + ':')) return;
+    if (existing.has(request) || !recipients.length || !usage?.balance.reached) {
+      props.deleteProperty(request);
+      return;
+    }
+    const first = firstAlerts.get(key);
+    if (first && !first.request) {
+      first.request = request;
+    } else {
+      events.push({ key: key, usage: usage, request: request, submissionOnly: true });
+    }
+  });
+  events.forEach(function(event) {
+    const { key, usage, request, submissionOnly } = event;
+    const balance = usage.balance;
+    const month = key.split(':')[0];
+    const over = Math.max(0, balance.used - balance.limit);
+    const percent = function(value) { return value === null ? 'לא מוגדר (המכסה 0)' : value.toFixed(2) + '%'; };
+    const overPercent = balance.limit ? over / balance.limit * 100 : null;
+    const subject = (over ? 'חריגה ממכסת התווים' : 'הגעה למכסת התווים') + ' | ' + usage.name;
+    const message = ['תלמיד: ' + usage.name, 'חודש: ' + kdMonthLabel_(month), 'מכסת תווים: ' + balance.limit,
+      'תווים שנוצלו: ' + balance.used, 'סך החריגה בתווים: ' + over, 'אחוז חריגה: ' + percent(overPercent),
+      'אחוז ניצול: ' + percent(balance.percent)].join('\n');
+    const serviceUrl = ScriptApp.getService().getUrl();
+    if (month !== currentMonth || !serviceUrl) {
+      MailApp.sendEmail(recipients.join(','), subject, message);
+    } else {
+      const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+      props.setProperty(KD_QUOTA_EDIT + token, key);
+      const url = serviceUrl + '?action=quota-edit&code=' + encodeURIComponent(token);
+      const html = '<div dir="rtl"><p>' + kdQuotaHtml_(message).replace(/\n/g, '<br>') +
+        '</p><a style="display:inline-block;background:#174c81;padding:10px 18px;color:#fff;text-decoration:none;border-radius:6px" href="' +
+        kdQuotaHtml_(url) + '">עדכון יחידות</a></div>';
+      try {
+        MailApp.sendEmail(recipients.join(','), subject, message + '\nעדכון יחידות: ' + url, { htmlBody: html });
+      } catch (error) {
+        props.deleteProperty(KD_QUOTA_EDIT + token);
+        throw error;
+      }
+    }
+    const eventId = submissionOnly ? request : (over ? 'over:' : 'limit:') + key;
+    journal.appendRow([eventId, kdSafeCell_(usage.name), kdMonthLabel_(month), over, percent(overPercent), percent(balance.percent),
+      new Date(), recipients.join(', '), request]);
+    SpreadsheetApp.flush();
+    if (request) props.deleteProperty(request);
+  });
+}
+
+function kdStudentQuotaLimit_(settings, limits, month, id) {
+  return Math.round((limits.get(month + ':' + id) ?? settings.personalUnits) * KD_CHARACTERS_PER_UNIT);
+}
+
+function kdQuotaSearch_(master, settings, index, limits, month, query) {
+  const term = kdName_(String(query || '').slice(0, 120));
+  if (term.length < 2) throw new Error('יש להזין לפחות שתי אותיות או ספרות.');
+  const mapping = master.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB);
+  const students = new Map();
+  const rows = mapping ? mapping.getDataRange().getDisplayValues().slice(1) : [];
+  rows.forEach(function(row) {
+    const id = row[0].trim();
+    const name = row[1].trim();
+    if (/^\d{9}$/.test(id) && (id.includes(term) || kdName_(name).includes(term))) {
+      students.set(id, { id: id, name: name, limit: kdStudentQuotaLimit_(settings, limits, month, id), balance: index.get(month + ':' + id)?.balance ?? null });
+    }
+  });
+  return [...students.values()].slice(0, 20);
+}
+
+function kdUpdateStudentQuota_(props, master, settings, limits, month, key, units) {
+  if (kdCurrentMonth_() !== month) throw new Error('התחיל חודש חדש. פתח מחדש את המכסה לפני שמירה.');
+  const previous = new Map(limits);
+  limits.set(key, units);
+  kdWritePeriodOverrides_(master, previous, limits, month);
+  return kdTryQuotaRefresh_(props, master, settings, month, limits);
+}
+
+function kdTryQuotaRefresh_(props, master, settings, month, limits) {
+  try {
+    kdSyncUsage_(props, master, settings, month, limits);
+    return true;
+  } catch (error) {
+    console.error('Kitvei Daat quota report refresh:', error.message);
+    return false;
+  }
+}
+
+function kdQuotaHtml_(value) {
+  return String(value).replace(/[&<>"']/g, function(character) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character];
+  });
+}
+
+function kdQuotaEditPage_(params, save) {
+  const props = PropertiesService.getScriptProperties();
+  const token = String(params.code || '');
+  const invalid = 'הקישור כבר שימש, פג תוקפו או אינו תקין.';
+  const lock = LockService.getScriptLock();
+  try {
+    if (!/^[a-f0-9]{64}$/i.test(token)) throw new Error(invalid);
+    if (!lock.tryLock(4000)) throw new Error('המכסות מתעדכנות. נסה שוב בעוד כמה רגעים.');
+    try {
+      const tokenKey = KD_QUOTA_EDIT + token;
+      const key = props.getProperty(tokenKey);
+      const month = kdCurrentMonth_();
+      if (!key || !key.startsWith(month + ':')) throw new Error(invalid);
+      const settings = kdQuotaConfig_(props);
+      if (!settings.enabled) throw new Error(invalid);
+      const master = getCombinedToraDeliaSpreadsheet_();
+      const limits = kdQuotaOverrides_(props, master, settings, month);
+      kdTryQuotaRefresh_(props, master, settings, month, limits);
+      const usage = kdQuotaUsageIndex_(master, settings).get(key);
+      if (!usage) throw new Error('נתוני השימוש של הבחור אינם זמינים.');
+      const id = key.split(':')[1];
+      const balance = kdQuotaBalance_(usage.balance.used, kdStudentQuotaLimit_(settings, limits, month, id), settings.alerts);
+      usage.balance = balance;
+      if (save) {
+        if (String(params.expectedLimit) !== String(balance.limit)) {
+          return kdQuotaEditForm_(token, usage, month, 'המכסה השתנתה בינתיים. בדוק את הנתונים ושמור שוב.');
+        }
+        const value = String(params.units || '');
+        if (!/^\d+(?:\.\d{1,3})?$/.test(value)) {
+          return kdQuotaEditForm_(token, usage, month, 'יש להזין מספר יחידות תקין, עד שלוש ספרות אחרי הנקודה.');
+        }
+        const units = Number(value);
+        try {
+          kdValidateQuotaUnits_(units);
+        } catch (error) {
+          return kdQuotaEditForm_(token, usage, month, error.message);
+        }
+        const synced = kdUpdateStudentQuota_(props, master, settings, limits, month, key, units);
+        props.deleteProperty(tokenKey);
+        return kdQuotaPage_('<p role="status">המכסה של ' + kdQuotaHtml_(usage.name) + ' עודכנה ל־' +
+          units + ' יחידות לחודש ' + kdMonthLabel_(month) + '.</p>' +
+          (synced ? '' : '<p>הדוח יוצג עם המכסה החדשה בסנכרון הבא.</p>'));
+      }
+      return kdQuotaEditForm_(token, usage, month);
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (error) {
+    console.error('Kitvei Daat quota editor:', error.message);
+    return kdQuotaPage_('<p role="alert">' + kdQuotaHtml_(error.message) + '</p>');
+  }
+}
+
+function kdQuotaEditForm_(token, usage, month, error) {
+  const balance = usage.balance;
+  const oldUnits = balance.limit / KD_CHARACTERS_PER_UNIT;
+  const url = ScriptApp.getService().getUrl();
+  return kdQuotaPage_('<h2>' + kdQuotaHtml_(usage.name) + '</h2><p>חודש ' + kdMonthLabel_(month) + '</p>' +
+    '<dl><dt>מכסה נוכחית</dt><dd>' + oldUnits + ' יחידות</dd><dt>יחידות שנוצלו</dt><dd>' +
+    balance.used / KD_CHARACTERS_PER_UNIT + '</dd><dt>חריגה ביחידות</dt><dd>' +
+    Math.max(0, balance.used - balance.limit) / KD_CHARACTERS_PER_UNIT + '</dd></dl>' +
+    (error ? '<p role="alert">' + kdQuotaHtml_(error) + '</p>' : '') +
+    '<form method="post" target="_top" action="' + kdQuotaHtml_(url) + '">' +
+    '<input type="hidden" name="action" value="quota-edit-save"><input type="hidden" name="code" value="' + token +
+    '"><input type="hidden" name="expectedLimit" value="' + balance.limit + '">' +
+    '<label for="units">מכסת יחידות חדשה לחודש הזה</label><input id="units" name="units" type="number" min="0" ' +
+    'max="10000000" step="0.001" required value="' + oldUnits +
+    '"><button type="submit">שמור מכסה</button></form>');
+}
+
+function kdQuotaPage_(body) {
+  return HtmlService.createHtmlOutput('<!doctype html><html lang="he" dir="rtl"><head><style>' +
+    'body{font:16px system-ui,sans-serif;background:#edf3f9;color:#13304f;margin:0;padding:24px}' +
+    'main{max-width:580px;margin:24px auto;background:#fff;border:1px solid #d4e0ec;padding:24px;border-radius:12px}' +
+    'h1,h2{margin:0 0 12px}dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}dd{margin:0;font-weight:700}' +
+    'form{display:grid;gap:8px;margin-top:20px}input,button{font:inherit;padding:9px;border-radius:6px}' +
+    'input{border:1px solid #71879c}button{border:0;background:#174c81;color:white;cursor:pointer}' +
+    '[role=alert]{color:#991b1b}</style></head><body><main><h1>עדכון יחידות</h1>' + body +
+    '</main></body></html>').setTitle('עדכון יחידות · כתבי דעת')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function syncKitveiDaatUsageQuotas() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const settings = kdQuotaConfig_(props);
+    if (settings.enabled) {
+      const master = getCombinedToraDeliaSpreadsheet_();
+      const month = kdCurrentMonth_();
+      const limits = kdQuotaOverrides_(props, master, settings, month);
+      kdSyncUsage_(props, master, settings, month, limits);
+      kdQuotaMail_(props, master, settings);
+    }
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function kdName_(name) {
@@ -175,12 +769,16 @@ function kdQuotaRoster_(master, settings) {
 
 function kdMonth_(input) {
   const label = String(input || '').replace(/[\u200e\u200f]/g, '').trim();
-  const iso = label.match(/^(\d{4})[-/](0?[1-9]|1[0-2])$/);
-  if (iso) return iso[1] + '-' + iso[2].padStart(2, '0');
-  const found = label.match(/^([א-ת]+)[\s-]+(20\d{2})$/);
-  if (!found) return '';
-  const position = KD_MONTHS.indexOf(found[1]);
-  return position < 0 ? '' : found[2] + '-' + String(position + 1).padStart(2, '0');
+  const iso = label.match(/^(5\d{3})-(0[1-9]|1[0-3])$/);
+  if (iso) return iso[0];
+  const parts = label.match(/^(.+?)\s+(5\d{3})$/);
+  if (!parts) return '';
+  const name = td_normalizeHeader_(parts[1]);
+  const aliases = { מרחשוון: 'חשוון', חשון: 'חשוון', מרחשון: 'חשוון', סיון: 'סיוון', אדרב: 'אדר' };
+  const month = KD_HEBREW_MONTHS.findIndex(function(entry) {
+    return td_normalizeHeader_(entry) === (aliases[name] || name);
+  });
+  return month < 0 ? '' : parts[2] + '-' + String(month + 1).padStart(2, '0');
 }
 
 function kdUsageTable_(values, aliases) {
@@ -191,257 +789,11 @@ function kdUsageTable_(values, aliases) {
     });
     if (columns.every(function(column) { return column >= 0; })) {
       return values.slice(index + 1).map(function(row) {
-        return columns.map(function(column) { return String(row[column] || '').trim(); });
+        return columns.map(function(column) { return String(row[column] ?? '').trim(); });
       }).filter(function(row) { return row[0]; });
     }
   }
   return null;
-}
-
-function kdPageNumber_(value) {
-  if (!value || /^[-–—]$/.test(value)) return 0;
-  const count = String(value).replace(/[,\s]/g, '');
-  if (!/^\d+$/.test(count) || !Number.isSafeInteger(Number(count))) throw new Error('נמצא מספר לא תקין בדוח השימוש.');
-  return Number(count);
-}
-
-function kdReadWorkbook_(workbook) {
-  const metricHeaders = [['עבודות'], ['עמודים'], ['הגהותשנקראו', 'הגהות'], ['עמודיהגהה'], ['סהכעמודים']];
-  const detail = new Map();
-  const monthly = new Map();
-  let overall = null;
-  workbook.getSheets().forEach(function(sheet) {
-    const values = sheet.getDataRange().getDisplayValues();
-    const months = kdUsageTable_(values, [['חודש'], ['תלמידים']].concat(metricHeaders));
-    if (months) {
-      months.forEach(function(row) {
-        const month = kdMonth_(row[0]);
-        if (month) {
-          if (monthly.has(month)) throw new Error('חודש כפול בדוח הסיכום: ' + month);
-          monthly.set(month, row.slice(1).map(kdPageNumber_));
-        } else if (/^סהכ/.test(td_normalizeHeader_(row[0]))) {
-          overall = row.slice(1).map(kdPageNumber_);
-        }
-      });
-      return;
-    }
-    const month = kdMonth_(sheet.getName());
-    if (!month) return;
-    if (detail.has(month)) throw new Error('לשונית תלמידים כפולה לחודש ' + month);
-    const rows = kdUsageTable_(values, [['תלמיד', 'שםתלמיד']].concat(metricHeaders));
-    if (!rows) throw new Error('לא נמצאו כותרות דוח תלמידים בלשונית ' + sheet.getName());
-    detail.set(month, rows.filter(function(row) {
-      return !/^סהכ/.test(td_normalizeHeader_(row[0]));
-    }).map(function(row) { return [row[0]].concat(row.slice(1).map(kdPageNumber_)); }));
-  });
-  if (!monthly.size || !detail.size) throw new Error('בקובץ המקור חסרים סיכום חודשי או לשוניות תלמידים לפי חודש.');
-  monthly.forEach(function(totals, month) {
-    if (totals[0] > 0 && !detail.has(month)) throw new Error('חסרה לשונית תלמידים לחודש ' + month + ' בקובץ המקור.');
-  });
-  return { detail: detail, monthly: monthly, overall: overall };
-}
-
-function kdSyncUsage_(props, settings) {
-  const source = DriveApp.getFileById(settings.sourceId);
-  const master = getCombinedToraDeliaSpreadsheet_();
-  const roster = kdQuotaRoster_(master, settings);
-  const rosterKey = Object.keys(roster).sort().map(function(key) { return [key, [roster[key].name, ...[...roster[key].ids].sort()]]; });
-  const rosterHash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify([rosterKey, settings])));
-  const currentMonth = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM');
-  const reportIdHint = props.getProperty(KD_QUOTA_REPORT);
-  const version = [settings.sourceId, source.getLastUpdated().getTime(), master.getId(), rosterHash, currentMonth, '3'].join(':');
-  if (props.getProperty(KD_QUOTA_SYNC) === version && master.getSheetByName(KD_QUOTA_DETAIL) &&
-      master.getSheetByName(KD_QUOTA_MONTHLY) && reportIdHint) return master;
-  let tempId;
-  let parsed;
-  try {
-    if (source.getMimeType() === MimeType.GOOGLE_SHEETS) {
-      parsed = kdReadWorkbook_(SpreadsheetApp.openById(settings.sourceId));
-    } else {
-      if (!/\.xlsx$/i.test(source.getName())) throw new Error('קובץ המקור צריך להיות Excel (.xlsx) או Google Sheets.');
-      if (typeof Drive === 'undefined') throw new Error('יש להפעיל את השירות המתקדם Drive API בפרויקט Apps Script.');
-      tempId = Drive.Files.create({
-        name: 'Kitvei Daat usage import ' + Utilities.getUuid(), mimeType: MimeType.GOOGLE_SHEETS
-      }, source.getBlob(), { fields: 'id' }).id;
-      parsed = kdReadWorkbook_(SpreadsheetApp.openById(tempId));
-    }
-  } finally {
-    if (tempId) DriveApp.getFileById(tempId).setTrashed(true);
-  }
-
-  let reportId = props.getProperty(KD_QUOTA_REPORT);
-  const report = reportId ? SpreadsheetApp.openById(reportId) : SpreadsheetApp.create('כתבי דעת – דוח שימוש ומכסות');
-  if (!reportId) {
-    reportId = report.getId();
-    props.setProperty(KD_QUOTA_REPORT, reportId);
-    report.getSheets()[0].setName(KD_QUOTA_DETAIL);
-  }
-  const details = [['חודש', 'תלמיד', 'עבודות', 'עמודים', 'הגהות שנקראו', 'עמודי הגהה', 'סה״כ עמודים',
-    'מכסת סריקה', 'יתרת סריקה', 'ניצול סריקה', 'מכסת הגהה', 'יתרת הגהה', 'ניצול הגהה', 'שיוך', 'מצב סריקה', 'מצב הגהה', 'התראת מכסה']];
-  const summaries = [['חודש', 'תלמידים', 'עבודות', 'עמודים', 'הגהות שנקראו', 'עמודי הגהה', 'סה״כ עמודים',
-    'מכסת סריקה מוסדית', 'יתרת סריקה מוסדית', 'ניצול סריקה', 'מכסת הגהה מוסדית', 'יתרת הגהה מוסדית', 'ניצול הגהה',
-    'תלמידים שמיצו סריקה', 'תלמידים שמיצו הגהה', 'שורות ללא שיוך']];
-  const monthKeys = [...new Set([currentMonth, ...parsed.detail.keys(), ...parsed.monthly.keys()])].sort().reverse();
-  monthKeys.forEach(function(month) {
-    let scanReached = 0;
-    let proofReached = 0;
-    let unlinked = 0;
-    const sourceRows = parsed.detail.get(month) || [];
-    const rows = [...sourceRows];
-    const counts = rows.reduce(function(names, row) {
-      const key = kdName_(row[0]);
-      names[key] = (names[key] || 0) + 1;
-      return names;
-    }, Object.create(null));
-    if (month === currentMonth) Object.entries(roster).forEach(function(pair) {
-      if (pair[1].ids.size !== 1 || counts[pair[0]]) return;
-      rows.push([pair[1].name, 0, 0, 0, 0, 0]);
-      counts[pair[0]] = 1;
-    });
-    rows.forEach(function(row) {
-      const key = kdName_(row[0]);
-      const ids = roster[key] && roster[key].ids;
-      if (!ids || ids.size !== 1 || counts[key] !== 1) unlinked++;
-      const student = ids && ids.size === 1 ? [...ids][0] : '';
-      const limits = settings.overrides[student] || settings.personal;
-      const scan = kdQuotaBalance_(row[2], limits.scan, []);
-      const proof = kdQuotaBalance_(row[4], limits.proof, []);
-      if (scan.used > 0 && scan.remaining === 0) scanReached++;
-      if (proof.used > 0 && proof.remaining === 0) proofReached++;
-      details.push([month].concat(row, [limits.scan, scan.remaining, scan.percent / 100,
-        limits.proof, proof.remaining, proof.percent / 100,
-        counts[key] !== 1 || (ids && ids.size > 1) ? 'כפילות' : student ? 'משויך' : 'טרם שויך',
-        kdQuotaFlag_(scan.percent), kdQuotaFlag_(proof.percent), kdQuotaFlag_(Math.max(scan.percent, proof.percent))]));
-    });
-    const totals = parsed.monthly.get(month) || sourceRows.reduce(function(sum, row) {
-      sum[0]++;
-      row.slice(1).forEach(function(value, index) { sum[index + 1] += value; });
-      return sum;
-    }, [0, 0, 0, 0, 0, 0]);
-    const scan = kdQuotaBalance_(totals[2], settings.institution.scan, []);
-    const proof = kdQuotaBalance_(totals[4], settings.institution.proof, []);
-    summaries.push([month].concat(totals, [scan.limit, scan.remaining, scan.percent / 100,
-      proof.limit, proof.remaining, proof.percent / 100, scanReached, proofReached, unlinked]));
-  });
-  if (parsed.overall) summaries.push(['סה״כ לפי קובץ המקור'].concat(parsed.overall, Array(9).fill('')));
-  const current = summaries.find(function(row) { return row[0] === currentMonth; });
-  [master, report].forEach(function(book) {
-    const detailSheet = kdWriteUsageReport_(book, KD_QUOTA_DETAIL, details, [10, 13]);
-    const monthlySheet = kdWriteUsageReport_(book, KD_QUOTA_MONTHLY, summaries, [10, 13]);
-    if (detailSheet.getMaxColumns() >= 20 &&
-        detailSheet.getRange(1, 19).getValue() === 'סיכום לחודש הנוכחי') {
-      detailSheet.getRange(1, 19, 11, 2).clear();
-    }
-    [detailSheet, monthlySheet].forEach(function(sheet) {
-      kdWriteCurrentSummary_(sheet, current);
-    });
-  });
-  SpreadsheetApp.flush();
-  props.setProperty(KD_QUOTA_SYNC, version);
-  return master;
-}
-
-function kdCurrentSummaryRows_(totals) {
-  const scanCost = totals[3] * KD_SCAN_PRICE_AGOROT;
-  const proofCost = totals[5] * KD_PROOF_PRICE_AGOROT;
-  return [
-    ['סיכום לחודש הנוכחי', totals[0], '', '', ''],
-    ['סוג שימוש', 'עמודים שנוצלו', 'עמודים שנותרו', 'מחיר לעמוד', 'עלות לפי שימוש'],
-    ['סריקה', totals[3], totals[8], KD_SCAN_PRICE_AGOROT / 100, scanCost / 100],
-    ['הגהה', totals[5], totals[11], KD_PROOF_PRICE_AGOROT / 100, proofCost / 100],
-    ['סה״כ לחודש', totals[3] + totals[5], totals[8] + totals[11], '', (scanCost + proofCost) / 100]
-  ];
-}
-
-function kdWriteCurrentSummary_(sheet, totals) {
-  const rows = kdCurrentSummaryRows_(totals);
-  sheet.getRange(1, 2).setNumberFormat('@');
-  sheet.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
-  sheet.getRange(1, 1, 2, 5).setBackground('#183452').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
-  sheet.getRange(3, 1, 2, 5).setBackground('#edf4fa').setFontColor('#183452');
-  sheet.getRange(5, 1, 1, 5).setBackground('#d6e7f6').setFontColor('#183452').setFontWeight('bold');
-  sheet.getRange(3, 2, 3, 2).setNumberFormat('#,##0');
-  sheet.getRange(3, 4, 3, 2).setNumberFormat('"₪" #,##0.00');
-  sheet.setRowHeight(1, 34);
-  sheet.setRowHeight(2, 33);
-  sheet.setRowHeight(6, 12);
-  sheet.setColumnWidth(1, 190);
-}
-
-function kdQuotaFlag_(percent) {
-  return percent >= 100 ? 'אדום — המכסה מוצתה' : percent >= 75 ? 'כתום — 75% ומעלה' : 'תקין';
-}
-
-function kdWriteUsageReport_(book, name, rows, percentColumns) {
-  const sheet = book.getSheetByName(name) || book.insertSheet(name);
-  const width = rows[0].length;
-  const header = KD_QUOTA_HEADER_ROW;
-  const firstData = header + 1;
-  const lastRow = header + rows.length - 1;
-  const requiredRows = Math.max(firstData, lastRow);
-  if (sheet.getMaxRows() < requiredRows) sheet.insertRowsAfter(sheet.getMaxRows(), requiredRows - sheet.getMaxRows());
-  const existingFilter = sheet.getFilter();
-  const criteria = existingFilter ? Array.from({ length: width }, function(_, index) {
-    return index < existingFilter.getRange().getNumColumns() ? existingFilter.getColumnFilterCriteria(index + 1) : null;
-  }) : [];
-  if (existingFilter) existingFilter.remove();
-
-  const previous = sheet.getLastRow();
-  const title = sheet.getRange(1, 1, header - 1, width);
-  title.clear();
-  sheet.getRange(header, 1, rows.length, name === KD_QUOTA_DETAIL ? 2 : 1).setNumberFormat('@');
-  sheet.getRange(header, 1, rows.length, width).setValues(rows.map(function(row) {
-    return row.map(function(value) {
-      return typeof value === 'string' && value.startsWith('=') ? "'" + value : value;
-    });
-  }));
-  if (previous > lastRow) sheet.getRange(lastRow + 1, 1, previous - lastRow, width).clearContent();
-  sheet.setRightToLeft(true).setFrozenRows(header);
-  sheet.getRange(header, 1, 1, width).setBackground('#183452').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
-  sheet.setRowHeight(header, 38);
-  sheet.setColumnWidths(1, width, 118);
-  sheet.setColumnWidth(name === KD_QUOTA_DETAIL ? 2 : 1, 190);
-  const filter = sheet.getRange(header, 1, Math.max(2, rows.length), width).createFilter();
-  criteria.forEach(function(item, index) { if (item) filter.setColumnFilterCriteria(index + 1, item); });
-  if (rows.length > 1) {
-    const bands = rows.slice(1).map(function(_, index) {
-      return Array(width).fill(index % 2 === 0 ? '#ffffff' : '#edf4fa');
-    });
-    sheet.getRange(firstData, 1, rows.length - 1, width).setBackgrounds(bands);
-    percentColumns.forEach(function(column) {
-      sheet.getRange(firstData, column, rows.length - 1, 1).setNumberFormat('0%');
-    });
-    const cells = percentColumns.map(function(column) { return sheet.getRange(firstData, column, rows.length - 1, 1); });
-    if (name === KD_QUOTA_DETAIL) cells.push(sheet.getRange(firstData, 15, rows.length - 1, 3));
-    const rules = [
-      SpreadsheetApp.newConditionalFormatRule().whenNumberGreaterThanOrEqualTo(1)
-        .setBackground('#f4cccc').setFontColor('#990000').setRanges(cells.slice(0, 2)).build(),
-      SpreadsheetApp.newConditionalFormatRule().whenNumberBetween(0.75, 0.999999)
-        .setBackground('#fce5cd').setFontColor('#783f04').setRanges(cells.slice(0, 2)).build()
-    ];
-    if (name === KD_QUOTA_DETAIL) {
-      rules.push(SpreadsheetApp.newConditionalFormatRule().whenTextStartsWith('אדום')
-        .setBackground('#f4cccc').setFontColor('#990000').setRanges([cells[2]]).build());
-      rules.push(SpreadsheetApp.newConditionalFormatRule().whenTextStartsWith('כתום')
-        .setBackground('#fce5cd').setFontColor('#783f04').setRanges([cells[2]]).build());
-    }
-    sheet.setConditionalFormatRules(rules);
-  } else {
-    sheet.setConditionalFormatRules([]);
-  }
-  return sheet;
-}
-
-function syncKitveiDaatUsageQuotas() {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    const props = PropertiesService.getScriptProperties();
-    const settings = kdQuotaConfig_(props);
-    if (settings.enabled) kdSyncUsage_(props, settings);
-  } finally {
-    lock.releaseLock();
-  }
 }
 
 function installKitveiDaatUsageQuotaTrigger() {

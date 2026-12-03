@@ -1,26 +1,34 @@
-export type QuotaKind = "scan" | "proof";
-export type QuotaLimits = Record<QuotaKind, number>;
-
 export interface QuotaSettings {
+  metric: "characters";
+  revision: string;
+  monthLabel: string;
   enabled: boolean;
   sourceId: string;
-  institution: QuotaLimits;
-  personal: QuotaLimits;
-  alerts: Record<QuotaKind, number[]>;
-  overrides: Record<string, QuotaLimits & { sourceName: string }>;
+  institutionUnits: number;
+  personalUnits: number;
+  alerts: number[];
+  overrides: Record<string, { units: number | null; sourceName: string }>;
 }
 
 export interface QuotaBalance {
   used: number;
   limit: number;
   remaining: number;
-  percent: number;
+  percent: number | null;
+  reached: boolean;
   alerts: number[];
 }
 
 export type StudentQuota =
   | { enabled: false }
   | { enabled: true; pendingAssociation: true }
-  | { enabled: true; month: string; scan: QuotaBalance; proof: QuotaBalance };
+  | { enabled: true; month: string; balance: QuotaBalance };
 
-export const QUOTA_LABELS = { scan: "סריקה חדשה", proof: "הגהה" } as const;
+export const CHARACTERS_PER_UNIT = 1000;
+
+export interface QuotaStudentMatch {
+  id: string;
+  name: string;
+  limit: number;
+  balance: QuotaBalance | null;
+}
