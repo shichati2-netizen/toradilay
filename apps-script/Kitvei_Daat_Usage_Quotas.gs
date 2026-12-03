@@ -918,7 +918,7 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits) {
   kdWriteSharedUsageReport_(report, detailName, details, 'שיוך', basis);
   kdWriteSharedUsageReport_(report, monthlyName, summaries, 'שורות ללא שיוך', basis);
   if (imported.provider) {
-    kdWriteProviderUsage_(master, imported.provider);
+    if (master.getId() !== settings.sourceId) kdWriteProviderUsage_(master, imported.provider);
     kdWriteProviderUsage_(report, imported.provider);
   }
   SpreadsheetApp.flush();
