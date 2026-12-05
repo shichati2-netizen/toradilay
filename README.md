@@ -1,4 +1,4 @@
-# קנין דעת (Kinyan Daat)
+# כתבי דעת (Kitvei Daat)
 
 ## Windows Portable
 

@@ -1,4 +1,4 @@
-name: Build Kinyan Daat for Windows
+name: Build Kitvei Daat for Windows
 
 on:
   push:
@@ -34,6 +34,14 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Set up Python for portable packaging
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify portable updater handoff and rollback
+        run: node scripts/validate-portable-update.cjs
+
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
@@ -46,6 +54,142 @@ jobs:
         run: |
           node --check electron/main.cjs
           node --check electron/preload.cjs
+          node --check electron/portable-update.cjs
+          $updaterParseErrors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "electron/portable-update.ps1").Path, [ref]$null, [ref]$updaterParseErrors)
+          if ($updaterParseErrors) { throw ($updaterParseErrors | Out-String) }
+
+      - name: Stage the native WIA library
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "naps2.wia.2.0.3.zip"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/naps2.wia/2.0.3/naps2.wia.2.0.3.nupkg" -OutFile $package
+          if ((Get-FileHash -Path $package -Algorithm SHA256).Hash -ne "11256ec5cde4ef8a49928978649d414d748e8e6a97ae6981e9c23bb4189b5f77") {
+            throw "The NAPS2.Wia package failed SHA-256 verification."
+          }
+          $library = Join-Path $env:RUNNER_TEMP "naps2-wia"
+          Expand-Archive -Path $package -DestinationPath $library
+          Copy-Item (Join-Path $library "lib/net462/NAPS2.Wia.dll") "electron/NAPS2.Wia.dll"
+          Copy-Item (Join-Path $library "LICENSE") "electron/NAPS2.Wia-LICENSE.txt"
+
+      - name: Validate WIA scanner script with Windows PowerShell
+        shell: powershell
+        run: |
+          $scannerPath = (Resolve-Path "electron/wia-scan.ps1").Path
+          $bytes = [System.IO.File]::ReadAllBytes($scannerPath)
+          if ($bytes.Length -lt 3 -or $bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191) {
+            throw "The WIA scanner script must include a UTF-8 BOM for Windows PowerShell 5.1."
+          }
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile($scannerPath, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw "Windows WIA scanner script contains PowerShell syntax errors."
+          }
+          $converter = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq "Save-ScanJpeg"
+          }, $true)
+          if (!$converter) { throw "The scanner JPEG conversion function is missing." }
+          . ([scriptblock]::Create($converter.Extent.Text))
+
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -Path "electron/ScanDeskew.cs" -ReferencedAssemblies System.Drawing.dll
+          $loader = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq "Import-NativeDuplexScan"
+          }, $true)
+          if (!$loader) { throw "The native duplex loader is missing." }
+          . ([scriptblock]::Create($loader.Extent.Text))
+          $downloadFixture = Join-Path $env:RUNNER_TEMP "wia-internet-download"
+          $localFixture = Join-Path $env:RUNNER_TEMP "wia-verified-local"
+          New-Item $downloadFixture, $localFixture -ItemType Directory | Out-Null
+          Copy-Item "electron/NAPS2.Wia.dll", "electron/NativeDuplexScan.cs" -Destination $downloadFixture
+          $downloadedDll = Join-Path $downloadFixture "NAPS2.Wia.dll"
+          Set-Content -LiteralPath $downloadedDll -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
+          Import-NativeDuplexScan $downloadFixture $localFixture
+          if (!(Get-Item -LiteralPath $downloadedDll -Stream Zone.Identifier -ErrorAction SilentlyContinue) -or
+              (Get-Item -LiteralPath (Join-Path $localFixture "NAPS2.Wia.dll") -Stream Zone.Identifier -ErrorAction SilentlyContinue) -or
+              ![NativeDuplexScan].GetMethod("Capture")) {
+            throw "The verified DLL must load while preserving the marker on the original download."
+          }
+          $fixture = Join-Path $env:RUNNER_TEMP "wia-bmp.img"
+          $jpeg = Join-Path $env:RUNNER_TEMP "wia-output.jpg"
+          $copied = Join-Path $env:RUNNER_TEMP "wia-unchanged.jpg"
+          $bitmap = [System.Drawing.Bitmap]::new(2, 3)
+          try {
+            $bitmap.Save($fixture, [System.Drawing.Imaging.ImageFormat]::Bmp)
+          } finally {
+            $bitmap.Dispose()
+          }
+          Save-ScanJpeg $fixture $jpeg
+          $decoded = [System.Drawing.Image]::FromFile($jpeg)
+          try {
+            if ($decoded.RawFormat.Guid -ne [System.Drawing.Imaging.ImageFormat]::Jpeg.Guid -or $decoded.Width -ne 2 -or $decoded.Height -ne 3) {
+              throw "A BMP scanner page did not convert to a JPEG with the original dimensions."
+            }
+          } finally {
+            $decoded.Dispose()
+          }
+          $hash = (Get-FileHash -LiteralPath $jpeg).Hash
+          Save-ScanJpeg $jpeg $copied
+          if ((Get-FileHash -LiteralPath $copied).Hash -ne $hash) {
+            throw "A JPEG scanner page should be kept byte-for-byte."
+          }
+          $scaled = Join-Path $env:RUNNER_TEMP "wia-scaled.jpg"
+          Save-ScanJpeg $copied $scaled 50
+          $scaledImage = [System.Drawing.Image]::FromFile($scaled)
+          try {
+            if ($scaledImage.Width -ne 2 -or $scaledImage.Height -ne 3) {
+              throw "Scaling should keep the captured page dimensions."
+            }
+          } finally {
+            $scaledImage.Dispose()
+          }
+          $skewed = Join-Path $env:RUNNER_TEMP "wia-skewed.bmp"
+          $straightened = Join-Path $env:RUNNER_TEMP "wia-straightened.jpg"
+          $bitmap = [System.Drawing.Bitmap]::new(600, 800)
+          $bitmap.SetResolution(300, 300)
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          try {
+            $graphics.Clear([System.Drawing.Color]::White)
+            $graphics.RotateTransform(2)
+            for ($row = 100; $row -lt 700; $row += 60) {
+              $graphics.FillRectangle([System.Drawing.Brushes]::Black, 90, $row, 440, 4)
+            }
+            $bitmap.Save($skewed, [System.Drawing.Imaging.ImageFormat]::Bmp)
+            if ([Math]::Abs([ScanDeskew]::EstimateAngle($bitmap) - 2) -gt 0.5) {
+              throw "The skewed scan fixture was not recognized."
+            }
+            $graphics.ResetTransform()
+            $graphics.FillRectangle([System.Drawing.Brushes]::Black, 0, 0, 10, 10)
+            if ([ScanDeskew]::CanRotateAtFullSize($bitmap, 2)) {
+              throw "Deskew would clip writing at the edge of the captured page."
+            }
+          } finally {
+            $graphics.Dispose()
+            $bitmap.Dispose()
+          }
+          Save-ScanJpeg $skewed $straightened
+          $corrected = [System.Drawing.Image]::FromFile($straightened)
+          try {
+            if ([ScanDeskew]::EstimateAngle($corrected) -ne 0 -or $corrected.Width -ne 600 -or $corrected.Height -ne 800) {
+              throw "Deskew should straighten the image without changing its page dimensions."
+            }
+            $longestLine = 0
+            for ($y = 70; $y -lt 140; $y++) {
+              $darkPixels = 0
+              for ($x = 0; $x -lt $corrected.Width; $x++) {
+                if ($corrected.GetPixel($x, $y).R -lt 100) { $darkPixels++ }
+              }
+              $longestLine = [Math]::Max($longestLine, $darkPixels)
+            }
+            if ($longestLine -lt 433 -or [Math]::Abs($corrected.HorizontalResolution - 300) -gt 1) {
+              throw "A 100% scan must retain the length of the 440-pixel line and the source resolution."
+            }
+          } finally { $corrected.Dispose() }
+          Write-Host "Windows WIA scanner script passed syntax and image conversion checks."
 
       - name: Set a unique application version for this build
         shell: pwsh
@@ -53,13 +197,13 @@ jobs:
           $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
           npm version $version --no-git-tag-version --ignore-scripts --no-package-lock
           if ($LASTEXITCODE -ne 0) { throw "Failed to set application version $version" }
-          Write-Host "Building Kinyan Daat version $version"
+          Write-Host "Building Kitvei Daat version $version"
 
       - name: Build Next.js standalone app
         run: npm run build:app
 
       - name: Download and verify portable SumatraPDF for PDF printing
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         shell: pwsh
         run: |
           $version = "3.6.1"
@@ -78,60 +222,80 @@ jobs:
           Write-Host "Verified and staged SumatraPDF $version for bundled PDF printing."
 
       - name: Build unpacked Portable Windows application
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         run: npx electron-builder --win --x64 --dir --publish never
 
-      - name: Verify and package the complete Portable folder as ZIP
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
+      - name: Create incremental update and full portable ZIPs
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $app = "dist-electron/win-unpacked"
-          $exe = Join-Path $app "Kinyan-Daat.exe"
-          $server = Join-Path $app "resources/app/standalone/server.js"
-          $main = Join-Path $app "resources/app/electron/main.cjs"
-          foreach ($required in @($exe, $server, $main)) {
-            if (!(Test-Path $required)) { throw "Required Portable application file is missing: $required" }
-          }
           $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
-          $zip = "dist-electron/Kinyan-Daat-Windows-v$version.zip"
-          Compress-Archive -Path "$app/*" -DestinationPath $zip -CompressionLevel Optimal
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
-          try {
-            $names = @($archive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") })
-            foreach ($requiredEntry in @("Kinyan-Daat.exe", "resources/app/standalone/server.js", "resources/app/electron/main.cjs")) {
-              if ($names -notcontains $requiredEntry) { throw "ZIP is missing required entry: $requiredEntry" }
+          $targetVersion = [version]($version.Replace('-', '.'))
+          $releasesJson = gh api "repos/${{ github.repository }}/releases?per_page=100"
+          if ($LASTEXITCODE -ne 0) { throw "Unable to list previous Windows releases." }
+          $previous = $releasesJson | ConvertFrom-Json | ForEach-Object {
+            if (!$_.draft -and !$_.prerelease -and $_.tag_name -match '^portable-windows-v(\d+\.\d+\.\d+-\d+)$') {
+              $baseVersion = $Matches[1]
+              $baseNumber = [version]($baseVersion.Replace('-', '.'))
+              $baseAsset = "Kinyan-Daat-Windows-v$baseVersion.zip"
+              if ($baseNumber -lt $targetVersion -and $_.assets.name -contains $baseAsset) {
+                [PSCustomObject]@{ Tag = $_.tag_name; Number = $baseNumber; Version = $baseVersion; Asset = $baseAsset }
+              }
             }
-            if ($archive.Entries.Count -lt 20) { throw "ZIP does not look like a complete application folder: only $($archive.Entries.Count) entries found" }
-            Write-Host "Verified complete Portable ZIP version $version with $($archive.Entries.Count) entries"
-          } finally { $archive.Dispose() }
-          Write-Host "ZIP size: $([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB"
+          } | Sort-Object -Property Number -Descending | Select-Object -First 1
+          if (!$previous) { throw "No published full Windows ZIP is available as an update baseline." }
+          $baseZip = Join-Path $env:RUNNER_TEMP $previous.Asset
+          gh release download $previous.Tag --repo "${{ github.repository }}" --pattern $previous.Asset --output $baseZip --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Unable to download the previous Windows ZIP." }
+          python scripts/package-portable-update.py --previous-zip $baseZip --app dist-electron/win-unpacked --output dist-electron --previous-version $previous.Version --version $version
+          if ($LASTEXITCODE -ne 0) { throw "Portable packaging failed." }
+          $legacyVersion = '1.0.563-1'
+          $updateBases = $previous.Version
+          if ($previous.Version -ne $legacyVersion) {
+            $legacyAsset = "Kinyan-Daat-Windows-v$legacyVersion.zip"
+            $legacyZip = Join-Path $env:RUNNER_TEMP $legacyAsset
+            gh release download "portable-windows-v$legacyVersion" --repo "${{ github.repository }}" --pattern $legacyAsset --output $legacyZip --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Unable to download the 1.0.563-1 baseline." }
+            python scripts/package-portable-update.py --previous-zip $legacyZip --app dist-electron/win-unpacked --output dist-electron --previous-version $legacyVersion --version $version --delta-only
+            if ($LASTEXITCODE -ne 0) { throw "Packaging the direct 1.0.563-1 update failed." }
+            $updateBases += ", $legacyVersion"
+          }
+          "UPDATE_BASE_VERSION=$updateBases" >> $env:GITHUB_ENV
 
-      - name: Upload complete Portable ZIP artifact
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
+      - name: Upload Windows ZIP artifacts
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         uses: actions/upload-artifact@v4
         with:
-          name: Kinyan-Daat-Portable-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
-          path: dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          name: Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            dist-electron/Kinyan-Daat-Update-v*-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+            dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish immutable versioned Windows release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:')))
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+          tag_name: ${{ github.ref == 'refs/heads/integration/kinyan-daat-release' && 'portable-windows' || 'windows' }}-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
           target_commitish: ${{ github.sha }}
-          name: "קנין דעת — Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}"
+          name: "כתבי דעת — Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}"
           overwrite_files: false
           make_latest: true
           body: |
-            ## קנין דעת — גרסת Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+            ## כתבי דעת — גרסת Windows v1.0.${{ github.run_number }}-${{ github.run_attempt }}
 
             הורד את קובץ ה-ZIP וחלץ את כל התוכן לתיקייה אחת, תוך שמירת מבנה התיקיות. הפעל את **Kinyan-Daat.exe** שבשורש התיקייה. ה-ZIP מכיל את התוכנה ואת קובצי השרת והמשאבים; אין מתקין.
 
+            קובצי העדכון הנפרדים מיועדים לגרסאות ${{ env.UPDATE_BASE_VERSION }}. כל קובץ מציין בשמו את גרסת המקור. כשצריך חבילה מלאה, מנגנון העדכון משתמש ב-ZIP המלא.
+
             כל גרסה נשמרת ב-ZIP ובתגית נפרדים. גרסאות קודמות אינן נמחקות או נדרסות.
             ההגדרות ויומן הפעילות נשמרים מקומית בפרופיל המשתמש. אין צורך ב-PostgreSQL או בקובץ app.env כדי להפעיל את האפליקציה.
-          files: dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          fail_on_unmatched_files: true
+          files: |
+            dist-electron/Kinyan-Daat-Update-v*-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+            dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

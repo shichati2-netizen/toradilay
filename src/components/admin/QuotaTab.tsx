@@ -1,0 +1,194 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { QuotaSettings, QuotaUsageBasis } from "@/lib/usage-quotas";
+import { QuotaStudentEditor } from "./QuotaStudentEditor";
+
+const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
+const buttonClass = "rounded-lg border border-sky-400/30 bg-sky-900 px-4 py-2 font-bold text-sky-100 disabled:opacity-40";
+
+export function QuotaTab({ pin }: { pin: string }) {
+  const [savedBasis, setSavedBasis] = useState<QuotaUsageBasis>("characters");
+  const [settings, setSettings] = useState<QuotaSettings | null>(null);
+  const [reportId, setReportId] = useState<string | null>(null);
+  const [settingsUrl, setSettingsUrl] = useState<string | null>(null);
+  const [recipients, setRecipients] = useState<string[] | null>(null);
+  const [recipientText, setRecipientText] = useState("");
+  const [thresholds, setThresholds] = useState("");
+  const [newId, setNewId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/usage-quotas", { headers: { "x-admin-pin": pin }, signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        if (controller.signal.aborted) return;
+        setSettings(data.settings);
+        setSavedBasis(data.settings.usageBasis ?? "characters");
+        setReportId(data.reportId ?? null);
+        setSettingsUrl(data.settingsUrl ?? null);
+        if (Array.isArray(data.recipients)) {
+          setRecipients(data.recipients);
+          setRecipientText(data.recipients.join("\n"));
+        }
+        setThresholds(data.settings.alerts.join(", "));
+      })
+      .catch((err) => { if (!controller.signal.aborted) setError(err.message); });
+    return () => controller.abort();
+  }, [pin]);
+
+  async function update(method: "PUT" | "POST") {
+    if (!settings) return;
+    setError("");
+    setFeedback("");
+    setBusy(true);
+    try {
+      const response = await fetch("/api/usage-quotas", {
+        method,
+        headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
+        body: method === "PUT" ? JSON.stringify({
+          ...settings, alerts: thresholds.split(/[,\s]+/).filter(Boolean).map(Number),
+        }) : undefined,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "הפעולה נכשלה.");
+      if (result.settings) {
+        setSettings(result.settings);
+        setSavedBasis(result.settings.usageBasis ?? "characters");
+      }
+      setReportId(result.reportId ?? null);
+      setSettingsUrl(result.settingsUrl ?? null);
+      setFeedback(method === "PUT" ? "המכסות נשמרו." : "דוחות השימוש עודכנו.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "הפעולה נכשלה.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveRecipients() {
+    if (!recipients) return;
+    setError("");
+    setFeedback("");
+    setBusy(true);
+    try {
+      const response = await fetch("/api/usage-quotas", {
+        method: "PATCH",
+        headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
+        body: JSON.stringify({ recipients: recipientText, expectedRecipients: recipients }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "שמירת הנמענים נכשלה.");
+      if (!Array.isArray(result.recipients)) throw new Error("יש לעדכן את פריסת Apps Script לשמירת נמענים מהתוכנה.");
+      setRecipients(result.recipients);
+      setRecipientText(result.recipients.join("\n"));
+      setFeedback("נמעני ההתראות נשמרו בשיטס.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "שמירת הנמענים נכשלה.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const basis = settings?.usageBasis ?? "characters";
+  const unit = basis === "credits" ? "בקרדיטים" : "ביחידות";
+  return (
+    <section className="space-y-5 text-sm text-slate-200">
+      <h3 className="text-xl font-bold text-white">מכסות שימוש</h3>
+      {error && <p role="alert" className="text-red-300">{error}</p>}
+      {feedback && <p role="status" className="text-emerald-300">{feedback}</p>}
+      {!settings && !error && <p role="status">טוען הגדרות מכסה…</p>}
+      {settings && (
+        <>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={settings.enabled}
+              onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} />
+            הפעל מעקב מכסה והתראות
+          </label>
+          <label className="block">
+            קישור לדוח השימוש ב־Google Sheets או ב־Excel ב־Drive
+            <input dir="ltr" className={inputClass} value={settings.sourceId}
+              onChange={(event) => setSettings({ ...settings, sourceId: event.target.value })} />
+          </label>
+          <label className="block">בסיס המכסה
+            <select className={inputClass} value={basis} disabled={settings.usageBasis === undefined} onChange={(event) => {
+              const usageBasis = event.target.value as QuotaUsageBasis;
+              setSettings({ ...settings, usageBasis, personalUnits: 0, institutionUnits: 0 });
+            }}>
+              <option value="characters">תווים · 1,000 תווים ליחידה</option>
+              <option value="credits">קרדיטים מתוך דוח השימוש</option>
+            </select>
+          </label>
+          {settings.usageBasis === undefined && <p>לבחירת קרדיטים יש לעדכן את פריסת Apps Script.</p>}
+          <p>המכסה מתחדשת בא׳ בחודש העברי.</p>
+          <div className="grid grid-cols-2 gap-3">
+            <label>מכסה חודשית לתלמיד {unit}
+              <input className={inputClass} type="number" min={0} max={10000000} step={0.001} value={settings.personalUnits}
+                onChange={(event) => setSettings({ ...settings, personalUnits: Number(event.target.value) })} />
+            </label>
+            <label>מכסה חודשית למוסד {unit} (רשות)
+              <input className={inputClass} type="number" min={0} max={10000000} step={0.001} value={settings.institutionUnits}
+                onChange={(event) => setSettings({ ...settings, institutionUnits: Number(event.target.value) })} />
+            </label>
+          </div>
+          <label className="block">ספי התראה באחוזים, מופרדים בפסיקים
+            <input dir="ltr" className={inputClass} value={thresholds} onChange={(event) => setThresholds(event.target.value)} />
+          </label>
+          <fieldset className="space-y-3">
+            <legend className="mb-2 font-bold">שיוך שמות מדוח השימוש</legend>
+            <div className="flex gap-2">
+              <input dir="ltr" aria-label="תעודת זהות להחרגה" placeholder="תעודת זהות" inputMode="numeric" className={inputClass}
+                value={newId} onChange={(event) => setNewId(event.target.value.replace(/\D/g, "").slice(0, 9))} />
+              <button type="button" className={buttonClass} disabled={!/^\d{9}$/.test(newId) || Boolean(settings.overrides[newId])}
+                onClick={() => {
+                  setSettings({ ...settings, overrides: { ...settings.overrides, [newId]: { units: null, sourceName: "" } } });
+                  setNewId("");
+                }}>הוסף</button>
+            </div>
+            {Object.entries(settings.overrides).filter(([, override]) => override.sourceName || override.units === null).map(([id, override]) => (
+              <div key={id} className="space-y-2 rounded-xl border border-slate-700 p-3">
+                <div className="flex items-center justify-between">
+                  <span dir="ltr">{id}</span>
+                  <button type="button" className="text-red-300" onClick={() => {
+                    const overrides = { ...settings.overrides };
+                    delete overrides[id];
+                    setSettings({ ...settings, overrides });
+                  }}>הסר שיוך</button>
+                </div>
+                <label className="block">שם כפי שמופיע בדוח, אם שונה מהשם במיפוי
+                  <input className={inputClass} value={override.sourceName} onChange={(event) => setSettings({
+                    ...settings, overrides: { ...settings.overrides, [id]: { ...override, sourceName: event.target.value } },
+                  })} />
+                </label>
+              </div>
+            ))}
+          </fieldset>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className={buttonClass} disabled={busy} onClick={() => void update("PUT")}>שמור מכסות</button>
+            <button type="button" className={buttonClass} disabled={busy || !settings.enabled || basis !== savedBasis} onClick={() => void update("POST")}>סנכרן דוחות עכשיו</button>
+            {reportId && <a className="text-sky-300 underline" href={"https://docs.google.com/spreadsheets/d/" + reportId + "/edit"}
+              target="_blank" rel="noreferrer">פתח דוח נפרד לשיתוף</a>}
+          </div>
+          <fieldset className="space-y-2 rounded-xl border border-slate-700 p-4">
+            <legend className="px-1 font-bold">נמעני התראות מכסה</legend>
+            {recipients !== null && (
+              <>
+                <label className="block" htmlFor="quota-recipients">כתובות מייל, אחת בכל שורה או מופרדות בפסיקים</label>
+                <textarea id="quota-recipients" rows={3} dir="ltr" className={inputClass} maxLength={15000}
+                  value={recipientText} disabled={busy} onChange={(event) => setRecipientText(event.target.value)} />
+                <button type="button" className={buttonClass} onClick={() => void saveRecipients()}
+                  disabled={busy || recipientText === recipients.join("\n")}>שמור נמענים</button>
+              </>
+            )}
+            {settingsUrl && <a className="mr-3 text-sky-300 underline" href={settingsUrl} target="_blank" rel="noreferrer">פתח את רשימת הנמענים בשיטס</a>}
+          </fieldset>
+          {settings.enabled && basis === savedBasis && <QuotaStudentEditor key={basis} pin={pin} monthLabel={settings.monthLabel} basis={basis} />}
+        </>
+      )}
+    </section>
+  );
+}

@@ -1,6 +1,9 @@
 import { getOriginalFileBuffer, getKnownFileName } from "@/lib/server/drive";
 import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
 
+import { audioAccessDeniedMessage, canOpenAudioFile } from "@/lib/server/audio-access";
+import { getStoredConfig } from "@/lib/server/settings";
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -21,6 +24,9 @@ export async function GET(req: Request) {
   }
 
   try {
+    if (!await canOpenAudioFile(searchParams.get("studentId") || "", fileId, await getStoredConfig())) {
+      return Response.json({ error: audioAccessDeniedMessage }, { status: 403 });
+    }
     // Always return source bytes from Drive, not rendered preview HTML.
     const buffer = await getOriginalFileBuffer(fileId);
     const safe = name.replace(/[\\/:*?"<>|\r\n]/g, "_");

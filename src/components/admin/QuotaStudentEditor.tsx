@@ -1,0 +1,115 @@
+"use client";
+
+import { useState } from "react";
+import { CHARACTERS_PER_UNIT, type QuotaBalance, type QuotaStudentMatch, type QuotaUsageBasis } from "@/lib/usage-quotas";
+
+const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
+const buttonClass = "shrink-0 rounded-lg border border-sky-400/30 bg-sky-900 px-4 py-2 font-bold text-sky-100 disabled:opacity-40";
+const formatter = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
+const unitsLabel = (characters: number) => formatter.format(characters / CHARACTERS_PER_UNIT);
+
+export function QuotaStudentEditor({ pin, monthLabel, basis }: { pin: string; monthLabel: string; basis: QuotaUsageBasis }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<{ month: string; monthLabel: string; students: QuotaStudentMatch[] } | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const [units, setUnits] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState("");
+
+  const student = results?.students.find(({ id }) => id === selectedId);
+  const balance = student?.balance;
+  const unit = basis === "credits" ? "קרדיטים" : "יחידות";
+
+  async function request(payload: Record<string, unknown>) {
+    const response = await fetch("/api/usage-quotas", {
+      method: "PATCH",
+      headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "הפעולה נכשלה.");
+    return result;
+  }
+
+  async function search() {
+    setBusy(true);
+    setFeedback("");
+    setError("");
+    setSelectedId("");
+    setResults(null);
+    try {
+      setResults(await request({ query: query.trim() }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "החיפוש נכשל.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    if (!results || !student || units.trim() === "") return;
+    setBusy(true);
+    setFeedback("");
+    setError("");
+    try {
+      const result: { balance: QuotaBalance | null; limit: number; synced: boolean } = await request({
+        studentId: student.id, month: results.month, expectedLimit: student.limit, usageBasis: basis, units: Number(units),
+      });
+      setResults({ ...results, students: results.students.map((entry) =>
+        entry.id === selectedId ? { ...entry, limit: result.limit, balance: result.balance } : entry) });
+      setFeedback(result.synced ? "המכסה נשמרה והשיטס עודכן." : "המכסה נשמרה. הדוח יתרענן בסנכרון הבא.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "השמירה נכשלה.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-xl border border-slate-700 p-4">
+      <h4 className="font-bold text-white">עדכון מכסה אישית · {results?.monthLabel ?? monthLabel}</h4>
+      <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}>
+        <input aria-label="חפש בחור לפי שם או תעודת זהות" placeholder="שם הבחור או תעודת זהות"
+          className={inputClass} minLength={2} maxLength={120} required disabled={busy}
+          value={query} onChange={(event) => setQuery(event.target.value)} />
+        <button className={buttonClass} disabled={busy || query.trim().length < 2}>חפש</button>
+      </form>
+      {error && <p role="alert" className="text-red-300">{error}</p>}
+      {feedback && <p role="status" className="text-emerald-300">{feedback}</p>}
+      {results?.students.length === 0 && <p role="status">לא נמצאו בחורים מתאימים.</p>}
+      {Boolean(results?.students.length) && (
+        <label className="block">בחר בחור
+          <select className={inputClass} value={selectedId} disabled={busy} onChange={(event) => {
+            const id = event.target.value;
+            const entry = results?.students.find((match) => match.id === id);
+            setSelectedId(id);
+            setUnits(entry ? String(entry.limit / CHARACTERS_PER_UNIT) : "");
+            setFeedback("");
+            setError("");
+          }}>
+            <option value="">בחר מתוצאות החיפוש</option>
+            {results?.students.map(({ id, name }) => <option key={id} value={id}>{name} · {id}</option>)}
+          </select>
+        </label>
+      )}
+      {student && !balance && <p role="status">נתוני השימוש של הבחור אינם זמינים בדוח כרגע.</p>}
+      {student && (
+        <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+          <dl className="grid grid-cols-2 gap-2">
+            <dt>מכסה נוכחית ב{unit}</dt><dd>{unitsLabel(student.limit)}</dd>
+            {balance && <>
+              <dt>{unit} שנוצלו</dt><dd>{unitsLabel(balance.used)}</dd>
+              <dt>חריגה ב{unit}</dt><dd>{unitsLabel(Math.max(0, balance.used - balance.limit))}</dd>
+            </>}
+          </dl>
+          <label className="block">מכסת {unit} חדשה לחודש הזה
+            <input className={inputClass} required disabled={busy} type="number" min={0} max={10000000} step={0.001}
+              value={units} onChange={(event) => setUnits(event.target.value)} />
+          </label>
+          <button className={buttonClass} disabled={busy || units.trim() === ""}>שמור מכסה אישית</button>
+        </form>
+      )}
+    </section>
+  );
+}

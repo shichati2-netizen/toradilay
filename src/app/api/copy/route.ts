@@ -1,8 +1,10 @@
 import { getOriginalFileBuffer, getKnownFileName } from "@/lib/server/drive";
-import { copyToTarget } from "@/lib/server/drives";
+import { copyToTarget, unavailableCopyTarget } from "@/lib/server/drives";
 import { getStoredConfig } from "@/lib/server/settings";
 import { logActivity } from "@/lib/server/activity";
 import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
+
+import { audioAccessDeniedMessage, canOpenAudioFile } from "@/lib/server/audio-access";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -31,9 +33,14 @@ export async function POST(req: Request) {
   const name = getKnownFileName(fileId) || fileName || "document.docx";
 
   try {
-    // Copy original Drive bytes to USB, independent from preview rendering.
-    const buffer = await getOriginalFileBuffer(fileId);
     const cfg = await getStoredConfig();
+    if (!await canOpenAudioFile(studentId, fileId, cfg)) {
+      return Response.json({ success: false, mode: "server", message: audioAccessDeniedMessage }, { status: 403 });
+    }
+    const unavailable = unavailableCopyTarget(cfg);
+    if (unavailable) return Response.json(unavailable);
+
+    const buffer = await getOriginalFileBuffer(fileId);
     const outcome = copyToTarget(buffer, name, cfg);
 
     await logActivity({

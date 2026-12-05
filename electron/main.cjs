@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, net: electronNet } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
@@ -7,10 +7,14 @@ const { execFile } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const execFileAsync = promisify(execFile);
+const { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady } = require("./portable-update.cjs");
+const portableUpdateReadyFile = process.env.KINYAN_DAAT_UPDATE_READY_FILE;
+delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 
 // Keep existing settings/logs under the original userData directory after rebranding.
+// Keep existing settings/logs under the original userData directory after rebranding.
 app.setPath("userData", path.join(app.getPath("appData"), "ToraDeliaKiosk"));
-app.setName("Kinyan Daat");
+app.setName("Kitvei Daat");
 
 process.env.NODE_ENV = "production";
 process.env.NEXT_TELEMETRY_DISABLED = "1";
@@ -22,6 +26,7 @@ let mainWindow = null;
 let activePort = 3210;
 let diagnosticLogDirectory = null;
 let diagnosticLogFile = null;
+let portableUpdateRunning = false;
 
 const DIAGNOSTIC_LOG_MAX_BYTES = 5 * 1024 * 1024;
 const DIAGNOSTIC_LOG_ARCHIVES = 4;
@@ -212,6 +217,144 @@ function waitForServer(url, maxAttempts = 100) {
 }
 
 
+function assertTrustedMainFrame(event) {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error("בקשת סורק לא מורשית.");
+  }
+}
+
+ipcMain.handle("toradelia:update-version", (event) => {
+  assertTrustedMainFrame(event);
+  return app.getVersion();
+});
+
+ipcMain.handle("toradelia:update-check", async (event) => {
+  assertTrustedMainFrame(event);
+  if (process.platform !== "win32" || !app.isPackaged || portableUpdateRunning) return null;
+  try {
+    return (await checkPortableUpdate(app.getVersion(), electronNet))?.version ?? null;
+  } catch (error) {
+    writeDiagnosticLog("warn", "update.check.failed", { error });
+    return null;
+  }
+});
+
+ipcMain.handle("toradelia:update-install", async (event, pin) => {
+  assertTrustedMainFrame(event);
+  if (portableUpdateRunning) return { ok: false, error: "עדכון כבר נמצא בתהליך." };
+  if (process.platform !== "win32" || !app.isPackaged) {
+    return { ok: false, error: "עדכון שקט זמין בגרסת Windows הניידת." };
+  }
+  if (typeof pin !== "string" || !/^\d{4,12}$/.test(pin)) return { ok: false, error: "נדרש קוד מנהל תקין." };
+  portableUpdateRunning = true;
+  let restarting = false;
+  try {
+    const auth = await fetch(`http://localhost:${activePort}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!auth.ok || (await auth.json()).ok !== true) return { ok: false, error: "אימות קוד המנהל נכשל." };
+    const sendStatus = (phase, version, percent) => {
+      if (!event.sender.isDestroyed()) event.sender.send("toradelia:update-status", { phase, version, percent });
+    };
+    const version = await preparePortableUpdate({
+      executable: process.execPath,
+      appPath: app.getAppPath(),
+      version: app.getVersion(),
+      logPath: path.join(diagnosticLogDirectory, "portable-update.log"),
+      onStatus: sendStatus,
+      network: electronNet,
+    });
+    if (!version) return { ok: true };
+    restarting = true;
+    writeDiagnosticLog("info", "update.restarting", { version });
+    setTimeout(() => app.quit(), 300);
+    return { ok: true, version };
+  } catch (error) {
+    writeDiagnosticLog("error", "update.prepare.failed", { error });
+    const message = error instanceof Error && /[א-ת]/.test(error.message)
+      ? error.message
+      : "הכנת העדכון נכשלה. בדוק את החיבור ל-GitHub ואת הרשאות הכתיבה בתיקיית התוכנה.";
+    return { ok: false, error: message };
+  } finally {
+    if (!restarting) portableUpdateRunning = false;
+  }
+});
+
+function getWiaScriptPath() {
+  return path.join(app.getAppPath(), "electron", "wia-scan.ps1");
+}
+
+async function runWiaScript(args, timeout = 180000) {
+  if (process.platform !== "win32") throw new Error("חיבור לסורק זמין בגרסת Windows בלבד.");
+  const script = getWiaScriptPath();
+  if (!fs.existsSync(script)) throw new Error("רכיב הסריקה של Windows חסר בהתקנה.");
+  const result = await execFileAsync("powershell.exe", [
+    "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...args
+  ], { windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 });
+  const output = String(result.stdout || "").trim().split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith("{")).pop();
+  if (!output) throw new Error("רכיב הסריקה לא החזיר תשובה.");
+  const parsed = JSON.parse(output);
+  if (!parsed.ok) {
+    throw Object.assign(new Error(parsed.error || "פעולת הסורק נכשלה."), { code: parsed.code });
+  }
+  return parsed;
+}
+
+ipcMain.handle("toradelia:scanner-list", async (event) => {
+  assertTrustedMainFrame(event);
+  try {
+    const result = await runWiaScript(["-Action", "list"], 30000);
+    writeDiagnosticLog("info", "scanner.devices.detected", { count: result.devices?.length || 0 });
+    return { ok: true, devices: result.devices || [] };
+  } catch (error) {
+    writeDiagnosticLog("error", "scanner.devices.failed", { error });
+    return { ok: false, devices: [], error: error instanceof Error ? error.message : "איתור הסורקים נכשל." };
+  }
+});
+
+ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
+  assertTrustedMainFrame(event);
+  let outputDirectory = "";
+  try {
+    const deviceId = String(payload?.deviceId || "").slice(0, 512);
+    const duplex = payload?.duplex === true;
+    const scale = Number(payload?.scale);
+    if (!deviceId) throw new Error("יש לבחור סורק.");
+    if (!Number.isInteger(scale) || scale < 50 || scale > 200) throw new Error("אחוז ההגדלה חייב להיות בין 50 ל-200.");
+    outputDirectory = path.join(app.getPath("temp"), "KinyanDaatScans", randomUUID());
+    fs.mkdirSync(outputDirectory, { recursive: true });
+    const result = await runWiaScript([
+      "-Action", "scan", "-DeviceId", deviceId, "-OutputDirectory", outputDirectory,
+      "-Duplex", duplex ? "true" : "false", "-Scale", String(scale)
+    ], 15 * 60 * 1000);
+    const files = [];
+    let totalBytes = 0;
+    for (const item of result.files || []) {
+      const filePath = path.join(outputDirectory, path.basename(String(item.name || "")));
+      if (!fs.existsSync(filePath)) continue;
+      const stat = fs.statSync(filePath);
+      totalBytes += stat.size;
+      if (stat.size <= 0 || totalBytes > 100 * 1024 * 1024) throw new Error("נפח הסריקה חורג ממגבלת 100MB.");
+      files.push({ name: path.basename(filePath), mimeType: "image/jpeg", base64: fs.readFileSync(filePath).toString("base64") });
+    }
+    if (!files.length) throw new Error("לא ניתן לקרוא את העמודים שהתקבלו מהסורק.");
+    writeDiagnosticLog("info", "scanner.scan.completed", { pageCount: files.length, totalBytes, duplex, scale });
+    return { ok: true, files, pageCount: files.length };
+  } catch (error) {
+    if (error?.code === "no-paper") return { ok: false, files: [], code: "no-paper", error: error.message };
+    writeDiagnosticLog("error", "scanner.scan.failed", { error, duplex: payload?.duplex, scale: payload?.scale });
+    return { ok: false, files: [], error: error instanceof Error ? error.message : "הסריקה נכשלה." };
+  } finally {
+    if (outputDirectory && fs.existsSync(outputDirectory)) {
+      try { fs.rmSync(outputDirectory, { recursive: true, force: true }); } catch {}
+    }
+  }
+});
+
 ipcMain.handle("toradelia:select-folder", async () => {
   if (!mainWindow) return { canceled: true };
   const result = await dialog.showOpenDialog(mainWindow, {
@@ -324,7 +467,7 @@ function createWindow(url) {
   Menu.setApplicationMenu(null);
   mainWindow = new BrowserWindow({
     width: 1366, height: 850, minWidth: 1024, minHeight: 640,
-    show: false, backgroundColor: "#071124", title: "קנין דעת",
+    show: false, backgroundColor: "#071124", title: "כתבי דעת",
     icon: path.join(app.getAppPath(), "182b1da6-2942-43c4-8971-c140c46ee0b8.jfif"),
     autoHideMenuBar: true,
     webPreferences: {
@@ -398,9 +541,15 @@ function createWindow(url) {
   });
   mainWindow.on("unresponsive", () => writeDiagnosticLog("error", "window.unresponsive", {}));
   mainWindow.on("closed", () => { writeDiagnosticLog("info", "window.closed", {}); mainWindow = null; app.quit(); });
-  mainWindow.loadURL(url).catch((err) => {
+  mainWindow.loadURL(url).then(() => {
+    try {
+      markPortableUpdateReady(process.execPath, portableUpdateReadyFile, app.getVersion());
+    } catch (error) {
+      writeDiagnosticLog("error", "update.ready-marker.failed", { error });
+    }
+  }).catch((err) => {
     writeDiagnosticLog("fatal", "window.load-url-failed", { error: err });
-    dialog.showErrorBox("קנין דעת", `לא ניתן לפתוח את האפליקציה: ${err.message}`);
+    if (!portableUpdateReadyFile) dialog.showErrorBox("כתבי דעת", `לא ניתן לפתוח את האפליקציה: ${err.message}`);
     app.quit();
   });
 }
@@ -431,7 +580,7 @@ app.whenReady().then(async () => {
     createWindow(appUrl);
   } catch (err) {
     writeDiagnosticLog("fatal", "application.startup-failed", { error: err, port: activePort, cwd: process.cwd() });
-    dialog.showErrorBox("שגיאה בהפעלת קנין דעת", err instanceof Error ? err.stack || err.message : String(err));
+    if (!portableUpdateReadyFile) dialog.showErrorBox("שגיאה בהפעלת כתבי דעת", err instanceof Error ? err.stack || err.message : String(err));
     app.quit();
   }
 });

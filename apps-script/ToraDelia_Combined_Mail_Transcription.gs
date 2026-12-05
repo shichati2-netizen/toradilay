@@ -873,6 +873,10 @@ function processTranscriptionReplies() {
  * - action=emails/transcriptions/all/ping: תאימות לממשק ה-Web App הישן.
  */
 function doPost(e) {
+  if (e?.parameter?.action === 'quota-edit-save' &&
+      /^application\/x-www-form-urlencoded(?:;|$)/i.test(e.postData?.type || '')) {
+    return kdQuotaEditPage_(e.parameter, true);
+  }
   const raw = e && e.postData && e.postData.contents
     ? String(e.postData.contents)
     : '';
@@ -886,11 +890,25 @@ function doPost(e) {
     }
   }
 
+  if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients'].includes(body.action)) {
+    return kdQuotaAction_(body);
+  }
+  if (body && body.action === 'scan-check') {
+    return isAuthorizedTranscriptionToken_(body.token)
+      ? transcriptionJsonOutput_({ ok: true, localScanSubmission: true })
+      : transcriptionJsonOutput_({ ok: false, code: 'invalid-token', error: 'מפתח החיבור אינו תקין.' });
+  }
+  if (body && body.action === 'scan-submit') {
+    return handleTranscriptionSend_(body, true);
+  }
   if (body && String(body.action || '').toLowerCase() === 'send') {
     return handleTranscriptionSend_(body);
   }
   if (body && String(body.action || '').toLowerCase() === 'scan-incoming') {
     return handleIncomingHandwritingScan_(body);
+  }
+  if (body && String(body.action || '').toLowerCase() === 'scan-upload') {
+    return handleDirectScannerUpload_(body);
   }
 
   const legacyAction = body && body.action
@@ -999,7 +1017,29 @@ function handleIncomingHandwritingScan_(body) {
 }
 
 
-function handleTranscriptionSend_(body) {
+function saveApprovedScan_(folderId, requestId, title, purpose, pdf) {
+  const studentFolder = DriveApp.getFolderById(folderId);
+  const folder = purpose === 'proofread' ? getOrCreateFolder(studentFolder, 'סריקות להגהה') : studentFolder;
+  const titleSuffix = purpose === 'proofread' ? ' - סריקת הגהה.pdf' : ' - סריקה.pdf';
+  const name = title.trim() + titleSuffix;
+  const marker = 'Kinyan Daat scan ' + requestId;
+  const named = folder.getFilesByName(name);
+  while (named.hasNext()) {
+    const file = named.next();
+    if (file.getDescription() === marker) return file.getId();
+  }
+  // Use a unique temporary name so a retry can recover even if Drive failed
+  // between creating the file and setting its final name.
+  const temporaryName = 'kinyan-daat-' + requestId + '.pdf';
+  const temporary = folder.getFilesByName(temporaryName);
+  const file = temporary.hasNext() ? temporary.next() : folder.createFile(pdf.copyBlob().setName(temporaryName));
+  file.setDescription(marker);
+  file.setName(name);
+  return file.getId();
+}
+
+
+function handleTranscriptionSend_(body, archiveScan) {
   if (!isAuthorizedTranscriptionToken_(body.token)) {
     return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
   }
@@ -1023,7 +1063,15 @@ function handleTranscriptionSend_(body) {
     const recipient = normalizeRecipientEmail_(body.recipient);
     const folderId = String(body.folderId || '').slice(0, 200);
     const folderName = String(body.folderName || studentId).slice(0, 160);
+    // Keep scan details for submission history. The handwriting provider posts results to Drive.
+    const purpose = body.purpose === 'initial' || body.purpose === 'proofread'
+      ? body.purpose : '';
+    const targetFileId = String(body.targetFileId || '').slice(0, 200);
+    const targetFileName = String(body.targetFileName || '').slice(0, 160);
     const attachmentsInput = Array.isArray(body.attachments) ? body.attachments : [];
+    const scanTitle = kind === 'handwriting' && purpose && attachmentsInput.length === 1
+      ? targetFileName.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, ' ').trim().replace(/\.pdf$/i, '').trim()
+      : '';
 
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId)) {
       return transcriptionJsonOutput_({ ok: false, error: 'מזהה בקשה לא תקין.' });
@@ -1031,21 +1079,30 @@ function handleTranscriptionSend_(body) {
     if (!/^\d{9}$/.test(studentId)) {
       return transcriptionJsonOutput_({ ok: false, error: 'מספר תעודת הזהות אינו תקין.' });
     }
-    try {
-      saveTranscriptionReplySenders_(body.replySenders);
-    } catch (configError) {
-      return transcriptionJsonOutput_({
-        ok: false,
-        error: configError && configError.message
-          ? String(configError.message).slice(0, 500)
-          : 'לא ניתן לשמור את כתובות המודלים שהגיעו מ-ToraDelia.'
-      });
-    }
     if (kind !== 'audio' && kind !== 'handwriting') {
       return transcriptionJsonOutput_({ ok: false, error: 'סוג התמלול אינו תקין.' });
     }
     if (model !== 'model1' && model !== 'model2') {
       return transcriptionJsonOutput_({ ok: false, error: 'המודל שנבחר אינו תקין.' });
+    }
+    if (kind !== 'handwriting' || !purpose) {
+      try {
+        saveTranscriptionReplySenders_(body.replySenders);
+      } catch (configError) {
+        return transcriptionJsonOutput_({
+          ok: false,
+          error: configError && configError.message
+            ? String(configError.message).slice(0, 500)
+            : 'לא ניתן לשמור את כתובות המודלים שהגיעו מ-ToraDelia.'
+        });
+      }
+    }
+    if (archiveScan && (!scanTitle ||
+        !/^[A-Za-z0-9_-]{10,200}$/.test(folderId))) {
+      return transcriptionJsonOutput_({ ok: false, error: 'פרטי הסריקה המאושרת אינם תקינים.' });
+    }
+    if (archiveScan && !recipient) {
+      return transcriptionJsonOutput_({ ok: false, error: 'כתובת היעד לסריקות כתב יד אינה תקינה.' });
     }
     // Pass the configured destination address directly to GmailApp without rewriting it.
     if (attachmentsInput.length < 1 || attachmentsInput.length > 20) {
@@ -1054,13 +1111,19 @@ function handleTranscriptionSend_(body) {
 
     const properties = PropertiesService.getScriptProperties();
     const sentKey = transcriptionSentKey_(requestId);
+    const archiveKey = 'TORADELIA_SCAN_ARCHIVE_' + requestId;
+    let archivedFileId = archiveScan ? properties.getProperty(archiveKey) : '';
     const existing = properties.getProperty(sentKey);
-    if (existing) {
+    const sentRecipient = archiveScan && existing && existing.charAt(0) === '{'
+      ? JSON.parse(existing).recipient : recipient;
+    if (existing && (!archiveScan || archivedFileId)) {
       return transcriptionJsonOutput_({
         ok: true,
         duplicate: true,
         requestId: requestId,
-        status: 'pending'
+        archivedFileId: archivedFileId || undefined,
+        status: 'pending',
+        recipient: sentRecipient
       });
     }
 
@@ -1087,39 +1150,78 @@ function handleTranscriptionSend_(body) {
       if (bytes.length <= 0 || bytes.length > 20 * 1024 * 1024 || totalBytes > 20 * 1024 * 1024) {
         throw new Error('הגודל הכולל של הקבצים חורג מ-20MB.');
       }
-      return Utilities.newBlob(bytes, mimeType, filename);
+      // Keep the kiosk transport name for validation; use the document name in Gmail.
+      return Utilities.newBlob(bytes, mimeType, scanTitle ? scanTitle + '.pdf' : filename);
     });
 
-    // המייל נשלח ללא נושא וללא טקסט בגוף. רק הקבצים המצורפים נשלחים.
+    // Match the working manual scan email: a blank-looking HTML body and a separate PDF.
     const subject = '';
     const bodyText = '';
 
-    const gmailSendStartedAt = Date.now();
-    Logger.log(
-      'ToraDelia mail send started: request=' + requestId +
-      ', fileCount=' + attachments.length +
-      ', totalBytes=' + totalBytes
-    );
-    GmailApp.sendEmail(recipient, subject, bodyText, {
-      attachments: attachments,
-      name: 'שיחתי'
-    });
-    Logger.log(
-      'ToraDelia mail send completed: request=' + requestId +
-      ', elapsedMs=' + (Date.now() - gmailSendStartedAt)
-    );
+    if (!existing) {
+      const gmailSendStartedAt = Date.now();
+      Logger.log('ToraDelia mail send started: request=' + requestId + ', recipient=' + recipient +
+        ', fileCount=' + attachments.length + ', totalBytes=' + totalBytes);
+      try {
+        const mailOptions = { attachments: attachments, name: 'שיחתי' };
+        if (scanTitle) mailOptions.htmlBody = '<div dir="rtl"><br></div>';
+        GmailApp.sendEmail(recipient, subject, bodyText, mailOptions);
+      } catch (error) {
+        if (!archiveScan) throw error;
+        throw new Error('Gmail לא אישר שליחה לכתובת ' + recipient + '. ' +
+          (error && error.message ? error.message : String(error)));
+      }
+      const sentAt = new Date().toISOString();
+      properties.setProperty(sentKey, archiveScan ? JSON.stringify({ recipient: recipient, sentAt: sentAt }) : sentAt);
+      if (kind === 'handwriting' && purpose) {
+        try {
+          kdQueueAcceptedSubmission_(properties, requestId, studentId);
+        } catch (quotaError) {
+          console.error('Kitvei Daat quota queue:', quotaError.message);
+        }
+      }
+      Logger.log('ToraDelia mail send completed: request=' + requestId +
+        ', recipient=' + recipient + ', elapsedMs=' + (Date.now() - gmailSendStartedAt));
+    }
 
-    properties.setProperty(sentKey, new Date().toISOString());
+    if (archiveScan && !archivedFileId) {
+      try {
+        archivedFileId = saveApprovedScan_(folderId, requestId, targetFileName, purpose, attachments[0]);
+        properties.setProperty(archiveKey, archivedFileId);
+      } catch (error) {
+        Logger.log('ToraDelia scan archive failed: request=' + requestId + ', error=' + error);
+        return transcriptionJsonOutput_({
+          ok: false,
+          requestId: requestId,
+          error: 'המייל נשלח לכתובת ' + sentRecipient +
+            ', אבל השמירה ב־Drive נכשלה. לחץ שוב על שלח עם אותה בחירת דפים ושם מסמך כדי להשלים את השמירה.'
+        });
+      }
+    }
+
     saveTranscriptionReplyStatus_(requestId, {
       status: 'pending',
       savedFileNames: [],
-      error: ''
+      error: '',
+      request: {
+        kind: kind,
+        model: model,
+        purpose: purpose,
+        studentId: studentId,
+        folderId: folderId,
+        folderName: folderName,
+        targetFileId: targetFileId,
+        targetFileName: targetFileName,
+        recipient: sentRecipient,
+        createdAt: new Date().toISOString()
+      }
     });
     return transcriptionJsonOutput_({
       ok: true,
       requestId: requestId,
       status: 'pending',
-      recipient: recipient
+      archivedFileId: archivedFileId || undefined,
+      recipient: sentRecipient
     });
   } catch (error) {
     return transcriptionJsonOutput_({
@@ -1193,6 +1295,7 @@ function handleLegacyWebAppAction_(actionValue) {
 /** Web App endpoint שבו ToraDelia בודקת אם בקשת תמלול הסתיימה. */
 function doGet(e) {
   const action = e && e.parameter ? String(e.parameter.action || '') : '';
+  if (action === 'quota-edit') return kdQuotaEditPage_(e.parameter, false);
   if (action !== 'status') {
     return handleLegacyWebAppAction_(action || 'ping');
   }
@@ -1260,14 +1363,39 @@ function transcriptionStatusKey_(requestId) {
 
 
 function saveTranscriptionReplyStatus_(requestId, value) {
+  const properties = PropertiesService.getScriptProperties();
+  const existingRaw = properties.getProperty(transcriptionStatusKey_(requestId));
+  let existingRequest = null;
+  if (existingRaw) {
+    try {
+      const existing = JSON.parse(existingRaw);
+      if (existing && existing.request && typeof existing.request === 'object') {
+        existingRequest = existing.request;
+      }
+    } catch (ignored) {}
+  }
   const record = {
     status: value.status,
     savedFileNames: Array.isArray(value.savedFileNames) ? value.savedFileNames.slice(0, 20) : [],
     error: String(value.error || '').slice(0, 500),
     updatedAt: new Date().toISOString()
   };
-  PropertiesService.getScriptProperties()
-    .setProperty(transcriptionStatusKey_(requestId), JSON.stringify(record));
+  if (value.request && typeof value.request === 'object' || existingRequest) {
+    const request = value.request && typeof value.request === 'object' ? value.request : existingRequest;
+    record.request = {
+      kind: String(request.kind || '').slice(0, 30),
+      model: String(request.model || '').slice(0, 30),
+      purpose: request.purpose === 'initial' || request.purpose === 'proofread' ? request.purpose : '',
+      studentId: String(request.studentId || '').replace(/\\D/g, '').slice(0, 9),
+      folderId: String(request.folderId || '').slice(0, 200),
+      folderName: String(request.folderName || '').slice(0, 160),
+      targetFileId: String(request.targetFileId || '').slice(0, 200),
+      targetFileName: String(request.targetFileName || '').slice(0, 160),
+      recipient: String(request.recipient || '').slice(0, 254),
+      createdAt: String(request.createdAt || '').slice(0, 40)
+    };
+  }
+  properties.setProperty(transcriptionStatusKey_(requestId), JSON.stringify(record));
 }
 
 
@@ -1397,4 +1525,87 @@ function installTranscriptionReplyTrigger() {
 function testTranscriptionConfiguration() {
   validateTranscriptionConfig_();
   Logger.log('שתי כתובות השולח של התמלול הקולי התקבלו ונשמרו מ-ToraDelia.');
+}
+
+
+/**
+ * העלאת עמודים שנסרקו ישירות במחשב אל תיקיית "מיון" של התלמיד.
+ * הקבצים נשמרים ב-Drive באמצעות חשבון Apps Script, ללא הרשאות Drive נוספות בעמדה.
+ */
+function handleDirectScannerUpload_(body) {
+  if (!isAuthorizedTranscriptionToken_(body.token)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
+  }
+  const requestId = String(body.requestId || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'מזהה בקשה לא תקין.' });
+  }
+  const folderId = String(body.folderId || '').trim();
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(folderId)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'תיקיית התלמיד אינה תקינה.' });
+  }
+  const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+  if (!attachments.length || attachments.length > 200) {
+    return transcriptionJsonOutput_({ ok: false, error: 'יש להעלות בין עמוד אחד ל-200 עמודים.' });
+  }
+  const props = PropertiesService.getScriptProperties();
+  const requestKey = 'TORADELIA_DIRECT_SCAN_' + requestId;
+  const prior = props.getProperty(requestKey);
+  if (prior) {
+    try {
+      const saved = JSON.parse(prior);
+      return transcriptionJsonOutput_({ ok: true, duplicate: true, requestId: requestId, files: saved.files || [], folderId: saved.folderId || '' });
+    } catch (ignored) {
+      return transcriptionJsonOutput_({ ok: false, error: 'מצב בקשת הסריקה הקודמת אינו תקין.' });
+    }
+  }
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(15000)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'העלאת סריקה אחרת מתבצעת כעת. נסה שוב.' });
+  }
+  try {
+    const lockedPrior = props.getProperty(requestKey);
+    if (lockedPrior) {
+      const saved = JSON.parse(lockedPrior);
+      return transcriptionJsonOutput_({ ok: true, duplicate: true, requestId: requestId, files: saved.files || [], folderId: saved.folderId || '' });
+    }
+    const studentFolder = DriveApp.getFolderById(folderId);
+    const sortFolder = getOrCreateFolder(studentFolder, 'מיון');
+    const allowedMime = { 'image/jpeg': '.jpg', 'image/png': '.png' };
+    let totalBytes = 0;
+    const files = [];
+    attachments.forEach(function(item, index) {
+      const mimeType = String(item && item.mimeType || '').toLowerCase();
+      const extension = allowedMime[mimeType];
+      const base64 = String(item && item.base64 || '');
+      if (!extension || !base64 || base64.length > 14000000) {
+        throw new Error('עמוד ' + (index + 1) + ' בפורמט לא נתמך או גדול מדי.');
+      }
+      const bytes = Utilities.base64Decode(base64);
+      totalBytes += bytes.length;
+      if (!bytes.length || totalBytes > 20 * 1024 * 1024) {
+        throw new Error('הסריקה חורגת ממגבלת 20MB.');
+      }
+      const safeName = 'סריקה-' + requestId.slice(0, 8) + '-' + String(index + 1).padStart(3, '0') + extension;
+      // A retry with the same requestId must reuse any page already saved.
+      // This prevents duplicate Drive files if a multi-page upload is interrupted midway.
+      const existing = sortFolder.getFilesByName(safeName);
+      let file;
+      if (existing.hasNext()) {
+        file = existing.next();
+      } else {
+        const blob = Utilities.newBlob(bytes, mimeType, safeName);
+        file = sortFolder.createFile(blob);
+      }
+      files.push({ id: file.getId(), name: file.getName(), mimeType: file.getMimeType(), size: file.getSize() });
+    });
+    const record = { files: files, folderId: sortFolder.getId(), createdAt: new Date().toISOString() };
+    props.setProperty(requestKey, JSON.stringify(record));
+    return transcriptionJsonOutput_({ ok: true, requestId: requestId, files: files, folderId: sortFolder.getId() });
+  } catch (error) {
+    Logger.log('העלאת סריקה ישירה נכשלה: ' + (error && error.message ? error.message : String(error)));
+    return transcriptionJsonOutput_({ ok: false, requestId: requestId, error: error && error.message ? String(error.message).slice(0, 400) : 'העלאת הסריקה נכשלה.' });
+  } finally {
+    lock.releaseLock();
+  }
 }

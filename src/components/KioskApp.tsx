@@ -1,10 +1,12 @@
 "use client";
 
+import type { ScanPageSelection } from "@/lib/types";
+
 import type { CSSProperties } from "react";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { RotateCcw } from "lucide-react";
+import { CheckCircle2, Loader2, RotateCcw } from "lucide-react";
 import type { KioskConfig, KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
 import { FxProvider, effectClasses, fireConfetti } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
@@ -18,7 +20,10 @@ import {
   fetchTranscriptionStatus,
   fetchTranscriptionAccess,
   fetchHandwritingFolderApi,
-  startScannerIntakeApi,
+  submitScannerFilesApi,
+  stageScannedPagesApi,
+  discardStagedScanApi,
+  type DesktopScannerPage,
 } from "@/lib/client/api";
 import { Background } from "./Background";
 import { ExitModal } from "./ExitModal";
@@ -28,6 +33,8 @@ import { IdEntryScreen } from "./IdEntryScreen";
 import { PathLabel } from "./PathLabel";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
+import { ScanModal } from "./ScanModal";
+import { ScannerHardwareDialog } from "./ScannerHardwareDialog";
 import { TranscriptionDialog } from "./TranscriptionDialog";
 import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { TorahLogo } from "./TorahLogo";
@@ -159,10 +166,20 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
+  const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
   const [handwritingFiles, setHandwritingFiles] = useState<TranscriptionDriveFile[]>([]);
   const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
+  const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
+  const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
+  const [scannerBusy, setScannerBusy] = useState(false);
+  const [scanConfirmation, setScanConfirmation] = useState(false);
+  const [scanSendingInBackground, setScanSendingInBackground] = useState(false);
+  const scanSession = useRef(0);
+  const activeScanSend = useRef<number | null>(null);
+  const [submittingScan, setSubmittingScan] = useState(false);
+  const [audioAccessAllowed, setAudioAccessAllowed] = useState(true);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
   const [handwritingLoading, setHandwritingLoading] = useState(false);
   const [handwritingError, setHandwritingError] = useState<string | null>(null);
@@ -212,21 +229,33 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       setErrorMessage(null);
 
       try {
-        const [audioResult, requests, access] = await Promise.all([
-          searchStudent(id),
-          fetchTranscriptionStatus(id),
-          fetchTranscriptionAccess(id),
-        ]);
+        const access = await fetchTranscriptionAccess(id);
+        if (!access.enabled) {
+          setErrorMessage("לא ניתן לבדוק את הרשאות החשבון. אנא נסה שוב.");
+          return false;
+        }
+        const canOpenAudio = access.audioAllowed === true;
         const canOpenHandwriting = access.handwritingAllowed === true;
-        const handwritingResult = canOpenHandwriting ? await fetchHandwritingFolderApi(id) : null;
+        if (!canOpenAudio && !canOpenHandwriting) {
+          setErrorMessage("אין לחשבון זה גישה לאזורי התמלול בעמדה.");
+          return false;
+        }
+        const [audioResult, requests, handwritingResult] = await Promise.all([
+          canOpenAudio ? searchStudent(id) : null,
+          canOpenAudio ? fetchTranscriptionStatus(id) : [],
+          canOpenHandwriting ? fetchHandwritingFolderApi(id, { freshMapping: true }) : null,
+        ]);
 
-        const audioFolderExists = Boolean(audioResult.found && audioResult.folder);
-        const audioFiles = audioFolderExists ? audioResult.files ?? [] : [];
+        const audioFolderExists = Boolean(audioResult?.found && audioResult?.folder);
+        const audioFiles = audioFolderExists ? audioResult?.files ?? [] : [];
         const audioDocumentCount = audioFiles.filter((file) =>
           file.isWordDoc || file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name),
         ).length;
         const handwritingFiles = handwritingResult?.files ?? [];
         const handwritingHasFiles = handwritingFiles.length > 0;
+        const handwritingWorkspaceExists = Boolean(
+          handwritingResult?.folderId && (!canOpenAudio || !handwritingResult.folderId.startsWith("local:")),
+        );
         const needsNameAssociation = canOpenHandwriting && handwritingResult?.needsAssociation === true;
         const handwritingQuotaExceeded = handwritingResult?.quotaExceeded === true;
 
@@ -239,8 +268,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           return false;
         }
 
-        // Missing mapping is a first-use state: open the workspace and request the name there.
-        if (!audioDocumentCount && !handwritingHasFiles && !needsNameAssociation) {
+        // An empty Drive folder can receive a first scan, and a missing name can be filled in the workspace.
+        if (!audioDocumentCount && !handwritingHasFiles && !handwritingWorkspaceExists && !needsNameAssociation) {
           setHandwritingFiles([]);
           setHandwritingLoading(false);
           setHandwritingAssociationOpen(false);
@@ -249,14 +278,16 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           } else if (handwritingResult?.folderMissing) {
             setErrorMessage(handwritingResult.message || "תיקיית כתב היד עדיין לא נמצאה.");
           } else {
-            setErrorMessage(audioResult.message || "לא נמצאו מסמכים לתעודת זהות \"" + id + "\" בתמלול הקולי או בכתב היד.");
+            setErrorMessage(audioResult?.message || "לא נמצאו מסמכים לתעודת זהות \"" + id + "\".");
           }
           return false;
         }
 
-        const displayName = handwritingResult?.studentName || audioResult.folder?.name || id;
-        const folderForScreen = audioResult.folder ?? { id: "student:" + id, name: displayName };
+        const displayName = handwritingResult?.studentName || audioResult?.folder?.name || id;
+        const folderForScreen = audioResult?.folder ?? { id: "student:" + id, name: displayName };
+        setAudioAccessAllowed(canOpenAudio);
         setHandwritingAccessAllowed(canOpenHandwriting);
+        setPhoneUploadEnabled(access.phoneUploadEnabled === true);
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
         setHandwritingFiles(handwritingFiles);
         setHandwritingError(
@@ -273,7 +304,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setStudentName(displayName);
         setFolder(folderForScreen);
         setFiles(audioFiles);
-        setSource(audioResult.source);
+        setSource(audioResult?.source);
         setCopiedIds(new Set());
         setPrintedIds(new Set());
         setView("student-files");
@@ -342,62 +373,103 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setTranscriptionKind("audio");
   }, []);
 
-  const handleStartScannerIntake = useCallback(async () => {
+  const handleStartScannerIntake = useCallback(() => {
+    setScannerMode("new");
+    setHandwritingError(null);
+    setScannerDialogOpen(true);
+  }, []);
+
+  const handleScannedPages = useCallback(async (pages: DesktopScannerPage[], requestId: string) => {
+    if (pages.length + (scannerFiles?.length ?? 0) > 200) {
+      throw new Error("ניתן להוסיף עד 200 עמודים לסריקה אחת.");
+    }
+    const result = await stageScannedPagesApi(studentId, pages, requestId);
+    if (!result.ok || !result.files?.length) {
+      throw new Error(result.error || "לא ניתן לשמור את עמודי הסריקה בתיקיית המיון.");
+    }
+    const stagedFiles = result.files;
+    setScannerFiles((current) => [...(current ?? []), ...stagedFiles]);
+    setScannerDialogOpen(false);
+    addToast({
+      type: "success",
+      title: "הסריקה נשמרה בתיקיית המיון",
+      message: result.files.length + " עמודים נשמרו בעמדה ומוכנים לבדיקה ולסידור.",
+    });
+  }, [addToast, scannerFiles, studentId]);
+
+  const sendScan = useCallback(async (documentName: string, pages: ScanPageSelection[], targetFileId?: string) => {
+    if (!scannerFiles?.length || !pages.length || activeScanSend.current === scanSession.current) return;
+    const session = scanSession.current;
+    activeScanSend.current = session;
+    setSubmittingScan(true);
+    try {
+      const result = await submitScannerFilesApi(studentId, pages, documentName, targetFileId);
+      if (!result.ok) throw new Error(result.error || "לא ניתן לשלוח את הסריקה.");
+      void discardStagedScanApi(studentId, scannerFiles);
+      if (scanSession.current === session) {
+        setScannerFiles(null);
+        setScanConfirmation(true);
+      }
+    } catch (error) {
+      if (scanSession.current === session) {
+        addToast({
+          type: "error", title: "שליחת הסריקה נכשלה",
+          message: error instanceof Error ? error.message : "לא ניתן לשלוח את הסריקה.",
+        });
+      } else {
+        void discardStagedScanApi(studentId, scannerFiles);
+      }
+    } finally {
+      if (activeScanSend.current === session) activeScanSend.current = null;
+      if (scanSession.current === session) {
+        setScanSendingInBackground(false);
+        setSubmittingScan(false);
+      }
+    }
+  }, [addToast, scannerFiles, studentId]);
+
+  const handleSubmitProofread = useCallback((targetFileId: string, pages: ScanPageSelection[]) => {
+    if (targetFileId) void sendScan("", pages, targetFileId);
+  }, [sendScan]);
+
+  const handleCloseScanner = useCallback(() => {
+    if (!submittingScan) {
+      if (scannerFiles) void discardStagedScanApi(studentId, scannerFiles);
+      setScannerFiles(null);
+      setScannerMode("new");
+    }
+  }, [scannerFiles, studentId, submittingScan]);
+
+  const handleProofreadScan = useCallback(async () => {
     setHandwritingLoading(true);
     setHandwritingError(null);
-    addToast({
-      type: "info",
-      title: "מחפש סריקה חדשה",
-      message: "בודק הודעה חדשה מהסורק ושומר את הקבצים בתיקיית המיון.",
-    });
     try {
-      const result = await startScannerIntakeApi(studentId);
-      if (!result.ok) {
-        setHandwritingError(result.error || "לא ניתן לקלוט את הסריקה.");
-        addToast({ type: "error", title: "קליטת הסריקה נכשלה", message: result.error || "לא נמצאה סריקה חדשה." });
+      const folderResult = await fetchHandwritingFolderApi(studentId);
+      if (folderResult.quotaExceeded) {
+        addToast({ type: "error", title: "חריגה ממכסת Google", message: "לא ניתן לטעון כעת את מסמכי התלמיד. נסה שוב מאוחר יותר." });
         return;
       }
-      const receivedFiles = result.files || [];
-      setScannerFiles(receivedFiles);
-      const names = receivedFiles.map((file) => file.name).join(", ");
-      addToast({
-        type: "success",
-        title: "הסריקה נקלטה",
-        message: (result.files?.length || 0) + " קבצים נשמרו בתיקיית המיון: " + names,
-      });
-      setHandwritingError("הסריקה נקלטה ונשמרה בתיקיית המיון. שלב תצוגת העמודים והעריכה עדיין בפיתוח.");
+      if (folderResult.needsAssociation) {
+        setHandwritingAssociationOpen(true);
+        return;
+      }
+      if (folderResult.error || folderResult.folderMissing || !folderResult.files?.length) {
+        const message = folderResult.error || folderResult.message || "לא נמצאו מסמכים קיימים בתיקיית התלמיד.";
+        setHandwritingError(message);
+        addToast({ type: "error", title: "לא ניתן להתחיל הגהה", message });
+        return;
+      }
+      setHandwritingFiles(folderResult.files);
+      setScannerMode("proofread");
+      setScannerDialogOpen(true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "הכנת ההגהה נכשלה.";
+      setHandwritingError(message);
+      addToast({ type: "error", title: "הכנת ההגהה נכשלה", message });
     } finally {
       setHandwritingLoading(false);
     }
   }, [addToast, studentId]);
-
-  const handleCloseScanner = useCallback(() => {
-    setScannerFiles(null);
-  }, []);
-
-  const handleRemoveScanFile = useCallback((fileId: string) => {
-    setScannerFiles((current) => current ? current.filter((file) => file.id !== fileId) : current);
-  }, []);
-
-  const handleMoveScanFile = useCallback((fileId: string, direction: -1 | 1) => {
-    setScannerFiles((current) => {
-      if (!current) return current;
-      const index = current.findIndex((file) => file.id === fileId);
-      const target = index + direction;
-      if (index < 0 || target < 0 || target >= current.length) return current;
-      const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
-  }, []);
-
-  const handleProofreadScan = useCallback(() => {
-    addToast({
-      type: "info",
-      title: "מסלול הגהה",
-      message: "מסלול ההגהה עדיין לא חובר. הוא יתווסף לאחר השלמת קליטת הסריקה ותצוגת העמודים.",
-    });
-  }, [addToast]);
 
   const handleOpenHandwriting = useCallback(async () => {
     setHandwritingLoading(true);
@@ -441,6 +513,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, []);
 
   const handleBack = useCallback(() => {
+    const wasSending = activeScanSend.current === scanSession.current;
+    scanSession.current++;
+    setSubmittingScan(false);
+    setScanSendingInBackground(false);
     setView("id-entry");
     setFolder(null);
     setFiles([]);
@@ -448,10 +524,15 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setTranscriptionKind(null);
     setHandwritingAssociationOpen(false);
     setHandwritingFiles([]);
+    if (scannerFiles && !wasSending) void discardStagedScanApi(studentId, scannerFiles);
+    setScannerFiles(null);
+    setScannerMode("new");
+    setScannerDialogOpen(false);
+    setScanConfirmation(false);
     setHandwritingError(null);
     setHandwritingLoading(false);
     setErrorMessage(null);
-  }, []);
+  }, [scannerFiles, studentId]);
 
   /* ------------------------------ הדפסה ------------------------------ */
 
@@ -461,9 +542,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       try {
         const originalUrl =
           "/api/drive/download?fileId=" + encodeURIComponent(file.id) +
-          "&name=" + encodeURIComponent(file.name);
+          "&name=" + encodeURIComponent(file.name) + "&studentId=" + encodeURIComponent(studentId);
         // Print original Drive bytes, never transformed preview HTML.
         await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
+
 
         setPrintedIds((prev) => new Set(prev).add(file.id));
         logClientActivity({ type: "print", studentId, fileName: file.name });
@@ -497,7 +579,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     [addToast, celebrate, studentId],
   );
 
-  const handlePrintHandwriting = useCallback(async (file: TranscriptionDriveFile) => {
+  const handlePrintHandwriting = useCallback(async (file: TranscriptionDriveFile, displayName = file.name, includeInstructions = false) => {
     setHandwritingPrintingId(file.id);
     try {
       const originalUrl =
@@ -505,7 +587,11 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         "&fileId=" + encodeURIComponent(file.id) + "&download=1";
       // Print the original handwriting file, not extracted text or preview HTML.
       await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
-      addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: file.name, actionType: "print" });
+      if (includeInstructions) {
+        const filename = "הוראות להגהה.pdf";
+        await printOriginalFileFromUrl("/" + encodeURIComponent(filename), filename, "application/pdf");
+      }
+      addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: displayName, actionType: "print" });
     } catch {
       logClientActivity({
         type: "print",
@@ -529,7 +615,15 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setHandwritingCopyingId(file.id);
     try {
       const result = await copyHandwritingFile(file, studentId);
-      if (!result.success) throw new Error(result.message);
+      if (!result.success) {
+        addToast({
+          type: result.reason === "usb-unavailable" ? "info" : "error",
+          title: result.reason === "usb-unavailable" ? "אין אונקי מחובר" : "ההעתקה לא הושלמה",
+          message: result.reason === "usb-unavailable" ? "חבר אונקי ונסה שוב." : result.message,
+          actionType: "copy",
+        });
+        return;
+      }
       setHandwritingCopiedIds(prev => new Set(prev).add(file.id));
       addToast({ type: "success", title: "הקובץ הועתק בהצלחה", message: result.message, actionType: "copy" });
     } catch {
@@ -554,6 +648,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           playSound("success");
           celebrate();
           addToast({ type: "success", title: "הקובץ הועתק בהצלחה", message: res.message, actionType: "copy" });
+        } else if (res.reason === "usb-unavailable") {
+          addToast({ type: "info", title: "אין אונקי מחובר", message: "חבר אונקי ונסה שוב.", actionType: "copy" });
         } else {
           playSound("error");
           addToast({ type: "error", title: "שגיאה בהעתקה", message: res.message, actionType: "copy" });
@@ -574,6 +670,11 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     for (const file of documentFiles) {
       const res = await copyFile(file, studentId);
       lastMessage = res.message;
+      if (res.reason === "usb-unavailable") {
+        setIsCopyingAll(false);
+        addToast({ type: "info", title: "אין אונקי מחובר", message: "חבר אונקי ונסה שוב.", actionType: "copy" });
+        return;
+      }
       if (res.success) {
         ok++;
         setCopiedIds((prev) => new Set(prev).add(file.id));
@@ -678,7 +779,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const glassRadius = 5 + (effects.glassShape / 100) * 19;
   const gel = effects.glassGel / 100;
   const busy =
-    printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading;
+    printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
 
   return (
     <FxProvider effects={effects}>
@@ -718,6 +819,17 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           "--liquid-gel-glint-mid": (0.04 + 0.32 * gel).toFixed(2),
         } as CSSProperties}
       >
+        {scannerDialogOpen && (
+          <ScannerHardwareDialog
+            title={scannerFiles ? "סריקת דפים נוספים" : scannerMode === "proofread" ? "סריקת הגהה" : "סריקה חדשה"}
+            onClose={() => setScannerDialogOpen(false)}
+            preferredDeviceIds={config.scannerDeviceIds}
+            displayNames={config.scannerDisplayNames}
+            onScanned={handleScannedPages}
+            onBusyChange={setScannerBusy}
+          />
+        )}
+
         <Background idle={isIdle} />
 
         {/* אזור לחיצה סודי זעיר לפתיחת הניהול; אפשר גם לפתוח עם F8 */}
@@ -756,18 +868,24 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     files={files}
                     source={source}
                     handwritingFiles={handwritingFiles}
+                    audioAccessAllowed={audioAccessAllowed}
                     handwritingAccessAllowed={handwritingAccessAllowed}
                     handwritingLoading={handwritingLoading}
                     handwritingError={handwritingError}
                     pendingTranscriptions={pendingTranscriptions}
                     onTranscription={handleTranscription}
+                    phoneUploadEnabled={phoneUploadEnabled}
                     onOpenHandwriting={handleOpenHandwriting}
                     onScanNew={handleStartScannerIntake}
                     onScanProofread={handleProofreadScan}
                     scannerFiles={scannerFiles}
+                    scannerMode={scannerMode}
                     onCloseScanner={handleCloseScanner}
-                    onRemoveScanFile={handleRemoveScanFile}
-                    onMoveScanFile={handleMoveScanFile}
+                    onScanMore={() => setScannerDialogOpen(true)}
+                    onSubmitScan={sendScan}
+                    onSubmitProofread={handleSubmitProofread}
+                    submittingScan={submittingScan}
+                    scanSendingInBackground={scanSendingInBackground}
                     autoLogoutSeconds={active.autoLogoutSeconds}
                     targetPath={targetPath}
                     targetDriveLetter={active.targetDriveLetter}
@@ -853,6 +971,25 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           onClose={() => setHandwritingAssociationOpen(false)}
           onSaved={handleHandwritingAssociationSaved}
         />
+
+        {(scanConfirmation || (submittingScan && !scanSendingInBackground)) && (
+          <ScanModal
+            title={scanConfirmation ? "הכתבים נשלחו לתמלול בהצלחה!" : "שולח לתמלול"}
+            announceTitle
+            compact
+            icon={scanConfirmation
+              ? <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-400" aria-hidden="true" />
+              : <Loader2 className="h-7 w-7 shrink-0 animate-spin text-sky-300" aria-hidden="true" />}
+            onClose={() => scanConfirmation ? setScanConfirmation(false) : setScanSendingInBackground(true)}
+          >
+            {!scanConfirmation && (
+              <button type="button" onClick={(event) => { event.stopPropagation(); setScanSendingInBackground(true); }}
+                className="mx-auto mt-4 block rounded-lg bg-white/10 px-3 py-2 text-sm text-slate-100">
+                המשך בזמן השליחה
+              </button>
+            )}
+          </ScanModal>
+        )}
 
         <Toasts toasts={toasts} onDismiss={removeToast} />
 

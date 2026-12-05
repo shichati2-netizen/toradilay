@@ -13,6 +13,7 @@ import {
   Lock,
   Mic,
   Settings2,
+  ScanLine,
   Sparkles,
   Terminal,
   X,
@@ -31,12 +32,15 @@ import { FxButton } from "../FxButton";
 import { DriveTab } from "./DriveTab";
 import { EffectsTab } from "./EffectsTab";
 import { GeneralTab } from "./GeneralTab";
+import { PortableUpdateFeedback, PortableUpdateNotice, usePortableUpdate } from "./PortableUpdateCard";
 import { GoogleTab } from "./GoogleTab";
+import { ScannerTab } from "./ScannerTab";
+import { QuotaTab } from "./QuotaTab";
 import { SetupTab } from "./SetupTab";
 import { StatsTab } from "./StatsTab";
 import { TranscriptionTab } from "./TranscriptionTab";
 
-type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "general" | "stats" | "setup";
+type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup";
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "effects", label: "אפקטים ועיצוב", icon: Sparkles },
@@ -44,6 +48,8 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "google", label: "חשבון Google ודרייב", icon: Cloud },
   { id: "registration", label: "רישום תלמידים", icon: FileSpreadsheet },
   { id: "transcription", label: "תמלול קולי וכתבי יד", icon: Mic },
+  { id: "scanner", label: "סורקים", icon: ScanLine },
+  { id: "quotas", label: "מכסות שימוש", icon: BarChart3 },
   { id: "general", label: "כללי ומיתוג", icon: Settings2 },
   { id: "stats", label: "סטטיסטיקה ויומן", icon: BarChart3 },
   { id: "setup", label: "עמדה ויציאה", icon: Terminal },
@@ -72,6 +78,7 @@ export function AdminPanel({
   const [pinError, setPinError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [pin, setPin] = useState<string | null>(null);
+  const portableUpdate = usePortableUpdate(open, pin);
 
   const [tab, setTab] = useState<TabId>("effects");
   const [draft, setDraft] = useState<KioskConfig>(config);
@@ -150,6 +157,7 @@ export function AdminPanel({
     [draft, config, newPin, webhookUrl, savedWebhookUrl],
   );
   const pinInvalid = newPin.length > 0 && !/^\d{4,12}$/.test(newPin);
+  const updateBlocked = dirty || saving;
 
   const close = useCallback(() => {
     onPreview(null);
@@ -259,6 +267,14 @@ export function AdminPanel({
               />
             ) : (
               <>
+                {portableUpdate.availableVersion && !portableUpdate.busy && (
+                  <PortableUpdateNotice update={portableUpdate} blocked={updateBlocked} />
+                )}
+                {tab !== "setup" && (portableUpdate.status || portableUpdate.error) && (
+                  <div className="shrink-0 border-b border-white/10 px-5 pb-2">
+                    <PortableUpdateFeedback update={portableUpdate} />
+                  </div>
+                )}
                 <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                   {/* תפריט צד */}
                   <nav className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-2.5 md:w-56 md:flex-col md:overflow-visible md:border-b-0 md:border-l md:p-3">
@@ -313,11 +329,20 @@ export function AdminPanel({
                       />
                     )}
                     {tab === "transcription" && pin && <TranscriptionTab pin={pin} />}
+                    {tab === "scanner" && (
+                      <ScannerTab
+                        selectedIds={draft.scannerDeviceIds}
+                        displayNames={draft.scannerDisplayNames}
+                        onChange={(scannerDeviceIds) => update({ scannerDeviceIds })}
+                        onDisplayNamesChange={(scannerDisplayNames) => update({ scannerDisplayNames })}
+                      />
+                    )}
+                    {tab === "quotas" && pin && <QuotaTab pin={pin} />}
                     {tab === "general" && (
                       <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} />
                     )}
                     {tab === "stats" && <StatsTab pin={pin} />}
-                    {tab === "setup" && <SetupTab onShutdown={onShutdown} />}
+                    {tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}
                   </div>
                 </div>
 

@@ -1,4 +1,5 @@
-import { getStoredConfig } from "@/lib/server/settings";
+import { audioAccessDeniedMessage } from "@/lib/server/audio-access";
+import { getStoredConfig, isAudioAccessAllowed } from "@/lib/server/settings";
 import {
   matchStudentFolder,
   scrapeFolder,
@@ -28,6 +29,9 @@ export async function POST(req: Request) {
   }
 
   const cfg = await getStoredConfig();
+  if (!isAudioAccessAllowed(studentId, cfg)) {
+    return Response.json({ found: false, message: audioAccessDeniedMessage } satisfies SearchResponse, { status: 403 });
+  }
 
   // Voice/document folder lookup is ID-based. Handwriting uses its own ID-to-name tab.
   // Do not query the obsolete registration sheet or local registration CSV on each login.

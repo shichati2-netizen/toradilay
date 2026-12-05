@@ -1,8 +1,7 @@
-import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
+import { getStoredConfig, isAudioAccessAllowed, isHandwritingAccessAllowed } from "@/lib/server/settings";
 
 export const dynamic = "force-dynamic";
 
-/** בודק בנפרד גישה לתמלול כתב יד; התמלול הקולי נשאר פתוח כבעבר. */
 export async function POST(req: Request) {
   try {
     const body = await req.json() as { studentId?: string };
@@ -16,9 +15,12 @@ export async function POST(req: Request) {
       valid &&
       handwritingConfigured &&
       isHandwritingAccessAllowed(studentId, config);
+    const audioAllowed = valid && isAudioAccessAllowed(studentId, config);
     return Response.json({
       enabled: valid,
       allowed: valid,
+      audioAllowed,
+      phoneUploadEnabled: audioAllowed && config.transcriptionPhoneUploadEnabled,
       handwritingConfigured,
       handwritingAllowed,
       handwritingRestricted: config.transcriptionHandwritingAccessRestricted,

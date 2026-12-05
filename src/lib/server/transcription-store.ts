@@ -18,6 +18,9 @@ export interface TranscriptionRequestRecord {
   createdAt: string;
   status: TranscriptionStatus;
   fileNames: string[];
+  purpose?: "initial" | "proofread";
+  targetFileId?: string;
+  targetFileName?: string;
   failureReason?: string;
 }
 
@@ -57,6 +60,7 @@ function writeAll(items: TranscriptionRequestRecord[]) {
 
 export function addTranscriptionRequest(record: TranscriptionRequestRecord) {
   const items = readAll();
+  if (items.some((item) => item.id === record.id)) return;
   items.push(record);
   writeAll(items);
 }
@@ -91,7 +95,7 @@ export function listTranscriptionRequests(studentId: string) {
     .filter((item) => item.studentId === studentId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 30)
-    .map(({ id, kind, model, createdAt, status, fileNames, failureReason }) => ({
-      id, kind, model, createdAt, status, fileNames, failureReason,
+    .map(({ id, kind, model, createdAt, status, fileNames, purpose, targetFileId, targetFileName, failureReason }) => ({
+      id, kind, model, createdAt, status, fileNames, purpose, targetFileId, targetFileName, failureReason,
     }));
 }

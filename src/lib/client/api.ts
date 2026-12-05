@@ -1,3 +1,4 @@
+import type { ScanPageSelection } from "@/lib/types";
 import type {
   GoogleAuthStatus,
   KioskConfig,
@@ -43,9 +44,10 @@ export async function searchStudent(studentId: string): Promise<SearchResponse> 
 export async function fetchPreview(
   fileId: string,
   mode: "thumb" | "full",
+  studentId = "",
 ): Promise<{ html: string; fallback: boolean }> {
   const res = await fetch(
-    `/api/drive/preview?fileId=${encodeURIComponent(fileId)}&mode=${mode}`,
+    `/api/drive/preview?fileId=${encodeURIComponent(fileId)}&mode=${mode}&studentId=${encodeURIComponent(studentId)}`,
   );
   const data = await json<{ html?: string; fallback?: boolean; error?: string }>(res);
   if (!res.ok || !data.html) throw new Error(data.error || "שגיאה בטעינת המסמך");
@@ -70,6 +72,7 @@ export interface CopyResult {
   mode: "server" | "download";
   message: string;
   path?: string;
+  reason?: "usb-unavailable";
 }
 
 export async function copyFile(
@@ -84,7 +87,7 @@ export async function copyFile(
     });
     const data = await json<CopyResult>(res);
     if (data.success && data.mode === "download") {
-      triggerDownload(file);
+      triggerDownload(file, studentId);
       return { ...data, message: `הקובץ "${file.name}" הורד למחשב` };
     }
     return data;
@@ -93,9 +96,9 @@ export async function copyFile(
   }
 }
 
-export function triggerDownload(file: KioskFile) {
+function triggerDownload(file: KioskFile, studentId: string) {
   const a = document.createElement("a");
-  a.href = `/api/drive/download?fileId=${encodeURIComponent(file.id)}&name=${encodeURIComponent(file.name)}`;
+  a.href = `/api/drive/download?fileId=${encodeURIComponent(file.id)}&name=${encodeURIComponent(file.name)}&studentId=${encodeURIComponent(studentId)}`;
   a.download = file.name;
   document.body.appendChild(a);
   a.click();
@@ -495,6 +498,8 @@ export async function lookupPersonalCode(
 export interface TranscriptionAccess {
   enabled: boolean;
   allowed: boolean;
+  audioAllowed?: boolean;
+  phoneUploadEnabled?: boolean;
   handwritingConfigured?: boolean;
   handwritingAllowed?: boolean;
   handwritingRestricted?: boolean;
@@ -513,6 +518,9 @@ export interface TranscriptionStatusItem {
   createdAt: string;
   status: "pending" | "completed" | "failed";
   fileNames: string[];
+  purpose?: "initial" | "proofread";
+  targetFileId?: string;
+  targetFileName?: string;
   failureReason?: string;
 }
 export async function fetchTranscriptionAccess(studentId: string): Promise<TranscriptionAccess> {
@@ -535,9 +543,11 @@ export interface HandwritingFolderLookup {
   error?: string;
   quotaExceeded?: boolean;
 }
-export async function fetchHandwritingFolderApi(studentId: string): Promise<HandwritingFolderLookup> {
+export async function fetchHandwritingFolderApi(studentId: string, { freshMapping = false } = {}): Promise<HandwritingFolderLookup> {
   try {
-    const res = await fetch("/api/transcription/handwriting-folder?studentId=" + encodeURIComponent(studentId), {
+    const params = new URLSearchParams({ studentId });
+    if (freshMapping) params.set("freshMapping", "1");
+    const res = await fetch("/api/transcription/handwriting-folder?" + params, {
       cache: "no-store",
     });
     const data = await json<HandwritingFolderLookup>(res);
@@ -670,4 +680,71 @@ export async function saveTranscriptionSettingsApi(
     });
     return await json(res);
   } catch { return { ok: false, error: "שגיאת תקשורת בשמירת הגדרות התמלול." }; }
+}
+
+export async function testScanConnectionApi(pin: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/transcription/settings", {
+      method: "POST",
+      headers: { "x-admin-pin": pin },
+      cache: "no-store",
+    });
+    return await json(res);
+  } catch {
+    return { ok: false, error: "לא ניתן להשלים את בדיקת החיבור." };
+  }
+}
+
+export async function submitScannerFilesApi(
+  studentId: string,
+  pages: ScanPageSelection[],
+  documentName: string,
+  proofreadTargetFileId?: string,
+): Promise<{ ok: boolean; requestId?: string; error?: string; fileCount?: number; purpose?: "initial" | "proofread"; targetFileName?: string; recipient?: string }> {
+  try {
+    const res = await fetch("/api/transcription/scan-submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ studentId, pageSelections: pages, documentName, proofreadTargetFileId }),
+      cache: "no-store",
+    });
+    const data = await json<{ ok?: boolean; requestId?: string; error?: string; fileCount?: number; purpose?: "initial" | "proofread"; targetFileName?: string; recipient?: string }>(res);
+    return { ok: res.ok && data.ok === true, requestId: data.requestId, error: data.error, fileCount: data.fileCount, purpose: data.purpose, targetFileName: data.targetFileName, recipient: data.recipient };
+  } catch {
+    return { ok: false, error: "שגיאת תקשורת בעת שליחת הסריקה." };
+  }
+}
+
+export interface DesktopScannerPage {
+  name: string;
+  mimeType: "image/jpeg" | "image/png";
+  base64: string;
+}
+
+export async function stageScannedPagesApi(
+  studentId: string,
+  pages: DesktopScannerPage[],
+  requestId: string,
+): Promise<{ ok: boolean; requestId?: string; files?: TranscriptionDriveFile[]; studentName?: string; error?: string }> {
+  try {
+    const res = await fetch("/api/transcription/scan-upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ studentId, pages, requestId, storage: "local" }),
+      cache: "no-store",
+    });
+    const data = await json<{ ok?: boolean; requestId?: string; files?: TranscriptionDriveFile[]; studentName?: string; error?: string }>(res);
+    return { ok: res.ok && data.ok === true, requestId: data.requestId, files: data.files ?? [], studentName: data.studentName, error: data.error };
+  } catch {
+    return { ok: false, error: "לא ניתן לשמור את עמודי הסריקה בתיקיית המיון בעמדה." };
+  }
+}
+
+export async function discardStagedScanApi(studentId: string, files: TranscriptionDriveFile[]): Promise<void> {
+  await fetch("/api/transcription/scan-upload", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ studentId, fileIds: files.map((file) => file.id) }),
+    keepalive: true,
+  }).catch(() => {});
 }

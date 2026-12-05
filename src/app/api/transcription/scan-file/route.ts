@@ -2,6 +2,21 @@ import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settin
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import { getOriginalFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 
+import { isLocalScanPage, readLocalScanPage } from "@/lib/server/local-scans";
+
+function scanFileResponse(name: string, mimeType: string, buffer: Buffer) {
+  const safeName = name.replace(/[\\/:*?"<>|\r\n]/g, "_");
+  return new Response(new Uint8Array(buffer), {
+    headers: {
+      "Content-Type": mimeType || "application/octet-stream",
+      "Content-Length": String(buffer.length),
+      "Content-Disposition": "inline; filename*=UTF-8''" + encodeURIComponent(safeName),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -21,6 +36,12 @@ export async function GET(req: Request) {
     if (!isHandwritingAccessAllowed(studentId, config)) {
       return Response.json({ error: "אין הרשאה לצפות בסריקות בחשבון זה." }, { status: 403 });
     }
+    if (isLocalScanPage(fileId)) {
+      const page = await readLocalScanPage(studentId, fileId);
+      return page
+        ? scanFileResponse(page.file.name, page.file.mimeType, page.buffer)
+        : Response.json({ error: "עמוד הסריקה המקומי אינו זמין." }, { status: 404 });
+    }
     if (config.localHandwritingSearchEnabled || !/^[A-Za-z0-9_-]{10,120}$/.test(config.transcriptionHandwritingRootFolderId || "")) {
       return Response.json({ error: "מקור סריקות Drive אינו מוגדר." }, { status: 503 });
     }
@@ -38,21 +59,11 @@ export async function GET(req: Request) {
     const sortingContents = await scrapeFolder(sortingFolder.id, { fresh: true });
     if (!sortingContents.ok) throw new Error(sortingContents.authError || "לא ניתן לקרוא את תיקיית המיון.");
     const file = sortingContents.files.find((item) => item.id === fileId);
-    if (!file || !(/^(application\/pdf|image\/(png|jpeg|tiff))$/.test(file.mimeType) || /\.(pdf|png|jpe?g|tiff?)$/i.test(file.name))) {
+    if (!file || !(/^(application\/pdf|image\/(png|jpeg))$/.test(file.mimeType) || /\.(pdf|png|jpe?g)$/i.test(file.name))) {
       return Response.json({ error: "קובץ הסריקה אינו נמצא בתיקיית המיון או שסוגו אינו נתמך." }, { status: 404 });
     }
     const buffer = await getOriginalFileBuffer(file.id, file.mimeType);
-    const contentType = file.mimeType || "application/octet-stream";
-    const safeName = file.name.replace(/[\\/:*?"<>|\r\n]/g, "_");
-    return new Response(new Uint8Array(buffer), {
-      headers: {
-        "Content-Type": contentType,
-        "Content-Length": String(buffer.length),
-        "Content-Disposition": 'inline; filename*=UTF-8\'\'' + encodeURIComponent(safeName),
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    return scanFileResponse(file.name, file.mimeType, buffer);
   } catch (error) {
     const message = error instanceof Error ? error.message : "לא ניתן לפתוח את קובץ הסריקה.";
     console.error("[transcription/scan-file] failed:", message);

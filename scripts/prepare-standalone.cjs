@@ -18,6 +18,7 @@ if (fs.existsSync(staticSource)) {
 }
 const publicSource = path.join(root, "public");
 if (fs.existsSync(publicSource)) fs.cpSync(publicSource, path.join(target, "public"), { recursive: true });
+fs.copyFileSync(path.join(root, "הוראות להגהה.pdf"), path.join(target, "public", "הוראות להגהה.pdf"));
 // PDF.js loads its worker dynamically at runtime. Ensure the worker is present
 // in the Portable standalone package even when Next's file tracer omits it.
 const pdfWorkerRelative = path.join("node_modules", "pdfjs-dist", "legacy", "build", "pdf.worker.mjs");
@@ -29,5 +30,10 @@ if (fs.existsSync(pdfWorkerSource)) {
   console.log("Included PDF.js worker at", pdfWorkerTarget);
 } else {
   console.warn("PDF.js worker was not found at", pdfWorkerSource);
+}
+const quotaSetup = path.join(target, "apps-script-quota-setup");
+fs.mkdirSync(quotaSetup, { recursive: true });
+for (const name of ["ToraDelia_Combined_Mail_Transcription.gs", "Kitvei_Daat_Usage_Quotas.gs", "QUOTAS.md"]) {
+  fs.copyFileSync(path.join(root, "apps-script", name), path.join(quotaSetup, name));
 }
 console.log("Prepared Next.js standalone app at", target);

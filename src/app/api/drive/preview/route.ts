@@ -1,5 +1,8 @@
 import { getPreviewHtml } from "@/lib/server/drive";
 
+import { audioAccessDeniedMessage, canOpenAudioFile } from "@/lib/server/audio-access";
+import { getStoredConfig } from "@/lib/server/settings";
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -13,10 +16,13 @@ export async function GET(req: Request) {
   }
 
   try {
+    if (!await canOpenAudioFile(searchParams.get("studentId") || "", fileId, await getStoredConfig())) {
+      return Response.json({ error: audioAccessDeniedMessage }, { status: 403 });
+    }
     const { html, fallback } = await getPreviewHtml(fileId, mode);
     return Response.json(
       { html, fallback },
-      { headers: { "Cache-Control": "private, max-age=300" } },
+      { headers: { "Cache-Control": "no-store" } },
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : "שגיאה בטעינת המסמך";

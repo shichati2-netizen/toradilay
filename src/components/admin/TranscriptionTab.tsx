@@ -6,6 +6,7 @@ import type { TranscriptionSettings, TranscriptionSettingsInput } from "@/lib/ty
 import {
   fetchTranscriptionSettingsApi,
   saveTranscriptionSettingsApi,
+  testScanConnectionApi,
   saveTranscriptionHandwritingDriveAccountApi,
   testTranscriptionHandwritingDriveAccessApi,
 } from "@/lib/client/api";
@@ -13,6 +14,10 @@ import { Field, SectionCard, inputClass } from "./ui";
 
 const EMPTY: TranscriptionSettings = {
   enabled: true,
+  phoneUploadEnabled: false,
+  audioFolderHidden: false,
+  audioAccessRestricted: false,
+  audioAllowedStudentIds: [],
   handwritingAccessRestricted: false,
   handwritingAllowedStudentIds: [],
   allowedStudentIds: [],
@@ -34,9 +39,12 @@ const EMPTY: TranscriptionSettings = {
 export function TranscriptionTab({ pin }: { pin: string }) {
   const [settings, setSettings] = useState<TranscriptionSettings>(EMPTY);
   const [appsScriptToken, setAppsScriptToken] = useState("");
+  const [audioAllowedIdsText, setAudioAllowedIdsText] = useState("");
   const [handwritingAllowedIdsText, setHandwritingAllowedIdsText] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testingScanConnection, setTestingScanConnection] = useState(false);
+  const [scanConnection, setScanConnection] = useState<{ ok: boolean; error?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [handwritingDriveJson, setHandwritingDriveJson] = useState("");
@@ -54,6 +62,7 @@ export function TranscriptionTab({ pin }: { pin: string }) {
       if (cancelled) return;
       if (result.settings) {
         setSettings(result.settings);
+        setAudioAllowedIdsText(result.settings.audioAllowedStudentIds.join("\n"));
         setHandwritingAllowedIdsText(result.settings.handwritingAllowedStudentIds.join("\n"));
       } else {
         setError(result.error || "לא ניתן לטעון את הגדרות התמלול.");
@@ -65,16 +74,22 @@ export function TranscriptionTab({ pin }: { pin: string }) {
 
   const update = (patch: Partial<TranscriptionSettings>) => {
     setSettings((current) => ({ ...current, ...patch }));
+    setScanConnection(null);
     setSaved(false);
     setError(null);
   };
 
   const save = async () => {
     setSaving(true);
+    setScanConnection(null);
     setError(null);
     setSaved(false);
     const input: TranscriptionSettingsInput = {
       enabled: true,
+      phoneUploadEnabled: settings.phoneUploadEnabled,
+      audioFolderHidden: settings.audioFolderHidden,
+      audioAccessRestricted: settings.audioAccessRestricted,
+      audioAllowedStudentIds: audioAllowedIdsText.split(/[\s,;]+/),
       handwritingAccessRestricted: settings.handwritingAccessRestricted,
       handwritingAllowedStudentIds: handwritingAllowedIdsText.split(/[\s,;]+/).map((value) => value.replace(/\D/g, "")).filter((value) => value.length === 9),
       allowedStudentIds: [],
@@ -100,6 +115,13 @@ export function TranscriptionTab({ pin }: { pin: string }) {
     setAppsScriptToken("");
     setSaved(true);
     setError(result.settings.saveWarning || null);
+  };
+
+  const testScanConnection = async () => {
+    setTestingScanConnection(true);
+    setScanConnection(null);
+    setScanConnection(await testScanConnectionApi(pin));
+    setTestingScanConnection(false);
   };
 
   const saveHandwritingDriveAccount = async (clear = false) => {
@@ -283,6 +305,31 @@ export function TranscriptionTab({ pin }: { pin: string }) {
       </SectionCard>
 
       <SectionCard
+        title="גישה לתמלול קולי"
+        icon={<ShieldCheck className="h-4 w-4 text-sky-300" />}
+      >
+        <label className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm font-bold text-white">
+          <input type="checkbox" checked={settings.audioFolderHidden}
+            onChange={(event) => update({ audioFolderHidden: event.target.checked })}
+            className="h-4 w-4 accent-sky-400" />
+          הסתרת תיקיית תמלול קולי לכולם
+        </label>
+        <label className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm font-bold text-white">
+          <input type="checkbox" checked={settings.audioAccessRestricted} disabled={settings.audioFolderHidden}
+            onChange={(event) => update({ audioAccessRestricted: event.target.checked })}
+            className="h-4 w-4 accent-sky-400" />
+          הגבלת תמלול קולי לחשבונות מורשים בלבד
+        </label>
+        {settings.audioAccessRestricted && !settings.audioFolderHidden && (
+          <Field label="מספרי תעודת זהות מורשים לתמלול קולי (9 ספרות, אחד בכל שורה)">
+            <textarea value={audioAllowedIdsText}
+              onChange={(event) => { setAudioAllowedIdsText(event.target.value); setSaved(false); setError(null); }}
+              rows={5} className={inputClass + " min-h-28"} dir="ltr" />
+          </Field>
+        )}
+      </SectionCard>
+
+      <SectionCard
         title="הרשאות לתמלול כתב יד"
         icon={<ShieldCheck className="h-4 w-4 text-amber-300" />}
         hint="כברירת מחדל הגישה פתוחה לכולם. אפשר להפעיל הגבלה כך שרק חשבונות ברשימה יוכלו לפתוח קובצי כתב יד."
@@ -322,6 +369,13 @@ export function TranscriptionTab({ pin }: { pin: string }) {
         hint="הקבצים מועברים דרך Google Apps Script ליעד התמלול הקבוע בעמדה. אין בחירת מודול במהלך העבודה."
       >
         <div className="space-y-3">
+          <label className="flex items-center gap-3 text-sm font-bold text-slate-100">
+            <input type="checkbox" checked={settings.phoneUploadEnabled} onChange={(event) => update({ phoneUploadEnabled: event.target.checked })} className="h-4 w-4 accent-emerald-400" />
+            אפשר העלאת קבצים לתמלול טלפוני דרך Alef Bot
+          </label>
+          <Field label="כתובת יעד לסריקות כתב יד">
+            <input type="email" value={settings.handwritingModelOneEmail} onChange={(event) => update({ handwritingModelOneEmail: event.target.value })} placeholder="כתובת הסריקה הקיימת" className={inputClass} dir="ltr" />
+          </Field>
           <Field label="כתובת Web App של Google Apps Script">
             <input type="url" value={settings.appsScriptUrl} onChange={(event) => update({ appsScriptUrl: event.target.value })} placeholder="https://script.google.com/macros/s/.../exec" className={inputClass} dir="ltr" />
           </Field>
@@ -330,7 +384,7 @@ export function TranscriptionTab({ pin }: { pin: string }) {
               type="password"
               autoComplete="new-password"
               value={appsScriptToken}
-              onChange={(event) => { setAppsScriptToken(event.target.value); setSaved(false); setError(null); }}
+              onChange={(event) => { setAppsScriptToken(event.target.value); setSaved(false); setError(null); setScanConnection(null); }}
               placeholder={settings.appsScriptTokenConfigured ? "מפתח שמור – השאר ריק כדי לא לשנות" : "הדבק מפתח אקראי ארוך"}
               className={inputClass}
               dir="ltr"
@@ -339,8 +393,19 @@ export function TranscriptionTab({ pin }: { pin: string }) {
           {settings.appsScriptTokenConfigured && (
             <p className="text-[11px] text-emerald-300">מפתח חיבור כבר שמור ואינו מוצג בחזרה. השאר ריק כדי לשמור אותו.</p>
           )}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={testScanConnection} disabled={testingScanConnection || saving} className="flex items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-sm font-bold text-white disabled:opacity-40">
+              {testingScanConnection ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlugZap className="h-4 w-4" />}
+              בדוק את החיבור השמור
+            </button>
+            {scanConnection && (
+              <span role="status" className={scanConnection.ok ? "text-xs text-emerald-300" : "text-xs text-red-300"}>
+                {scanConnection.ok ? "Apps Script הגיב, המפתח תואם והפריסה תומכת במיון מקומי." : scanConnection.error}
+              </span>
+            )}
+          </div>
           <p className="text-[11px] leading-relaxed text-slate-500">
-            יש לשמור את אותו מפתח גם ב-Google Apps Script תחת Project Settings → Script Properties, בשם TORADELIA_INTEGRATION_TOKEN. כתובת זו משמשת לשליחת בקשות התמלול ולקליטת התוצאות.
+            יש לשמור את אותו מפתח גם ב-Google Apps Script תחת Project Settings → Script Properties, בשם TORADELIA_INTEGRATION_TOKEN. הסקריפט משמש לשליחת בקשות התמלול. תוצאות כתב היד עולות ישירות לתיקיית התלמיד בדרייב.
           </p>
         </div>
       </SectionCard>

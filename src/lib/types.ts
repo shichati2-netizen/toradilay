@@ -68,6 +68,8 @@ export interface KioskConfig {
   autoDetectRemovableDrive: boolean;
   limitToDEOnly: boolean;
   kioskLockFullscreen: boolean;
+  scannerDeviceIds: string[];
+  scannerDisplayNames: Record<string, string>;
   /** רישום תלמידים חדשים לגיליון Google Sheets מתוך העמדה */
   registrationEnabled: boolean;
   /** מזהה גיליון Google Sheets לרישום תלמידים */
@@ -87,6 +89,13 @@ export interface GoogleOAuthClientConfig {
 export type TranscriptionKind = "audio" | "handwriting";
 export type TranscriptionModel = "model1" | "model2";
 
+export type ScanPageSelection = {
+  fileId: string;
+  pageNumber: number;
+  rotation?: number;
+  crop?: { start: number; end: number };
+};
+
 export interface TranscriptionDriveFile {
   id: string;
   name: string;
@@ -97,6 +106,10 @@ export interface TranscriptionDriveFile {
 
 export interface TranscriptionSettings {
   enabled: boolean;
+  phoneUploadEnabled: boolean;
+  audioFolderHidden: boolean;
+  audioAccessRestricted: boolean;
+  audioAllowedStudentIds: string[];
   handwritingAccessRestricted: boolean;
   handwritingAllowedStudentIds: string[];
   allowedStudentIds: string[];
@@ -121,6 +134,10 @@ export interface TranscriptionSettings {
 
 export interface TranscriptionSettingsInput {
   enabled: boolean;
+  phoneUploadEnabled?: boolean;
+  audioFolderHidden?: boolean;
+  audioAccessRestricted?: boolean;
+  audioAllowedStudentIds?: string[];
   handwritingAccessRestricted: boolean;
   handwritingAllowedStudentIds: string[];
   allowedStudentIds: string[];
@@ -162,6 +179,10 @@ export interface StoredConfig extends KioskConfig {
   /** מפתח JSON של חשבון שירות ל-Google Sheets/Drive שנשמר מקומית בלבד */
   googleServiceAccountJson?: string | null;
   transcriptionEnabled: boolean;
+  transcriptionPhoneUploadEnabled: boolean;
+  transcriptionAudioFolderHidden: boolean;
+  transcriptionAudioAccessRestricted: boolean;
+  transcriptionAudioAllowedStudentIds: string[];
   transcriptionHandwritingAccessRestricted: boolean;
   transcriptionHandwritingAllowedStudentIds: string[];
   transcriptionAllowedStudentIds: string[];

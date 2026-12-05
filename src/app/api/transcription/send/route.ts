@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
-import { getStoredConfig } from "@/lib/server/settings";
+import { audioAccessDeniedMessage } from "@/lib/server/audio-access";
+import { getStoredConfig, isAudioAccessAllowed } from "@/lib/server/settings";
 import { consumeTranscriptionFileTokens, readSelectedTranscriptionFiles, type TranscriptionKind } from "@/lib/server/transcription-files";
 import { addTranscriptionRequest, updateTranscriptionRequestStatus, type TranscriptionModel } from "@/lib/server/transcription-store";
 import { logActivity } from "@/lib/server/activity";
@@ -8,15 +9,7 @@ import { logActivity } from "@/lib/server/activity";
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 
-function getRecipient(config: Awaited<ReturnType<typeof getStoredConfig>>): string {
-  // התמלול הקולי משתמש ביעד הקבוע היחיד שנשמר בעבר תחת מודל 1.
-  const configured = config.transcriptionAudioModelOneEmail;
-
-  // Extract only the email itself. A corrupted quote prefix such as â€œ
-  // is discarded even if its byte sequence differs from the known variants.
-  const emailMatch = configured.trim().match(/[A-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+/i);
-  return emailMatch ? emailMatch[0] : "";
-}
+const PHONE_TRANSCRIPTION_EMAIL = "transcriptions@mail.alef-bot.top";
 
 function getMimeType(extension: string): string {
   switch (extension.toLowerCase()) {
@@ -66,16 +59,21 @@ export async function POST(req: Request) {
     }
 
     const config = await getStoredConfig();
+    if (!isAudioAccessAllowed(studentId, config)) {
+      return Response.json({ error: audioAccessDeniedMessage }, { status: 403 });
+    }
     if (!config.transcriptionAppsScriptUrl || !config.transcriptionAppsScriptToken) {
       return Response.json({ error: "יש להגדיר כתובת Google Apps Script ומפתח חיבור בהגדרות התמלול." }, { status: 400 });
     }
 
-    const recipient = getRecipient(config);
+    const recipient = config.transcriptionPhoneUploadEnabled
+      ? PHONE_TRANSCRIPTION_EMAIL
+      : config.transcriptionAudioModelOneEmail;
     if (!recipient) {
       return Response.json({ error: "כתובת יעד לתמלול הקולי עדיין לא הוגדרה במחשב זה." }, { status: 400 });
     }
-    // נשמרת תאימות לסקריפט הקיים: כתובת השולח היחידה מוגדרת בשני השדות הישנים.
-    const audioReplySender = config.transcriptionAudioModelOneReplyEmail.trim();
+    const existingReplySender = config.transcriptionAudioModelOneReplyEmail.trim();
+    const audioReplySender = config.transcriptionPhoneUploadEnabled ? PHONE_TRANSCRIPTION_EMAIL : existingReplySender;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(audioReplySender)) {
       return Response.json({
         error: "כתובת השולח שמחזירה את תוצאת התמלול הקולי לא הוגדרה.",
@@ -83,7 +81,7 @@ export async function POST(req: Request) {
     }
     const replySenders = {
       audioModel1: audioReplySender,
-      audioModel2: audioReplySender,
+      audioModel2: config.transcriptionPhoneUploadEnabled && existingReplySender ? existingReplySender : audioReplySender,
       handwritingModel1: "",
       handwritingModel2: "",
     };

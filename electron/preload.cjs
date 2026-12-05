@@ -3,4 +3,14 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("toradeliaDesktop", {
   selectFolder: () => ipcRenderer.invoke("toradelia:select-folder"),
   printOriginalFile: (payload) => ipcRenderer.invoke("toradelia:print-original", payload),
+  getPortableVersion: () => ipcRenderer.invoke("toradelia:update-version"),
+  checkPortableUpdate: () => ipcRenderer.invoke("toradelia:update-check"),
+  installPortableUpdate: (pin) => ipcRenderer.invoke("toradelia:update-install", pin),
+  onPortableUpdateStatus: (listener) => {
+    const handler = (_event, status) => listener(status);
+    ipcRenderer.on("toradelia:update-status", handler);
+    return () => ipcRenderer.removeListener("toradelia:update-status", handler);
+  },
+  listScanners: () => ipcRenderer.invoke("toradelia:scanner-list"),
+  scanWithScanner: (payload) => ipcRenderer.invoke("toradelia:scanner-scan", payload),
 });

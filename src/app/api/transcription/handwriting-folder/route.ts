@@ -115,7 +115,7 @@ export async function GET(req: Request) {
     // Handwriting uses one source only: ID -> full name in the dedicated mapping tab.
     let fullName: string | null = null;
     try {
-      fullName = usableStudentName(await getHandwritingNameForStudent(studentId));
+      fullName = usableStudentName(await getHandwritingNameForStudent(studentId, { fresh: url.searchParams.get("freshMapping") === "1" }));
     } catch (error) {
       if (isGoogleSheetsQuotaError(error)) return Response.json({ needsAssociation: false, quotaExceeded: true }, { status: 503 });
       const detail = error instanceof Error ? error.message : "שגיאה לא ידועה";

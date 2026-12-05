@@ -40,13 +40,13 @@ export const FULL_EFFECTS: EffectsConfig = {
 
 export const DEFAULT_CONFIG: KioskConfig = {
   rootFolderId: DEFAULT_ROOT_FOLDER_ID,
-  rootFolderName: "תיקיית תורה דיליה הראשית",
-  kioskTitle: "קנין דעת",
+  rootFolderName: "תיקיית כתבי דעת הראשית",
+  kioskTitle: "כתבי דעת",
   kioskSubtitle: "עמדת קליטה והדפסת מסמכים",
   backgroundColor: "#0a1530",
   autoLogoutSeconds: 60,
   targetDriveLetter: "D",
-  targetFolderName: "קנין דעת",
+  targetFolderName: "כתבי דעת",
   localSearchEnabled: false,
   localSearchPath: "",
   localHandwritingSearchEnabled: false,
@@ -55,6 +55,8 @@ export const DEFAULT_CONFIG: KioskConfig = {
   autoDetectRemovableDrive: true,
   limitToDEOnly: false,
   kioskLockFullscreen: false,
+  scannerDeviceIds: [],
+  scannerDisplayNames: {},
   registrationEnabled: false,
   spreadsheetId: DEFAULT_SPREADSHEET_ID,
   personalCodeSpreadsheetId: DEFAULT_PERSONAL_CODE_SPREADSHEET_ID,
@@ -66,6 +68,10 @@ export const DEFAULT_STORED_CONFIG: StoredConfig = {
   adminPin: DEFAULT_ADMIN_PIN,
   sheetsWebhookUrl: "",
   transcriptionEnabled: false,
+  transcriptionPhoneUploadEnabled: false,
+  transcriptionAudioFolderHidden: false,
+  transcriptionAudioAccessRestricted: false,
+  transcriptionAudioAllowedStudentIds: [],
   transcriptionAllowedStudentIds: [],
   transcriptionHandwritingAccessRestricted: false,
   transcriptionHandwritingAllowedStudentIds: [],
@@ -282,13 +288,22 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     (typeof r.targetDriveLetter === "string"
       ? r.targetDriveLetter.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 1)
       : "") || d.targetDriveLetter;
+  const scannerDeviceIds = Array.isArray(r.scannerDeviceIds)
+    ? [...new Set(r.scannerDeviceIds.filter((id) => typeof id === "string" && id.length > 0 && id.length <= 512))]
+    : d.scannerDeviceIds;
+  const scannerDisplayNames = Object.fromEntries(
+    scannerDeviceIds.flatMap((id) => {
+      const name = str(r.scannerDisplayNames?.[id], "");
+      return name ? [[id, name]] : [];
+    }),
+  );
 
   return {
     rootFolderId: str(r.rootFolderId, d.rootFolderId, 200),
     rootFolderName: str(r.rootFolderName, d.rootFolderName),
     kioskTitle: (() => {
       const savedTitle = str(r.kioskTitle, d.kioskTitle, 40);
-      return savedTitle === "תורה דיליה" ? d.kioskTitle : savedTitle;
+      return ["תורה דיליה", "קנין דעת", "קניין דעת"].includes(savedTitle) ? d.kioskTitle : savedTitle;
     })(),
     kioskSubtitle: str(r.kioskSubtitle, d.kioskSubtitle, 80),
     backgroundColor:
@@ -300,7 +315,7 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     targetFolderName: (() => {
       const folderName = str(r.targetFolderName, d.targetFolderName, 80);
       // Migrate only the legacy default folder name; preserve any custom folder name.
-      return (folderName === "תורה דיליה" ? "קנין דעת" : folderName).replace(
+      return (["תורה דיליה", "קנין דעת", "קניין דעת"].includes(folderName) ? d.targetFolderName : folderName).replace(
         /[\\/:*?"<>|]/g,
         "",
       );
@@ -316,6 +331,8 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     ),
     limitToDEOnly: bool(r.limitToDEOnly, d.limitToDEOnly),
     kioskLockFullscreen: bool(r.kioskLockFullscreen, d.kioskLockFullscreen),
+    scannerDeviceIds,
+    scannerDisplayNames,
     registrationEnabled: bool(r.registrationEnabled, d.registrationEnabled),
     spreadsheetId: extractGoogleId(str(r.spreadsheetId, d.spreadsheetId, 200)).replace(
       /[^A-Za-z0-9_-]/g,

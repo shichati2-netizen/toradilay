@@ -1,4 +1,4 @@
-import { getStoredConfig } from "@/lib/server/settings";
+import { getStoredConfig, isAudioAccessAllowed } from "@/lib/server/settings";
 import {
   listTranscriptionRequests,
   updateTranscriptionRequestStatus,
@@ -14,7 +14,7 @@ async function syncReturnedStatuses(
   if (!appsScriptUrl || !appsScriptToken) return;
 
   const pending = listTranscriptionRequests(studentId)
-    .filter((item) => item.status === "pending")
+    .filter((item) => item.status === "pending" && !item.purpose)
     .slice(0, 10);
 
   await Promise.all(pending.map(async (item) => {
@@ -62,11 +62,14 @@ export async function GET(req: Request) {
   if (studentId.length !== 9) return Response.json({ items: [] });
 
   const config = await getStoredConfig();
+  if (!isAudioAccessAllowed(studentId, config)) {
+    return Response.json({ items: [] }, { status: 403 });
+  }
 
   await syncReturnedStatuses(
     config.transcriptionAppsScriptUrl,
     config.transcriptionAppsScriptToken,
     studentId,
   );
-  return Response.json({ items: listTranscriptionRequests(studentId) });
+  return Response.json({ items: listTranscriptionRequests(studentId).filter((item) => !item.purpose) });
 }

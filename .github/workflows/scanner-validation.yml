@@ -1,0 +1,105 @@
+name: Scanner pipeline validation
+
+on:
+  push:
+    branches:
+      - feature/scanner-stage-a-end-to-end
+      - integration/kinyan-daat-release
+    paths:
+      - "src/app/api/transcription/**"
+      - "src/components/**"
+      - "src/lib/**"
+      - "public/**"
+      - "assets/**"
+      - "scripts/**"
+      - "*.pdf"
+      - "docs/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/scanner-validation.yml"
+      - "electron/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scanner-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-scanner:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Verify PDF merge dependency
+        run: node -e "require.resolve('pdf-lib'); console.log('pdf-lib is installed')"
+
+      - name: Inspect scan and proofreading PDF templates
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import { PDFDocument } from "pdf-lib";
+          const files = ["טופס סריקה.pdf", "הוראות להגהה.pdf"];
+          for (const file of files) {
+            if (!fs.existsSync(file)) throw new Error(`Missing required PDF template: ${file}`);
+            const bytes = fs.readFileSync(file);
+            const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+            const fields = pdf.getForm().getFields();
+            console.log(JSON.stringify({
+              file,
+              bytes: bytes.length,
+              pages: pdf.getPageCount(),
+              acroFormFields: fields.map((field) => field.getName())
+            }, null, 2));
+          }
+          NODE
+
+      - name: Inspect scan form text positions
+        run: node scripts/inspect-scan-form.mjs
+
+      - name: Validate populated Hebrew scan form
+        run: node scripts/test-scan-form-overlay.mjs
+
+      - name: Render scan form preview for visual inspection
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils
+          pdftoppm -f 1 -l 1 -png -r 72 /tmp/scan-form-filled-test.pdf /tmp/scan-form
+          echo "SCAN_FORM_PNG_BASE64_BEGIN"
+          base64 -w0 /tmp/scan-form-1.png
+          echo
+          echo "SCAN_FORM_PNG_BASE64_END"
+
+      - name: Verify scanner submit route uses PDF merge
+        shell: bash
+        run: |
+          grep -q 'PDFDocument.create' src/app/api/transcription/scan-submit/route.ts
+          grep -q 'copyPages' src/app/api/transcription/scan-submit/route.ts
+          grep -q 'proofreadTargetFileId' src/app/api/transcription/scan-submit/route.ts
+          grep -q 'if (!isProofread) await appendScanFormPage' src/app/api/transcription/scan-submit/route.ts
+          echo "Initial scan and proofread PDF paths found"
+
+      - name: Validate scanner integration invariants
+        run: node scripts/validate-scanner-integration.mjs
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Run TypeScript checks
+        run: npm run typecheck
+
+      - name: Build application
+        run: npm run build:app
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
