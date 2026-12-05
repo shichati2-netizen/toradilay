@@ -333,6 +333,10 @@ export function AdminPanel({
                       <ScannerTab
                         selectedIds={draft.scannerDeviceIds}
                         displayNames={draft.scannerDisplayNames}
+                        newScanEnabled={draft.scannerNewEnabled}
+                        proofreadScanEnabled={draft.scannerProofreadEnabled}
+                        onNewScanChange={(scannerNewEnabled) => update({ scannerNewEnabled })}
+                        onProofreadScanChange={(scannerProofreadEnabled) => update({ scannerProofreadEnabled })}
                         onChange={(scannerDeviceIds) => update({ scannerDeviceIds })}
                         onDisplayNamesChange={(scannerDisplayNames) => update({ scannerDisplayNames })}
                       />
