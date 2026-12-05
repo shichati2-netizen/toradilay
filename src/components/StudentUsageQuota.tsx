@@ -63,8 +63,9 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
   const { used, limit, remaining, percent, reached } = quota.balance;
   const credits = quota.usageBasis === "credits";
   const unit = credits ? "קרדיטים" : "יחידות";
-  const detailUnit = credits ? "קרדיטים" : "תווים";
-  const detailValue = credits ? units : (value: number) => numbers.format(value);
+  const detailValue = (value: number) => credits
+    ? units(value) + " קרדיטים"
+    : units(value) + " יחידות · " + numbers.format(value) + " תווים";
   const label = percentLabel(percent);
   const summary = !dismissedSummary || Boolean(notice);
   const meterColor = reached ? "#f87171" : "#7dd3fc";
@@ -91,13 +92,14 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
         </ScanModal>
       )}
       {!summary && details && (
-        <ScanModal title={`פירוט מכסה ב${detailUnit}`} onClose={() => setDetails(false)}>
+        <ScanModal title="פירוט המכסה" onClose={() => setDetails(false)}>
           <dl className="mt-4 grid grid-cols-2 gap-2">
-            <dt>מכסת {detailUnit}</dt><dd>{detailValue(limit)}</dd>
-            <dt>{detailUnit} שנוצלו</dt><dd>{detailValue(used)}</dd>
-            <dt>{detailUnit} שנותרו</dt><dd>{detailValue(remaining)}</dd>
-            {used > limit && <><dt className="text-red-300">{detailUnit} בחריגה</dt><dd className="text-red-300">{detailValue(used - limit)}</dd></>}
+            <dt>מכסה חודשית</dt><dd>{detailValue(limit)}</dd>
+            <dt>נוצלו</dt><dd>{detailValue(used)}</dd>
+            <dt>נותרו</dt><dd>{detailValue(remaining)}</dd>
+            {used > limit && <><dt className="text-red-300">חריגה</dt><dd className="text-red-300">{detailValue(used - limit)}</dd></>}
           </dl>
+          {credits && <p className="mt-3 text-xs text-slate-300">המכסה מחושבת לפי קרדיטים בדוח הספק. המרה לתווים זמינה במכסת תווים.</p>}
         </ScanModal>
       )}
     </>

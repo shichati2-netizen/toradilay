@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FileWarning } from "lucide-react";
+import { countDocumentCharacters } from "@/lib/document-character-count";
 
 const PAGE_WIDTH = 360;
-const previewCache = new Map<string, string>();
+type PdfPreview = { html: string; characterCount?: number };
+const previewCache = new Map<string, PdfPreview>();
 
 function escapeHtml(value: string): string {
   return value
@@ -20,15 +22,17 @@ function escapeHtml(value: string): string {
  * It deliberately never opens a PDF URL in an iframe/window or invokes the
  * browser's native PDF viewer.
  */
-export async function extractPdfTextHtmlFromUrl(
+async function loadPdfPreview(
   url: string,
-  maxPages = 30,
-): Promise<string> {
+  signal: AbortSignal,
+  countAllPages: boolean,
+  showFirstPage: (html: string) => void,
+): Promise<PdfPreview> {
   if (typeof window === "undefined") {
     throw new Error("חילוץ PDF זמין רק בחלון התוכנה.");
   }
 
-  const response = await fetch(url, { cache: "no-store" });
+  const response = await fetch(url, { cache: "no-store", signal });
   if (!response.ok) {
     throw new Error("לא ניתן לטעון את קובץ ה-PDF (" + response.status + ").");
   }
@@ -57,12 +61,20 @@ export async function extractPdfTextHtmlFromUrl(
 
   const pdf = await loadingTask.promise;
   const pages: string[] = [];
+  let characterCount = 0;
   try {
-    const pageLimit = Math.min(Math.max(1, Math.floor(maxPages)), pdf.numPages);
+    const pageLimit = countAllPages ? pdf.numPages : Math.min(1, pdf.numPages);
     for (let pageNumber = 1; pageNumber <= pageLimit; pageNumber++) {
+      signal.throwIfAborted();
       const page = await pdf.getPage(pageNumber);
       try {
         const content = await page.getTextContent();
+        if (countAllPages) {
+          for (const item of content.items) {
+            if ("str" in item) characterCount += countDocumentCharacters(item.str);
+          }
+        }
+        if (pageNumber > 1) continue;
         type PositionedText = { x: number; y: number; width: number; height: number; text: string; fontName: string; fontFamily: string };
         const styles = (content.styles || {}) as Record<string, { fontFamily?: string }>;
         const positioned: PositionedText[] = [];
@@ -156,29 +168,36 @@ export async function extractPdfTextHtmlFromUrl(
       } finally {
         page.cleanup();
       }
+      showFirstPage(pages[0]);
     }
   } finally {
     await pdf.destroy();
   }
 
-  const html = pages.join('<div class="pdf-page-separator"></div>');
-  if (!html.trim()) {
-    return "<p>לא נמצא טקסט קריא בקובץ PDF. ייתכן שמדובר בסריקה כתמונה.</p>";
-  }
-  return html;
+  return {
+    html: pages[0] || "<p>לא נמצא טקסט קריא בקובץ PDF. ייתכן שמדובר בסריקה כתמונה.</p>",
+    characterCount: characterCount || undefined,
+  };
 }
 
 export function PdfTextPreview({
   src,
   className = "h-72 w-full",
   title = "תצוגה מקדימה של PDF",
+  onCharacterCount,
 }: {
   src: string;
   className?: string;
   title?: string;
+  onCharacterCount?: (count: number) => void;
 }) {
+  const countAllPages = Boolean(onCharacterCount);
+  const cacheKey = countAllPages ? src + "#character-count" : src;
+  const reportCount = useEffectEvent((count: number | undefined) => {
+    if (count !== undefined) onCharacterCount?.(count);
+  });
   const boxRef = useRef<HTMLDivElement>(null);
-  const [html, setHtml] = useState<string | null>(previewCache.get(src) ?? null);
+  const [html, setHtml] = useState<string | null>(previewCache.get(cacheKey)?.html ?? null);
   const [error, setError] = useState<string | null>(null);
   const [scale, setScale] = useState(0.5);
 
@@ -193,33 +212,36 @@ export function PdfTextPreview({
   }, []);
 
   useEffect(() => {
-    if (previewCache.has(src)) {
+    const cached = previewCache.get(cacheKey);
+    if (cached) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronously hydrate the view from the in-memory cache.
-      setHtml(previewCache.get(src) ?? null);
+      setHtml(cached.html);
+      reportCount(cached.characterCount);
       return;
     }
-    let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear stale preview while loading a different PDF.
+    const controller = new AbortController();
     setHtml(null);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear stale preview error while loading a different PDF.
     setError(null);
 
-    void extractPdfTextHtmlFromUrl(src, 1)
+    void loadPdfPreview(src, controller.signal, countAllPages, (firstPage) => {
+      if (!controller.signal.aborted) setHtml(firstPage);
+    })
       .then((result) => {
-        if (cancelled) return;
-        previewCache.set(src, result);
-        setHtml(result);
+        if (controller.signal.aborted) return;
+        previewCache.set(cacheKey, result);
+        setHtml(result.html);
+        reportCount(result.characterCount);
       })
       .catch((reason) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setError(reason instanceof Error ? reason.message : "חילוץ הטקסט מה-PDF נכשל.");
         }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [src]);
+  }, [cacheKey, countAllPages, src]);
 
   return (
     <div
