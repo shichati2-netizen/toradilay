@@ -374,10 +374,11 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, []);
 
   const handleStartScannerIntake = useCallback(() => {
+    if (!config.scannerNewEnabled) return;
     setScannerMode("new");
     setHandwritingError(null);
     setScannerDialogOpen(true);
-  }, []);
+  }, [config.scannerNewEnabled]);
 
   const handleScannedPages = useCallback(async (pages: DesktopScannerPage[], requestId: string) => {
     if (pages.length + (scannerFiles?.length ?? 0) > 200) {
@@ -398,6 +399,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, [addToast, scannerFiles, studentId]);
 
   const sendScan = useCallback(async (documentName: string, pages: ScanPageSelection[], targetFileId?: string) => {
+    if (targetFileId ? !config.scannerProofreadEnabled : !config.scannerNewEnabled) return;
     if (!scannerFiles?.length || !pages.length || activeScanSend.current === scanSession.current) return;
     const session = scanSession.current;
     activeScanSend.current = session;
@@ -426,7 +428,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setSubmittingScan(false);
       }
     }
-  }, [addToast, scannerFiles, studentId]);
+  }, [addToast, config.scannerNewEnabled, config.scannerProofreadEnabled, scannerFiles, studentId]);
 
   const handleSubmitProofread = useCallback((targetFileId: string, pages: ScanPageSelection[]) => {
     if (targetFileId) void sendScan("", pages, targetFileId);
@@ -441,6 +443,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, [scannerFiles, studentId, submittingScan]);
 
   const handleProofreadScan = useCallback(async () => {
+    if (!config.scannerProofreadEnabled) return;
     setHandwritingLoading(true);
     setHandwritingError(null);
     try {
@@ -469,7 +472,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     } finally {
       setHandwritingLoading(false);
     }
-  }, [addToast, studentId]);
+  }, [addToast, config.scannerProofreadEnabled, studentId]);
 
   const handleOpenHandwriting = useCallback(async () => {
     setHandwritingLoading(true);
@@ -819,7 +822,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           "--liquid-gel-glint-mid": (0.04 + 0.32 * gel).toFixed(2),
         } as CSSProperties}
       >
-        {scannerDialogOpen && (
+        {scannerDialogOpen && (scannerMode === "proofread" ? config.scannerProofreadEnabled : config.scannerNewEnabled) && (
           <ScannerHardwareDialog
             title={scannerFiles ? "סריקת דפים נוספים" : scannerMode === "proofread" ? "סריקת הגהה" : "סריקה חדשה"}
             onClose={() => setScannerDialogOpen(false)}
@@ -878,6 +881,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     onOpenHandwriting={handleOpenHandwriting}
                     onScanNew={handleStartScannerIntake}
                     onScanProofread={handleProofreadScan}
+                    newScanEnabled={config.scannerNewEnabled}
+                    proofreadScanEnabled={config.scannerProofreadEnabled}
                     scannerFiles={scannerFiles}
                     scannerMode={scannerMode}
                     onCloseScanner={handleCloseScanner}
