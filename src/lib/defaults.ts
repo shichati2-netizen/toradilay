@@ -57,6 +57,8 @@ export const DEFAULT_CONFIG: KioskConfig = {
   kioskLockFullscreen: false,
   scannerDeviceIds: [],
   scannerDisplayNames: {},
+  scannerNewEnabled: true,
+  scannerProofreadEnabled: true,
   registrationEnabled: false,
   spreadsheetId: DEFAULT_SPREADSHEET_ID,
   personalCodeSpreadsheetId: DEFAULT_PERSONAL_CODE_SPREADSHEET_ID,
@@ -333,6 +335,8 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     kioskLockFullscreen: bool(r.kioskLockFullscreen, d.kioskLockFullscreen),
     scannerDeviceIds,
     scannerDisplayNames,
+    scannerNewEnabled: bool(r.scannerNewEnabled, d.scannerNewEnabled),
+    scannerProofreadEnabled: bool(r.scannerProofreadEnabled, d.scannerProofreadEnabled),
     registrationEnabled: bool(r.registrationEnabled, d.registrationEnabled),
     spreadsheetId: extractGoogleId(str(r.spreadsheetId, d.spreadsheetId, 200)).replace(
       /[^A-Za-z0-9_-]/g,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { QuotaSettings, QuotaUsageBasis } from "@/lib/usage-quotas";
+import { CHARACTERS_PER_UNIT, type QuotaSettings, type QuotaUsageBasis } from "@/lib/usage-quotas";
 import { QuotaStudentEditor } from "./QuotaStudentEditor";
 
 const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
@@ -125,11 +125,11 @@ export function QuotaTab({ pin }: { pin: string }) {
           </label>
           {settings.usageBasis === undefined && <p>לבחירת קרדיטים יש לעדכן את פריסת Apps Script.</p>}
           {basis === "credits" && (settings.charactersPerCredit === undefined
-            ? <p>להצגת תווים לצד הקרדיטים יש לעדכן את פריסת Apps Script.</p>
+            ? <p>לשינוי יחס ברירת המחדל של 1,000 תווים לקרדיט יש לעדכן את פריסת Apps Script.</p>
             : <label className="block">
                 תווים לקרדיט אחד (רשות)
                 <input className={inputClass} type="number" min={1} max={1000000} step={1}
-                  value={settings.charactersPerCredit ?? ""}
+                  value={settings.charactersPerCredit ?? ""} placeholder={String(CHARACTERS_PER_UNIT)}
                   onChange={(event) => setSettings({
                     ...settings,
                     charactersPerCredit: event.target.value === "" ? null : event.target.valueAsNumber,
