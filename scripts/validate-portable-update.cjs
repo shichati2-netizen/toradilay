@@ -157,7 +157,8 @@ async function verify(incremental) {
     assert.match(fs.readFileSync(path.join(base, "update.log"), "utf8"), /Update to .* failed:/);
     console.log(`${incremental ? "Incremental" : "Full"} update download, installer handoff and rollback passed.`);
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    // The detached installer may still be exiting after it removes its staging folder.
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
