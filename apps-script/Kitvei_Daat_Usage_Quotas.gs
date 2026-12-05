@@ -17,6 +17,8 @@ const KD_QUOTA_SETTINGS = 'הגדרות התראות מכסה';
 const KD_QUOTA_MAIL = 'יומן התראות מכסה';
 const KD_QUOTA_OVERRIDES = 'מכסות אישיות לפי חודש';
 const KD_QUOTA_EDIT = 'KD_QUOTA_EDIT_';
+const KD_QUOTA_FORM_CONFIG = 'KD_QUOTA_FORM_CONFIG';
+const KD_QUOTA_FORM_EDIT = 'KD_QUOTA_FORM_EDIT_';
 const KD_QUOTA_PENDING = 'KD_QUOTA_ACCEPTED_';
 const KD_CHARACTERS_PER_UNIT = 1000;
 const KD_HEBREW_MONTHS = ['תשרי', 'חשוון', 'כסלו', 'טבת', 'שבט', 'אדר א', 'אדר', 'ניסן', 'אייר',
@@ -172,11 +174,14 @@ function kdQuotaAction_(body) {
         const key = month + ':' + id;
         const student = /^\d{9}$/.test(id) && kdQuotaSearch_(master, settings, index, limits, month, id)
           .find(function(entry) { return entry.id === id; });
-        if (!student || student.limit !== body.expectedLimit) throw new Error('המכסה או השיוך השתנו. חפש שוב את הבחור.');
-        const units = kdValidateQuotaUnits_(body.units);
+        if (!student || student.limit !== body.expectedLimit ||
+            (body.expectedPersonalLimit !== undefined && student.hasPersonalLimit !== body.expectedPersonalLimit)) {
+          throw new Error('המכסה או השיוך השתנו. חפש שוב את הבחור.');
+        }
+        const units = body.units === null ? null : kdValidateQuotaUnits_(body.units);
         const updated = kdUpdateStudentQuota_(props, master, settings, limits, month, key, units);
-        const limit = Math.round(units * KD_CHARACTERS_PER_UNIT);
-        return transcriptionJsonOutput_(Object.assign(output, { synced: updated, limit: limit,
+        const limit = kdStudentQuotaLimit_(settings, limits, month, id);
+        return transcriptionJsonOutput_(Object.assign(output, { synced: updated, limit: limit, hasPersonalLimit: limits.has(key),
           balance: student.balance ? kdQuotaBalance_(student.balance.used, limit, settings.alerts) : null
         }));
       }
@@ -1158,6 +1163,99 @@ function kdTryQuotaMail_(props, master, settings) {
   }
 }
 
+function installKitveiDaatQuotaForm() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const config = JSON.parse(props.getProperty(KD_QUOTA_FORM_CONFIG) || '{}');
+    const form = config.id ? FormApp.openById(config.id) : FormApp.create('כתבי דעת – עדכון מכסה אישית', false);
+    config.id = form.getId();
+    props.setProperty(KD_QUOTA_FORM_CONFIG, JSON.stringify(config));
+
+    form.setDescription('פתחו את הטופס מהקישור במייל החריגה. קוד העדכון ממולא מראש ותקף לשמירה אחת בחודש הנוכחי.')
+      .setAllowResponseEdits(false).setCollectEmail(false).setPublishingSummary(false)
+      .setConfirmationMessage('הבקשה נקלטה לבדיקה. המכסה תעודכן אם הקוד תקף והמכסה טרם השתנתה.');
+    const fields = [
+      { key: 'codeId', title: 'קוד עדכון', pattern: '^[a-fA-F0-9]{64}$', help: 'יש להשתמש בקוד שמולא מראש מהקישור במייל.' },
+      { key: 'unitsId', title: 'מכסה חודשית חדשה', pattern: '^\\d+(?:\\.\\d{1,3})?$', help: 'הזינו מספר בין 0 ל־10,000,000 עם עד שלוש ספרות אחרי הנקודה.' }
+    ];
+    const items = form.getItems(FormApp.ItemType.TEXT);
+    fields.forEach(function(field) {
+      const existing = items.find(function(item) {
+        return item.getId() === config[field.key] || item.getTitle() === field.title;
+      });
+      const item = existing ? existing.asTextItem() : form.addTextItem();
+      item.setTitle(field.title).setHelpText(field.help).setRequired(true)
+        .setValidation(FormApp.createTextValidation().setHelpText(field.help).requireTextMatchesPattern(field.pattern).build());
+      config[field.key] = item.getId();
+    });
+    const handler = 'applyKitveiDaatQuotaFormResponse';
+    if (!ScriptApp.getProjectTriggers().some(function(trigger) {
+      return trigger.getHandlerFunction() === handler && trigger.getTriggerSourceId() === config.id;
+    })) {
+      ScriptApp.newTrigger(handler).forForm(form).onFormSubmit().create();
+    }
+    props.setProperty(KD_QUOTA_FORM_CONFIG, JSON.stringify(config));
+    Logger.log('פתח את הטופס לעריכה ופרסם אותו לנמעני ההתראות: ' + form.getEditUrl());
+    return form.getEditUrl();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function kdQuotaFormForMail_(props) {
+  try {
+    const config = JSON.parse(props.getProperty(KD_QUOTA_FORM_CONFIG) || '{}');
+    if (!config.id || !Number.isInteger(config.codeId) || !Number.isInteger(config.unitsId)) return null;
+    const form = FormApp.openById(config.id);
+    if ((form.supportsAdvancedResponderPermissions() && !form.isPublished()) || !form.isAcceptingResponses()) return null;
+    return { form: form, code: form.getItemById(config.codeId).asTextItem() };
+  } catch (error) {
+    console.error('Kitvei Daat quota form:', error.message);
+    return null;
+  }
+}
+
+function applyKitveiDaatQuotaFormResponse(event) {
+  if (!event?.source || !event.response) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const config = JSON.parse(props.getProperty(KD_QUOTA_FORM_CONFIG) || '{}');
+    if (event.source.getId() !== config.id) return;
+    const responses = new Map(event.response.getItemResponses().map(function(answer) {
+      return [answer.getItem().getId(), String(answer.getResponse()).trim()];
+    }));
+    const token = responses.get(config.codeId) || '';
+    const value = responses.get(config.unitsId) || '';
+    if (!/^[a-f0-9]{64}$/i.test(token) || !/^\d+(?:\.\d{1,3})?$/.test(value)) {
+      throw new Error('קוד העדכון או המכסה אינם תקינים.');
+    }
+    const units = kdValidateQuotaUnits_(Number(value));
+    const tokenKey = KD_QUOTA_FORM_EDIT + token;
+    const stored = /^(5\d{3}-\d{2}):(\d{9})(:credits)?:(\d+)$/.exec(props.getProperty(tokenKey) || '');
+    const month = kdCurrentMonth_();
+    const settings = kdQuotaConfig_(props);
+    if (!stored || stored[1] !== month || !settings.enabled || kdCreditMode_(settings) !== Boolean(stored[3])) {
+      throw new Error('הקישור כבר שימש, פג תוקפו או אינו תקין.');
+    }
+    const master = kdQuotaMaster_(props);
+    const limits = kdQuotaOverrides_(props, master, settings, month);
+    const id = stored[2];
+    const key = month + ':' + id;
+    if (!kdQuotaSearch_(master, settings, new Map(), month, id).some(function(student) { return student.id === id; }) ||
+        kdStudentQuotaLimit_(settings, limits, month, id) !== Number(stored[4])) {
+      throw new Error('המכסה או השיוך השתנו. יש לעדכן את המכסה בהגדרות התוכנה.');
+    }
+    kdUpdateStudentQuota_(props, master, settings, limits, month, key, units);
+    props.deleteProperty(tokenKey);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function kdQuotaMail_(props, master, settings) {
   const credits = kdCreditMode_(settings);
   const unit = credits ? 'קרדיטים' : 'תווים';
@@ -1168,7 +1266,8 @@ function kdQuotaMail_(props, master, settings) {
   const currentMonth = kdCurrentMonth_();
   const records = Object.entries(props.getProperties());
   records.forEach(function(pair) {
-    if (pair[0].startsWith(KD_QUOTA_EDIT) && !pair[1].startsWith(currentMonth + ':')) props.deleteProperty(pair[0]);
+    if ((pair[0].startsWith(KD_QUOTA_EDIT) || pair[0].startsWith(KD_QUOTA_FORM_EDIT)) &&
+        !pair[1].startsWith(currentMonth + ':')) props.deleteProperty(pair[0]);
   });
   const pending = records.filter(function(pair) { return pair[0].startsWith(KD_QUOTA_PENDING); });
   const journal = master.getSheetByName(KD_QUOTA_MAIL) || master.insertSheet(KD_QUOTA_MAIL);
@@ -1209,6 +1308,7 @@ function kdQuotaMail_(props, master, settings) {
       events.push({ key: key, usage: usage, request: request, submissionOnly: true });
     }
   });
+  const quotaForm = events.length ? kdQuotaFormForMail_(props) : null;
   events.forEach(function(event) {
     const { key, usage, request, submissionOnly } = event;
     const balance = usage.balance;
@@ -1221,19 +1321,23 @@ function kdQuotaMail_(props, master, settings) {
       unit + ' שנוצלו: ' + balance.used / divisor, 'סך החריגה ב' + unit + ': ' + over / divisor, 'אחוז חריגה: ' + percent(overPercent),
       'אחוז ניצול: ' + percent(balance.percent)].join('\n');
     const serviceUrl = ScriptApp.getService().getUrl();
-    if (month !== currentMonth || !serviceUrl) {
+    if (month !== currentMonth || (!quotaForm && !serviceUrl)) {
       MailApp.sendEmail(recipients.join(','), subject, message);
     } else {
       const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-      props.setProperty(KD_QUOTA_EDIT + token, credits ? key + ':credits' : key);
-      const url = serviceUrl + '?action=quota-edit&code=' + encodeURIComponent(token);
+      const tokenKey = (quotaForm ? KD_QUOTA_FORM_EDIT : KD_QUOTA_EDIT) + token;
+      const stored = credits ? key + ':credits' : key;
+      const url = quotaForm ? quotaForm.form.createResponse()
+        .withItemResponse(quotaForm.code.createResponse(token)).toPrefilledUrl()
+        : serviceUrl + '?action=quota-edit&code=' + encodeURIComponent(token);
+      props.setProperty(tokenKey, quotaForm ? stored + ':' + balance.limit : stored);
       const html = '<div dir="rtl"><p>' + kdQuotaHtml_(message).replace(/\n/g, '<br>') +
         '</p><a style="display:inline-block;background:#174c81;padding:10px 18px;color:#fff;text-decoration:none;border-radius:6px" href="' +
         kdQuotaHtml_(url) + '">עדכון יחידות</a></div>';
       try {
         MailApp.sendEmail(recipients.join(','), subject, message + '\nעדכון יחידות: ' + url, { htmlBody: html });
       } catch (error) {
-        props.deleteProperty(KD_QUOTA_EDIT + token);
+        props.deleteProperty(tokenKey);
         throw error;
       }
     }
@@ -1259,7 +1363,9 @@ function kdQuotaSearch_(master, settings, index, limits, month, query) {
     const id = row[0].trim();
     const name = row[1].trim();
     if (/^\d{9}$/.test(id) && (id.includes(term) || kdName_(name).includes(term))) {
-      students.set(id, { id: id, name: name, limit: kdStudentQuotaLimit_(settings, limits, month, id), balance: index.get(month + ':' + id)?.balance ?? null });
+      const key = month + ':' + id;
+      students.set(id, { id: id, name: name, limit: kdStudentQuotaLimit_(settings, limits, month, id),
+        hasPersonalLimit: limits.has(key), balance: index.get(key)?.balance ?? null });
     }
   });
   return [...students.values()].slice(0, 20);
@@ -1268,7 +1374,8 @@ function kdQuotaSearch_(master, settings, index, limits, month, query) {
 function kdUpdateStudentQuota_(props, master, settings, limits, month, key, units) {
   if (kdCurrentMonth_() !== month) throw new Error('התחיל חודש חדש. פתח מחדש את המכסה לפני שמירה.');
   const previous = new Map(limits);
-  limits.set(key, units);
+  if (units === null) limits.delete(key);
+  else limits.set(key, units);
   kdWritePeriodOverrides_(master, settings, previous, limits, month);
   return kdTryQuotaRefresh_(props, master, settings, month, limits);
 }
