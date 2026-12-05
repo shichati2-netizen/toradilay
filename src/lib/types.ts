@@ -70,6 +70,8 @@ export interface KioskConfig {
   kioskLockFullscreen: boolean;
   scannerDeviceIds: string[];
   scannerDisplayNames: Record<string, string>;
+  scannerNewEnabled: boolean;
+  scannerProofreadEnabled: boolean;
   /** רישום תלמידים חדשים לגיליון Google Sheets מתוך העמדה */
   registrationEnabled: boolean;
   /** מזהה גיליון Google Sheets לרישום תלמידים */

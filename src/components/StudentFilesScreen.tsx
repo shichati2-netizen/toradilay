@@ -70,6 +70,8 @@ export function StudentFilesScreen({
   onOpenHandwriting,
   onScanNew,
   onScanProofread,
+  newScanEnabled,
+  proofreadScanEnabled,
   scannerFiles,
   scannerMode,
   onCloseScanner,
@@ -113,6 +115,8 @@ export function StudentFilesScreen({
   onOpenHandwriting: () => void;
   onScanNew: () => void;
   onScanProofread: () => void;
+  newScanEnabled: boolean;
+  proofreadScanEnabled: boolean;
   scannerFiles: TranscriptionDriveFile[] | null;
   scannerMode: "new" | "proofread";
   onCloseScanner: () => void;
@@ -216,6 +220,7 @@ export function StudentFilesScreen({
         existingDocuments={handwritingDocuments.filter((document) => !document.ambiguous)}
         onClose={onCloseScanner}
         onScanMore={onScanMore}
+        scanEnabled={scannerMode === "proofread" ? proofreadScanEnabled : newScanEnabled}
         onSubmit={onSubmitScan}
         onSubmitProofread={onSubmitProofread}
         submitting={submittingScan}
@@ -274,11 +279,13 @@ export function StudentFilesScreen({
           )}
           {activeFolder === "handwriting" && actionMenu?.kind === "scan" && (
             <AnchoredChoices anchor={actionMenu.anchor} label="אפשרויות סריקה" onClose={closeActionMenu}>
-              <FxButton variant="navy" onClick={() => { closeActionMenu(); onScanNew(); }} className={choiceClass}>
+              <FxButton variant="navy" disabled={!newScanEnabled} onClick={() => { closeActionMenu(); onScanNew(); }} className={choiceClass}>
                 <FileText className="h-6 w-6 text-emerald-300" /><span>סריקה חדשה</span>
+                {!newScanEnabled && <span className="text-xs">מושבתת בעמדה</span>}
               </FxButton>
-              <FxButton variant="navy" onClick={() => { closeActionMenu(); onScanProofread(); }} className={choiceClass}>
+              <FxButton variant="navy" disabled={!proofreadScanEnabled} onClick={() => { closeActionMenu(); onScanProofread(); }} className={choiceClass}>
                 <PenLine className="h-6 w-6 text-amber-300" /><span>סריקת הגהה</span>
+                {!proofreadScanEnabled && <span className="text-xs">מושבתת בעמדה</span>}
               </FxButton>
             </AnchoredChoices>
           )}

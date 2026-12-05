@@ -5,9 +5,16 @@ import { RefreshCw, ScanLine } from "lucide-react";
 import type { ScannerDevice } from "../ScannerHardwareDialog";
 import { SectionCard } from "./ui";
 
-export function ScannerTab({ selectedIds, displayNames, onChange, onDisplayNamesChange }: {
+export function ScannerTab({
+  selectedIds, displayNames, newScanEnabled, proofreadScanEnabled,
+  onChange, onDisplayNamesChange, onNewScanChange, onProofreadScanChange,
+}: {
   selectedIds: string[];
   displayNames: Record<string, string>;
+  newScanEnabled: boolean;
+  proofreadScanEnabled: boolean;
+  onNewScanChange: (enabled: boolean) => void;
+  onProofreadScanChange: (enabled: boolean) => void;
   onChange: (ids: string[]) => void;
   onDisplayNamesChange: (names: Record<string, string>) => void;
 }) {
@@ -44,6 +51,18 @@ export function ScannerTab({ selectedIds, displayNames, onChange, onDisplayNames
     <SectionCard title="בחירת סורקים לעמדה" icon={<ScanLine className="h-4 w-4 text-gold-400" />}
       hint="סמן את הסורקים שיוצגו בחלון הסריקה ותן להם שמות לפי הצורך. הסורק הראשי נבחר מראש כשהוא זמין. כשאין סורקים מוגדרים, העמדה משתמשת בסורק הראשון ש-Windows מזהה.">
       <div className="space-y-3">
+        <fieldset className="space-y-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-white">
+          <legend className="px-1">פעולות סריקה</legend>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={newScanEnabled} onChange={(event) => onNewScanChange(event.target.checked)} className="accent-amber-400" />
+            אפשר סריקה חדשה
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={proofreadScanEnabled} onChange={(event) => onProofreadScanChange(event.target.checked)} className="accent-amber-400" />
+            אפשר סריקת הגהה
+          </label>
+          <p className="text-xs text-slate-400">אפשרות מושבתת נשארת גלויה בתפריט הסריקה של התלמיד.</p>
+        </fieldset>
         <button type="button" disabled={loading} onClick={() => setRefresh((revision) => revision + 1)}
           className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm text-white disabled:opacity-50">
           <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} /> {loading ? "מאתר סורקים…" : "רענן סורקים"}
