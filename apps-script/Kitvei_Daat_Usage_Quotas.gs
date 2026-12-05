@@ -145,7 +145,9 @@ function kdQuotaAction_(body) {
       const editingStudent = body.action === 'quota-search' || body.action === 'quota-set-student';
       if (body.action === 'quota-save') {
         if (body.settings?.revision !== kdQuotaRevision_(settings, month)) throw new Error('המכסות השתנו. פתח מחדש את לשונית המכסות ונסה שוב.');
-        const next = kdQuotaValidate_(body.settings);
+        const next = kdQuotaValidate_(Object.assign({
+          charactersPerCredit: settings.charactersPerCredit
+        }, body.settings));
         if (kdCreditMode_(settings) !== kdCreditMode_(next)) limits = kdQuotaOverrides_(props, master, next, month);
         settings = next;
         if (settings.enabled) kdSyncUsage_(props, master, settings, month, limits);
@@ -194,6 +196,7 @@ function kdQuotaAction_(body) {
       const usage = kdQuotaUsageIndex_(master, settings).get(month + ':' + studentId);
       return transcriptionJsonOutput_(Object.assign(output, usage ? {
         enabled: true, month: month, usageBasis: kdCreditMode_(settings) ? 'credits' : 'characters', balance: usage.balance,
+        charactersPerCredit: kdCreditMode_(settings) ? settings.charactersPerCredit ?? null : undefined,
         usageNote: kdCreditMode_(settings) ? master.getSheetByName(KD_CREDIT_DETAIL)?.getRange('A1').getNote() : undefined
       } : { enabled: true, pendingAssociation: true }));
     } finally {
@@ -290,6 +293,12 @@ function kdQuotaValidate_(raw) {
   const settings = { metric: 'characters', usageBasis: raw.usageBasis || 'characters', enabled: raw.enabled === true, sourceId: sourceId,
     institutionUnits: kdValidateQuotaUnits_(raw.institutionUnits), personalUnits: kdValidateQuotaUnits_(raw.personalUnits),
     alerts: [...new Set(raw.alerts)].sort(function(a, b) { return a - b; }), overrides: overrides };
+  if (raw.charactersPerCredit != null) {
+    if (!Number.isInteger(raw.charactersPerCredit) || raw.charactersPerCredit < 1 || raw.charactersPerCredit > 1000000) {
+      throw new Error('מספר התווים לקרדיט חייב להיות מספר שלם בין 1 ל־1,000,000.');
+    }
+    settings.charactersPerCredit = raw.charactersPerCredit;
+  }
   if (settings.enabled && !settings.personalUnits) throw new Error('יש להגדיר מכסת ברירת מחדל לתלמיד לפני הפעלה.');
   if (Utilities.newBlob(JSON.stringify(settings)).getBytes().length > 8500) {
     throw new Error('הגדרות ההחרגות גדולות מדי לשמירה.');
@@ -372,6 +381,7 @@ function kdQuotaRevision_(settings, month) {
 function kdPublicQuotaConfig_(settings, limits, month) {
   const output = kdStoredQuotaConfig_(settings);
   output.usageBasis = kdCreditMode_(settings) ? 'credits' : 'characters';
+  output.charactersPerCredit = settings.charactersPerCredit ?? null;
   limits.forEach(function(units, key) {
     if (!key.startsWith(month + ':')) return;
     const id = key.split(':')[1];

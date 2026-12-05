@@ -124,6 +124,17 @@ export function QuotaTab({ pin }: { pin: string }) {
             </select>
           </label>
           {settings.usageBasis === undefined && <p>לבחירת קרדיטים יש לעדכן את פריסת Apps Script.</p>}
+          {basis === "credits" && (settings.charactersPerCredit === undefined
+            ? <p>להצגת תווים לצד הקרדיטים יש לעדכן את פריסת Apps Script.</p>
+            : <label className="block">
+                תווים לקרדיט אחד (רשות)
+                <input className={inputClass} type="number" min={1} max={1000000} step={1}
+                  value={settings.charactersPerCredit ?? ""}
+                  onChange={(event) => setSettings({
+                    ...settings,
+                    charactersPerCredit: event.target.value === "" ? null : event.target.valueAsNumber,
+                  })} />
+              </label>)}
           <p>המכסה מתחדשת בא׳ בחודש העברי.</p>
           <div className="grid grid-cols-2 gap-3">
             <label>מכסה חודשית לתלמיד {unit}
