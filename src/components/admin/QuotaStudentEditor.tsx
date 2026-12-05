@@ -47,18 +47,23 @@ export function QuotaStudentEditor({ pin, monthLabel, basis }: { pin: string; mo
     }
   }
 
-  async function save() {
-    if (!results || !student || units.trim() === "") return;
+  async function save(reset = false) {
+    if (!results || !student || (reset ? !student.hasPersonalLimit : units.trim() === "")) return;
     setBusy(true);
     setFeedback("");
     setError("");
     try {
-      const result: { balance: QuotaBalance | null; limit: number; synced: boolean } = await request({
-        studentId: student.id, month: results.month, expectedLimit: student.limit, usageBasis: basis, units: Number(units),
+      const result: { balance: QuotaBalance | null; limit: number; synced: boolean; hasPersonalLimit?: boolean } = await request({
+        studentId: student.id, month: results.month, expectedLimit: student.limit,
+        expectedPersonalLimit: student.hasPersonalLimit, usageBasis: basis, units: reset ? null : Number(units),
       });
       setResults({ ...results, students: results.students.map((entry) =>
-        entry.id === selectedId ? { ...entry, limit: result.limit, balance: result.balance } : entry) });
-      setFeedback(result.synced ? "המכסה נשמרה והשיטס עודכן." : "המכסה נשמרה. הדוח יתרענן בסנכרון הבא.");
+        entry.id === selectedId ? {
+          ...entry, limit: result.limit, balance: result.balance, hasPersonalLimit: result.hasPersonalLimit,
+        } : entry) });
+      setUnits(String(result.limit / CHARACTERS_PER_UNIT));
+      const saved = reset ? "המכסה האישית הוסרה. מכסת ברירת המחדל חלה כעת על התלמיד." : "המכסה נשמרה.";
+      setFeedback(saved + (result.synced ? "" : " הדוח יתרענן בסנכרון הבא."));
     } catch (err) {
       setError(err instanceof Error ? err.message : "השמירה נכשלה.");
     } finally {
@@ -107,7 +112,14 @@ export function QuotaStudentEditor({ pin, monthLabel, basis }: { pin: string; mo
             <input className={inputClass} required disabled={busy} type="number" min={0} max={10000000} step={0.001}
               value={units} onChange={(event) => setUnits(event.target.value)} />
           </label>
-          <button className={buttonClass} disabled={busy || units.trim() === ""}>שמור מכסה אישית</button>
+          <div className="flex flex-wrap gap-2">
+            <button className={buttonClass} disabled={busy || units.trim() === ""}>שמור מכסה אישית</button>
+            {student.hasPersonalLimit && (
+              <button type="button" className={buttonClass} disabled={busy} onClick={() => void save(true)}>
+                החזר למכסת ברירת המחדל
+              </button>
+            )}
+          </div>
         </form>
       )}
     </section>
