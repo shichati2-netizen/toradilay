@@ -67,6 +67,9 @@ export async function POST(req: Request) {
     const config = await getStoredConfig();
     const recipient = config.transcriptionHandwritingModelOneEmail || DEFAULT_SCAN_RECIPIENT;
     if (!isHandwritingAccessAllowed(studentId, config)) return Response.json({ ok: false, error: "אין הרשאה לשליחת סריקה בחשבון זה." }, { status: 403 });
+    if (isProofread ? !config.scannerProofreadEnabled : !config.scannerNewEnabled) {
+      return Response.json({ ok: false, error: isProofread ? "סריקת הגהה מושבתת בעמדה." : "סריקה חדשה מושבתת בעמדה." }, { status: 403 });
+    }
     if (config.localHandwritingSearchEnabled) return Response.json({ ok: false, error: "שליחת סריקה זמינה כרגע רק כאשר תיקיית כתב היד נמצאת ב-Google Drive." }, { status: 409 });
     if (!config.transcriptionAppsScriptUrl) return Response.json({ ok: false, error: "כתובת Web App של Apps Script לא נשמרה בעמדה. בדוק את הכתובת שמסתיימת ב־/exec בהגדרות התמלול." }, { status: 503 });
     if (!config.transcriptionAppsScriptToken) return Response.json({ ok: false, error: "מפתח החיבור המשותף של Apps Script לא נשמר בעמדה. הזן אותו בהגדרות התמלול." }, { status: 503 });
