@@ -41,5 +41,6 @@ export interface QuotaStudentMatch {
   id: string;
   name: string;
   limit: number;
+  hasPersonalLimit?: boolean;
   balance: QuotaBalance | null;
 }

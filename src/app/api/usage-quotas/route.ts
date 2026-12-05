@@ -38,12 +38,14 @@ export async function PATCH(req: Request) {
   if (typeof body?.query === "string") {
     return adminRequest(req, "quota-search", { query: body.query });
   }
-  if (!body || typeof body.studentId !== "string" || typeof body.units !== "number" ||
+  if (!body || typeof body.studentId !== "string" || (typeof body.units !== "number" && body.units !== null) ||
+      (body.expectedPersonalLimit !== undefined && typeof body.expectedPersonalLimit !== "boolean") ||
       typeof body.expectedLimit !== "number" || typeof body.month !== "string") {
     return Response.json({ error: "פרטי עדכון המכסה חסרים." }, { status: 400 });
   }
   return adminRequest(req, "quota-set-student", {
-    studentId: body.studentId, units: body.units, expectedLimit: body.expectedLimit, month: body.month, usageBasis: body.usageBasis,
+    studentId: body.studentId, units: body.units, expectedLimit: body.expectedLimit,
+    expectedPersonalLimit: body.expectedPersonalLimit, month: body.month, usageBasis: body.usageBasis,
   });
 }
 
