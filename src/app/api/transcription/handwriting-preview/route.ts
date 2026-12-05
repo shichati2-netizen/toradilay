@@ -7,6 +7,7 @@ import {
   scrapeFolder,
 } from "@/lib/server/drive";
 import { getLocalHandwritingFile } from "@/lib/server/drives";
+import { countDocumentCharacters } from "@/lib/document-character-count";
 
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function plainTextHtml(value: string): string {
+function plainTextHtml(value: string, characterCount?: number): string {
   const paragraphs = value
     .replace(/\r/g, "")
     .split(/\n+/)
@@ -29,7 +30,8 @@ function plainTextHtml(value: string): string {
   const content = paragraphs.length
     ? paragraphs.map((line) => "<p>" + escapeHtml(line) + "</p>").join("")
     : "<p>לא נמצא טקסט להצגה בקובץ.</p>";
-  return "<!doctype html><html lang='he' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#fff;color:#111}body{box-sizing:border-box;padding:10px 12px;font-family:Arial,sans-serif;font-size:15px;line-height:1.55;text-align:right;direction:rtl;overflow:hidden}main{margin:0;padding:0;overflow:hidden}p{margin:0 0 9px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><main>" + content + "</main></body></html>";
+  const metadata = characterCount === undefined ? "" : "<meta name='document-character-count' content='" + characterCount + "'>";
+  return "<!doctype html><html lang='he' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" + metadata + "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#fff;color:#111}body{box-sizing:border-box;padding:10px 12px;font-family:Arial,sans-serif;font-size:15px;line-height:1.55;text-align:right;direction:rtl;overflow:hidden}main{margin:0;padding:0;overflow:hidden}p{margin:0 0 9px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><main>" + content + "</main></body></html>";
 }
 
 async function getFileInfo(fileId: string, studentId: string) {
@@ -103,6 +105,7 @@ export async function GET(req: Request) {
     }
 
     let text: string;
+    let characterCount: number | undefined;
     if (
       file.mimeType === "application/vnd.google-apps.document" ||
       file.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
@@ -111,11 +114,12 @@ export async function GET(req: Request) {
       const mammoth = await import("mammoth");
       const result = await mammoth.extractRawText({ buffer: file.buffer });
       text = result.value || "";
+      characterCount = countDocumentCharacters(text);
     } else {
       text = "תצוגת טקסט אוטומטית לקובצי Word ישנים מסוג ‎.doc‎ אינה זמינה. אפשר להוריד את הקובץ ולפתוח אותו ב-Word.";
     }
 
-    return new Response(plainTextHtml(text), {
+    return new Response(plainTextHtml(text, characterCount), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "private, no-store",
