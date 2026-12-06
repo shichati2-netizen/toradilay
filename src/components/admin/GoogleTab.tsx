@@ -1,5 +1,7 @@
 "use client";
 
+import { useBackgroundSettingsSave } from "./settings-save";
+
 import { useRef, useState } from "react";
 import { CheckCircle2, ExternalLink, FileUp, FolderOpen, KeyRound, Loader2, Lock, PlugZap, Save, Trash2, XCircle } from "lucide-react";
 import type { GoogleAuthStatus, KioskConfig } from "@/lib/types";
@@ -27,6 +29,7 @@ export function GoogleTab({
   pin: string;
   onGoogleStatusChange?: (status: GoogleAuthStatus | null) => void;
 }) {
+  const runSave = useBackgroundSettingsSave();
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
   const [sheetTestBusy, setSheetTestBusy] = useState(false);
@@ -61,22 +64,23 @@ export function GoogleTab({
     setServiceAccountError(null);
     setServiceAccountMessage(null);
     try {
-      const response = await saveGoogleServiceAccountJsonApi(
-        pin,
-        clear ? { clear: true } : { json: serviceAccountJson },
-      );
-      if (!response.ok || !response.status) {
-        setServiceAccountError(response.error ?? "שמירת חשבון השירות נכשלה.");
-        return;
-      }
-      setServiceAccountEmail(response.status.serviceAccountEmail ?? null);
-      onGoogleStatusChange?.(response.status);
+      const status = await runSave(clear ? "הגדרת חשבון השירות הוסרה" : "חשבון השירות נשמר", async () => {
+        const response = await saveGoogleServiceAccountJsonApi(
+          pin, clear ? { clear: true } : { json: serviceAccountJson },
+        );
+        if (!response.ok || !response.status) throw new Error(response.error ?? "שמירת חשבון השירות נכשלה.");
+        return response.status;
+      });
+      setServiceAccountEmail(status.serviceAccountEmail ?? null);
+      onGoogleStatusChange?.(status);
       setServiceAccountJson("");
       setServiceAccountMessage(
         clear
           ? "ה-JSON שהוזן במסך זה הוסר. אם הוגדר חשבון שירות במשתני סביבה, הוא ימשיך להיות זמין."
           : "חשבון השירות נשמר מקומית וישמש כעדיפות לחיבור ל-Sheets.",
       );
+    } catch (err) {
+      setServiceAccountError(err instanceof Error ? err.message : "שמירת חשבון השירות נכשלה.");
     } finally {
       setSavingServiceAccount(false);
     }
