@@ -1,5 +1,7 @@
 "use client";
 
+import { useBackgroundSettingsSave } from "./settings-save";
+
 import { useEffect, useState } from "react";
 import { Check, CheckCircle2, FileUp, Loader2, Mail, PenLine, PlugZap, Save, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import type { TranscriptionSettings, TranscriptionSettingsInput } from "@/lib/types";
@@ -37,6 +39,7 @@ const EMPTY: TranscriptionSettings = {
 };
 
 export function TranscriptionTab({ pin }: { pin: string }) {
+  const runSave = useBackgroundSettingsSave();
   const [settings, setSettings] = useState<TranscriptionSettings>(EMPTY);
   const [appsScriptToken, setAppsScriptToken] = useState("");
   const [audioAllowedIdsText, setAudioAllowedIdsText] = useState("");
@@ -105,16 +108,21 @@ export function TranscriptionTab({ pin }: { pin: string }) {
       appsScriptToken: appsScriptToken || undefined,
       handwritingRootFolderId: settings.handwritingRootFolderId,
     };
-    const result = await saveTranscriptionSettingsApi(pin, input);
-    setSaving(false);
-    if (!result.ok || !result.settings) {
-      setError(result.error || "שמירת ההגדרות נכשלה.");
-      return;
+    try {
+      const updated = await runSave("הגדרות התמלול נשמרו", async () => {
+        const result = await saveTranscriptionSettingsApi(pin, input);
+        if (!result.ok || !result.settings) throw new Error(result.error || "שמירת ההגדרות נכשלה.");
+        return result.settings;
+      }, (result) => result.saveWarning);
+      setSettings(updated);
+      setAppsScriptToken("");
+      setSaved(true);
+      setError(updated.saveWarning || null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "שמירת ההגדרות נכשלה.");
+    } finally {
+      setSaving(false);
     }
-    setSettings(result.settings);
-    setAppsScriptToken("");
-    setSaved(true);
-    setError(result.settings.saveWarning || null);
   };
 
   const testScanConnection = async () => {
@@ -129,22 +137,23 @@ export function TranscriptionTab({ pin }: { pin: string }) {
     setError(null);
     setHandwritingDriveTest(null);
     try {
-      const result = await saveTranscriptionHandwritingDriveAccountApi(
-        pin,
-        clear ? { clear: true } : { json: handwritingDriveJson },
-      );
-      if (!result.ok || !result.settings) {
-        setError(result.error || "שמירת חשבון הגישה לכתב היד נכשלה.");
-        return;
-      }
+      const updated = await runSave(clear ? "חשבון הגישה לכתבי יד הוסר" : "חשבון הגישה לכתבי יד נשמר", async () => {
+        const result = await saveTranscriptionHandwritingDriveAccountApi(
+          pin, clear ? { clear: true } : { json: handwritingDriveJson },
+        );
+        if (!result.ok || !result.settings) throw new Error(result.error || "שמירת חשבון הגישה לכתב היד נכשלה.");
+        return result.settings;
+      });
       setSettings((current) => ({
         ...current,
-        handwritingDriveAccountConfigured: result.settings!.handwritingDriveAccountConfigured,
-        handwritingDriveAccountEmail: result.settings!.handwritingDriveAccountEmail,
+        handwritingDriveAccountConfigured: updated.handwritingDriveAccountConfigured,
+        handwritingDriveAccountEmail: updated.handwritingDriveAccountEmail,
       }));
       setHandwritingDriveJson("");
       setHandwritingDriveFileName("");
       setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "שמירת חשבון הגישה לכתב היד נכשלה.");
     } finally {
       setSavingHandwritingDrive(false);
     }
