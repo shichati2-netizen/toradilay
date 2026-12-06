@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CHARACTERS_PER_UNIT, type QuotaBalance, type QuotaStudentMatch, type QuotaUsageBasis } from "@/lib/usage-quotas";
+import { useBackgroundSettingsSave } from "./settings-save";
 
 const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
 const buttonClass = "shrink-0 rounded-lg border border-sky-400/30 bg-sky-900 px-4 py-2 font-bold text-sky-100 disabled:opacity-40";
@@ -9,6 +10,7 @@ const formatter = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 const unitsLabel = (characters: number) => formatter.format(characters / CHARACTERS_PER_UNIT);
 
 export function QuotaStudentEditor({ pin, monthLabel, basis }: { pin: string; monthLabel: string; basis: QuotaUsageBasis }) {
+  const runSave = useBackgroundSettingsSave();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ month: string; monthLabel: string; students: QuotaStudentMatch[] } | null>(null);
   const [selectedId, setSelectedId] = useState("");
@@ -53,16 +55,16 @@ export function QuotaStudentEditor({ pin, monthLabel, basis }: { pin: string; mo
     setFeedback("");
     setError("");
     try {
-      const result: { balance: QuotaBalance | null; limit: number; synced: boolean; hasPersonalLimit?: boolean } = await request({
+      const saved = reset ? "המכסה האישית הוסרה. מכסת ברירת המחדל חלה כעת על התלמיד." : "המכסה נשמרה.";
+      const result = await runSave<{ balance: QuotaBalance | null; limit: number; synced: boolean; hasPersonalLimit?: boolean }>(saved, () => request({
         studentId: student.id, month: results.month, expectedLimit: student.limit,
         expectedPersonalLimit: student.hasPersonalLimit, usageBasis: basis, units: reset ? null : Number(units),
-      });
+      }), (updated) => updated.synced ? undefined : "הדוח יתרענן בסנכרון הבא.");
       setResults({ ...results, students: results.students.map((entry) =>
         entry.id === selectedId ? {
           ...entry, limit: result.limit, balance: result.balance, hasPersonalLimit: result.hasPersonalLimit,
         } : entry) });
       setUnits(String(result.limit / CHARACTERS_PER_UNIT));
-      const saved = reset ? "המכסה האישית הוסרה. מכסת ברירת המחדל חלה כעת על התלמיד." : "המכסה נשמרה.";
       setFeedback(saved + (result.synced ? "" : " הדוח יתרענן בסנכרון הבא."));
     } catch (err) {
       setError(err instanceof Error ? err.message : "השמירה נכשלה.");
