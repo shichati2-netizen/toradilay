@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
@@ -39,6 +39,8 @@ import { QuotaTab } from "./QuotaTab";
 import { SetupTab } from "./SetupTab";
 import { StatsTab } from "./StatsTab";
 import { TranscriptionTab } from "./TranscriptionTab";
+import { SettingsSaveContext, type BackgroundSettingsSave } from "./settings-save";
+import type { ToastItem } from "../Toasts";
 
 type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup";
 
@@ -61,6 +63,7 @@ export function AdminPanel({
   onClose,
   onPreview,
   onSaved,
+  onSaveNotification,
   onShutdown,
 }: {
   open: boolean;
@@ -69,6 +72,7 @@ export function AdminPanel({
   /** תצוגה חיה של טיוטת ההגדרות (אפקטים), או null לחזרה להגדרות השמורות */
   onPreview: (c: KioskConfig | null) => void;
   onSaved: (c: KioskConfig) => void;
+  onSaveNotification: (toast: Omit<ToastItem, "id">) => void;
   onShutdown: () => void;
 }) {
   const { on } = useFx();
@@ -88,8 +92,30 @@ export function AdminPanel({
   const [savedWebhookUrl, setSavedWebhookUrl] = useState("");
   const [googleEmail, setGoogleEmail] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const saveActive = useRef(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  const runBackgroundSave: BackgroundSettingsSave = useCallback(async (successTitle, write, detail) => {
+    if (saveActive.current) throw new Error("שמירה כבר מתבצעת ברקע.");
+    saveActive.current = true;
+    setSaving(true);
+    try {
+      const result = await write();
+      onSaveNotification({ type: "success", title: successTitle, message: detail?.(result) });
+      return result;
+    } catch (error) {
+      onSaveNotification({
+        type: "error",
+        title: "השמירה נכשלה",
+        message: error instanceof Error ? error.message : "הפעולה נכשלה.",
+      });
+      throw error;
+    } finally {
+      saveActive.current = false;
+      setSaving(false);
+    }
+  }, [onSaveNotification]);
 
   // איפוס בכל פתיחה
   useEffect(() => {
@@ -165,7 +191,7 @@ export function AdminPanel({
   }, [onClose, onPreview]);
 
   const submitPin = useCallback(async () => {
-    if (!pinInput || checking) return;
+    if (!pinInput || checking || saveActive.current) return;
     setChecking(true);
     setPinError(null);
     const res = await adminLogin(pinInput);
@@ -182,27 +208,27 @@ export function AdminPanel({
 
   const handleSave = async () => {
     if (!pin || pinInvalid) return;
-    setSaving(true);
     setSaveError(null);
-    const res = await saveSettings(pin, draft, {
-      newPin: newPin || undefined,
-      sheetsWebhookUrl: webhookUrl.trim(),
-    });
-    setSaving(false);
-    if (res.ok && res.config) {
+    setSaved(false);
+    try {
+      const nextConfig = await runBackgroundSave("הגדרות העמדה נשמרו", async () => {
+        const result = await saveSettings(pin, draft, {
+          newPin: newPin || undefined,
+          sheetsWebhookUrl: webhookUrl.trim(),
+        });
+        if (!result.ok || !result.config) throw new Error(result.error ?? "השמירה נכשלה");
+        return result.config;
+      });
       playSound("success");
-      if (newPin) setPin(newPin);
+      if (newPin) setPin((current) => current === pin ? newPin : current);
       setNewPin("");
       setSavedWebhookUrl(webhookUrl.trim());
+      setDraft(nextConfig);
       setSaved(true);
-      onSaved(res.config);
-      setTimeout(() => {
-        setSaved(false);
-        onClose();
-      }, 700);
-    } else {
+      onSaved(nextConfig);
+    } catch (error) {
       playSound("error");
-      setSaveError(res.error ?? "השמירה נכשלה");
+      setSaveError(error instanceof Error ? error.message : "השמירה נכשלה");
     }
   };
 
@@ -217,6 +243,7 @@ export function AdminPanel({
   }, [open, close]);
 
   return (
+    <SettingsSaveContext.Provider value={runBackgroundSave}>
     <AnimatePresence>
       {open && (
         <motion.div
@@ -257,7 +284,9 @@ export function AdminPanel({
               </FxButton>
             </div>
 
-            {!pin ? (
+            {!pin && saving ? (
+              <p role="status" className="p-5 text-sm text-slate-200">השמירה מתבצעת ברקע. אפשר לסגור את החלונית.</p>
+            ) : !pin ? (
               <PinGate
                 value={pinInput}
                 onChange={setPinInput}
@@ -282,6 +311,7 @@ export function AdminPanel({
                       <button
                         key={t.id}
                         type="button"
+                        disabled={saving}
                         onClick={() => {
                           playSound("click");
                           setTab(t.id);
@@ -302,7 +332,7 @@ export function AdminPanel({
                   </nav>
 
                   {/* תוכן */}
-                  <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+                  <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-5">
                     {tab === "effects" && (
                       <EffectsTab effects={draft.effects} onChange={(effects) => update({ effects })} />
                     )}
@@ -347,13 +377,15 @@ export function AdminPanel({
                     )}
                     {tab === "stats" && <StatsTab pin={pin} />}
                     {tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}
-                  </div>
+                  </fieldset>
                 </div>
 
                 {/* שורת שמירה */}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-navy-950/50 px-5 py-3">
                   <div className="text-xs">
-                    {saveError ? (
+                    {saving ? (
+                      <span role="status" className="text-slate-200">השמירה מתבצעת ברקע. אפשר לסגור את החלונית.</span>
+                    ) : saveError ? (
                       <span className="font-bold text-red-300">{saveError}</span>
                     ) : dirty ? (
                       <span className="flex items-center gap-1.5 font-medium text-amber-300">
@@ -366,7 +398,7 @@ export function AdminPanel({
                   </div>
                   <div className="flex gap-2.5">
                     <FxButton variant="ghost" onClick={close} className="h-11 px-5 text-sm">
-                      {dirty ? "ביטול" : "סגירה"}
+                      {dirty && !saving ? "ביטול" : "סגירה"}
                     </FxButton>
                     <FxButton
                       variant="gold"
@@ -389,6 +421,7 @@ export function AdminPanel({
         </motion.div>
       )}
     </AnimatePresence>
+    </SettingsSaveContext.Provider>
   );
 }
 

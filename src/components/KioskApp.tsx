@@ -940,6 +940,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           onClose={() => setAdminOpen(false)}
           onPreview={setPreview}
           onSaved={handleSaved}
+          onSaveNotification={addToast}
           onShutdown={() => {
             setPreview(null);
             setAdminOpen(false);
