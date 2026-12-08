@@ -206,11 +206,6 @@ function processEmails() {
   }
 
   try {
-    // 1. חיבור לקובץ המאוחד וללשונית מיפוי תעודת זהות -> שם מלא.
-    const spreadsheet = getCombinedToraDeliaSpreadsheet_();
-    const sheet = getOrCreateHandwritingMappingTab_(spreadsheet);
-
-    // 2. חיבור לדרייב ותוויות Gmail
     const parentFolder = DriveApp.getFolderById(PARENT_FOLDER_ID);
     const labelProcessed = getOrCreateLabel(LABEL_PROCESSED);
     const labelNoWord = getOrCreateLabel(LABEL_NO_WORD);
@@ -231,7 +226,6 @@ function processEmails() {
     let noWordThreads = 0;
     let noIdThreads = 0;
     let savedFiles = 0;
-    let writtenRows = 0;
     let skippedNonWordFiles = 0;
 
     for (let t = 0; t < threads.length; t++) {
@@ -247,7 +241,7 @@ function processEmails() {
         const message = messages[m];
 
         // הודעות חוזרות ממודלי התמלול מטופלות בפונקציה נפרדת,
-        // כדי שלא ייכנסו בטעות למסלול הרישום הישן של קובצי Word.
+        // כדי שלא ייכנסו בטעות למסלול שמירת קובצי Word.
         if (isTranscriptionModelSender(message.getFrom())) {
           continue;
         }
@@ -301,29 +295,14 @@ function processEmails() {
 
           Logger.log('נמצא מספר זהות (9 ספרות) בשם הקובץ: ' + id);
 
-          // 2. חילוץ השם מתוך המייל
-          const rawPersonName = extractNameFromMessage(message);
-          const parsedName = splitEmailNameToFirstAndLast(rawPersonName);
-
-          Logger.log(
-            'חולץ מהמייל עבור ת.ז ' + id + ': שם פרטי="' +
-            parsedName.firstName + '", שם משפחה="' + parsedName.lastName + '"'
-          );
-
           try {
-            // 3. שמירת הקובץ בתיקייה בדרייב לפי 9 הספרות
+            // שמירת הקובץ בתיקייה בדרייב לפי 9 הספרות
             const destinationFolder = getOrCreateFolder(parentFolder, id);
             const created = saveAttachment(destinationFolder, wordFile);
 
             if (created) {
               savedFiles++;
               filesSavedInThread++;
-            }
-
-            // 4. שמירת הקשר בין תעודת הזהות לשם המלא בלשונית מיפוי כתב היד.
-            const wasWritten = appendToHandwritingMappingIfNotExists(sheet, parsedName.firstName, parsedName.lastName, id);
-            if (wasWritten) {
-              writtenRows++;
             }
 
           } catch (err) {
@@ -340,7 +319,7 @@ function processEmails() {
         Logger.log('השיחה סומנה "ללא קובץ וורד" ותדולג בריצות הבאות.');
 
       } else if (threadHasWordAttachments && filesSavedInThread > 0 && wordFilesMissingId === 0) {
-        // כל קובצי ה-Word זוהו, נשמרו ונרשמו בשיטס בהצלחה
+        // כל קובצי ה-Word זוהו ונשמרו בהצלחה
         thread.addLabel(labelProcessed);
         processedThreads++;
         Logger.log('השיחה סומנה "מעובד". נשמרו ' + filesSavedInThread + ' קבצים.');
@@ -364,7 +343,6 @@ function processEmails() {
     Logger.log('שיחות ללא קובץ Word: ' + noWordThreads);
     Logger.log('שיחות עם קובץ ללא 9 ספרות: ' + noIdThreads);
     Logger.log('קובצי Word שנשמרו בדרייב: ' + savedFiles);
-    Logger.log('שורות חדשות שנכתבו בשיטס: ' + writtenRows);
     Logger.log('קבצים שאינם Word ודולגו: ' + skippedNonWordFiles);
 
   } finally {
@@ -383,139 +361,6 @@ function extractIdFromFileName(fileName) {
   // חיפוש 9 ספרות ברצף
   const match = String(fileName).match(/\d{9}/);
   return match ? match[0] : null;
-}
-
-
-// ==================== כתיבה לגיליון Google Sheets ====================
-
-function appendToHandwritingMappingIfNotExists(sheet, firstName, lastName, id) {
-  const cleanId = String(id || '').replace(/\D/g, '');
-  const fullName = [String(firstName || '').trim(), String(lastName || '').trim()]
-    .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-  if (!/^\d{9}$/.test(cleanId) || !fullName) {
-    Logger.log('לא נשמר מיפוי: תעודת זהות או שם מלא חסרים עבור ' + id);
-    return false;
-  }
-
-  const lastRow = sheet.getLastRow();
-  if (lastRow >= 2) {
-    const existingRows = sheet.getRange(2, 1, lastRow - 1, 2).getDisplayValues();
-    for (let i = 0; i < existingRows.length; i++) {
-      if (String(existingRows[i][0] || '').replace(/\D/g, '') !== cleanId) continue;
-      const oldName = String(existingRows[i][1] || '').replace(/\s+/g, ' ').trim();
-      if (!oldName) {
-        sheet.getRange(i + 2, 2).setValue(fullName);
-        Logger.log('הושלם שם חסר עבור ת.ז ' + cleanId + ': ' + fullName);
-        return true;
-      }
-      if (oldName !== fullName) {
-        Logger.log('התנגשות מיפוי עבור ת.ז ' + cleanId + ': קיים "' + oldName + '" ונמצא "' + fullName + '". לא בוצע שינוי.');
-      } else {
-        Logger.log('ת.ז ' + cleanId + ' כבר ממופה ל-' + fullName + ' (לא נוספה שורה כפולה).');
-      }
-      return false;
-    }
-  }
-
-  sheet.appendRow([cleanId, fullName]);
-  Logger.log('נוסף מיפוי ת.ז לשם: [' + cleanId + ' -> ' + fullName + ']');
-  return true;
-}
-
-
-// ==================== חילוץ ופיצול שם מתוך המייל ====================
-
-function splitEmailNameToFirstAndLast(extractedName) {
-  if (!extractedName) {
-    return { firstName: '', lastName: '' };
-  }
-
-  const cleaned = cleanExtractedName(extractedName);
-  const parts = cleaned.split(/\s+/).filter(Boolean);
-
-  if (parts.length === 0) {
-    return { firstName: '', lastName: '' };
-  }
-
-  if (parts.length === 1) {
-    return { firstName: parts[0], lastName: '' };
-  }
-
-  // במייל סדר המילים הוא: שם משפחה ולאחריו שם פרטי
-  const lastName = parts[0];
-  const firstName = parts.slice(1).join(' ');
-
-  return {
-    firstName: firstName,
-    lastName: lastName
-  };
-}
-
-
-function extractNameFromMessage(message) {
-  const sources = [
-    message.getBody(),
-    message.getPlainBody(),
-    message.getSubject()
-  ];
-
-  for (let i = 0; i < sources.length; i++) {
-    const text = htmlToText(sources[i]);
-
-    const match = text.match(
-      /בתיקייה\s+של\s+(.+?)(?=\s*(?:,|;|[.!?]|ממש\s+כמו|כמו\s+בעבודה|$))/i
-    );
-
-    if (match && match[1]) {
-      const name = cleanExtractedName(match[1]);
-      if (name) {
-        return name;
-      }
-    }
-  }
-
-  return null;
-}
-
-
-function cleanExtractedName(value) {
-  return String(value || '')
-    // הסרת כותרות, תפקידים וכינויים
-    .replace(/^(מר|גב'|גברת|עו"ד|עו״ד|רו"ח|רו״ח|ד"ר|ד״ר|פרופ'|פרופסור|הרב)\s+/i, '')
-    // הסרת סוגריים ותוכנם
-    .replace(/\([^)]*\)/g, ' ')
-    .replace(/\[[^\]]*\]/g, ' ')
-    // הסרת מירכאות וגרשיים
-    .replace(/[\"'״׳“”‘’`]/g, '')
-    // מנקים סימני פיסוק שנשארו בקצוות
-    .replace(/^[.,;:!?—–־\s-]+|[.,;:!?—–־\s-]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-
-function htmlToText(value) {
-  return String(value || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<\s*br\b[^>]*>/gi, ' ')
-    .replace(/<\/(p|div|td|tr|li|h[1-6])\s*>/gi, ' ')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;|&#160;|&#xA0;/gi, ' ')
-    .replace(/&quot;/gi, '"')
-    .replace(/&apos;|&#39;/gi, "'")
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&#(\d+);/g, function (match, number) {
-      return String.fromCharCode(Number(number));
-    })
-    .replace(/&#x([0-9a-f]+);/gi, function (match, hex) {
-      return String.fromCharCode(parseInt(hex, 16));
-    })
-    .replace(/[\u200e\u200f\u00a0]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 

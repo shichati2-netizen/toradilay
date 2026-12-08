@@ -31,12 +31,12 @@ import { FxButton } from "./FxButton";
 import { Header } from "./Header";
 import { IdEntryScreen } from "./IdEntryScreen";
 import { PathLabel } from "./PathLabel";
+import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
 import { ScanModal } from "./ScanModal";
 import { ScannerHardwareDialog } from "./ScannerHardwareDialog";
 import { TranscriptionDialog } from "./TranscriptionDialog";
-import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { TorahLogo } from "./TorahLogo";
 import { Toasts, type ToastItem } from "./Toasts";
 import { AdminPanel } from "./admin/AdminPanel";
@@ -230,8 +230,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
       try {
         const access = await fetchTranscriptionAccess(id);
-        if (!access.enabled) {
-          setErrorMessage("לא ניתן לבדוק את הרשאות החשבון. אנא נסה שוב.");
+        if (!access.enabled || !access.allowed) {
+          setErrorMessage(access.error || "לא ניתן לבדוק את הרשאות החשבון. אנא נסה שוב.");
           return false;
         }
         const canOpenAudio = access.audioAllowed === true;
@@ -243,7 +243,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         const [audioResult, requests, handwritingResult] = await Promise.all([
           canOpenAudio ? searchStudent(id) : null,
           canOpenAudio ? fetchTranscriptionStatus(id) : [],
-          canOpenHandwriting ? fetchHandwritingFolderApi(id, { freshMapping: true }) : null,
+          canOpenHandwriting ? fetchHandwritingFolderApi(id, { freshMapping: !access.mappedStudentName }) : null,
         ]);
 
         const audioFolderExists = Boolean(audioResult?.found && audioResult?.folder);
@@ -259,20 +259,17 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         const needsNameAssociation = canOpenHandwriting && handwritingResult?.needsAssociation === true;
         const handwritingQuotaExceeded = handwritingResult?.quotaExceeded === true;
 
-        if (handwritingQuotaExceeded && !audioDocumentCount && !handwritingHasFiles) {
+        if (handwritingQuotaExceeded && !audioDocumentCount && !handwritingHasFiles && !access.mappedStudentName) {
           setHandwritingFiles([]);
           setHandwritingLoading(false);
-          setHandwritingAssociationOpen(false);
           setHandwritingError(null);
           setErrorMessage(null);
           return false;
         }
 
-        // An empty Drive folder can receive a first scan, and a missing name can be filled in the workspace.
-        if (!audioDocumentCount && !handwritingHasFiles && !handwritingWorkspaceExists && !needsNameAssociation) {
+        if (!audioDocumentCount && !handwritingHasFiles && !handwritingWorkspaceExists && !needsNameAssociation && !access.mappedStudentName) {
           setHandwritingFiles([]);
           setHandwritingLoading(false);
-          setHandwritingAssociationOpen(false);
           if (handwritingResult?.error) {
             setErrorMessage("לא ניתן לבדוק את תיקיית כתב היד: " + handwritingResult.error);
           } else if (handwritingResult?.folderMissing) {
@@ -283,7 +280,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           return false;
         }
 
-        const displayName = handwritingResult?.studentName || audioResult?.folder?.name || id;
+        const displayName = access.mappedStudentName || handwritingResult?.studentName || audioResult?.folder?.name || id;
         const folderForScreen = audioResult?.folder ?? { id: "student:" + id, name: displayName };
         setAudioAccessAllowed(canOpenAudio);
         setHandwritingAccessAllowed(canOpenHandwriting);
@@ -292,11 +289,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setHandwritingFiles(handwritingFiles);
         setHandwritingError(
           handwritingQuotaExceeded ? null : handwritingResult?.error ||
-          (needsNameAssociation
-            ? 'לא נמצא שיוך לתעודת הזהות. הזן שם מלא בלשונית "מיפוי תמלול כתב יד".'
-            : handwritingResult?.folderMissing
-              ? handwritingResult.message || "תיקיית כתב היד עדיין לא נמצאה."
-              : null),
+          (needsNameAssociation ? (handwritingResult.message || "יש להזין שם מלא לשיוך תיקיית כתב היד.") : handwritingResult?.folderMissing
+            ? handwritingResult.message || "תיקיית כתב היד עדיין לא נמצאה."
+            : null),
         );
         setHandwritingLoading(false);
         setTranscriptionKind(null);
@@ -857,7 +852,6 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                   errorMessage={errorMessage}
                   onClearError={() => setErrorMessage(null)}
                   keyboardEnabled={!adminOpen && !exitOpen && !registerOpen && !handwritingAssociationOpen && !isShutDown}
-                  onOpenRegistration={openRegistration}
                 />
               </ScreenFrame>
             ) : (

@@ -347,16 +347,8 @@ export function AdminPanel({
                         }
                       />
                     )}
-                    {tab === "registration" && (
-                      <RegistrationTab
-                        draft={draft}
-                        update={update}
-                        pin={pin}
-                        webhookUrl={webhookUrl}
-                        setWebhookUrl={setWebhookUrl}
-                        googleAccountEmail={googleEmail}
-                        onOpenGoogleTab={() => setTab("google")}
-                      />
+                    {tab === "registration" && pin && (
+                      <RegistrationTab draft={draft} update={update} pin={pin} />
                     )}
                     {tab === "transcription" && pin && <TranscriptionTab pin={pin} />}
                     {tab === "scanner" && (
