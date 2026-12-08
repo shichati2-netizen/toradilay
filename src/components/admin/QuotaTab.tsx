@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { CHARACTERS_PER_UNIT, type QuotaSettings, type QuotaUsageBasis } from "@/lib/usage-quotas";
 import { QuotaStudentEditor } from "./QuotaStudentEditor";
+import { useBackgroundSettingsSave } from "./settings-save";
 
 const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
 const buttonClass = "rounded-lg border border-sky-400/30 bg-sky-900 px-4 py-2 font-bold text-sky-100 disabled:opacity-40";
 
 export function QuotaTab({ pin }: { pin: string }) {
+  const runSave = useBackgroundSettingsSave();
   const [savedBasis, setSavedBasis] = useState<QuotaUsageBasis>("characters");
   const [settings, setSettings] = useState<QuotaSettings | null>(null);
   const [reportId, setReportId] = useState<string | null>(null);
@@ -47,22 +49,26 @@ export function QuotaTab({ pin }: { pin: string }) {
     setFeedback("");
     setBusy(true);
     try {
-      const response = await fetch("/api/usage-quotas", {
-        method,
-        headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
-        body: method === "PUT" ? JSON.stringify({
-          ...settings, alerts: thresholds.split(/[,\s]+/).filter(Boolean).map(Number),
-        }) : undefined,
+      const title = method === "PUT" ? "המכסות נשמרו." : "דוחות השימוש עודכנו.";
+      const result = await runSave(title, async () => {
+        const response = await fetch("/api/usage-quotas", {
+          method,
+          headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
+          body: method === "PUT" ? JSON.stringify({
+            ...settings, alerts: thresholds.split(/[,\s]+/).filter(Boolean).map(Number),
+          }) : undefined,
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "הפעולה נכשלה.");
+        return data;
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "הפעולה נכשלה.");
       if (result.settings) {
         setSettings(result.settings);
         setSavedBasis(result.settings.usageBasis ?? "characters");
       }
       setReportId(result.reportId ?? null);
       setSettingsUrl(result.settingsUrl ?? null);
-      setFeedback(method === "PUT" ? "המכסות נשמרו." : "דוחות השימוש עודכנו.");
+      setFeedback(title);
     } catch (err) {
       setError(err instanceof Error ? err.message : "הפעולה נכשלה.");
     } finally {
@@ -76,16 +82,19 @@ export function QuotaTab({ pin }: { pin: string }) {
     setFeedback("");
     setBusy(true);
     try {
-      const response = await fetch("/api/usage-quotas", {
-        method: "PATCH",
-        headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
-        body: JSON.stringify({ recipients: recipientText, expectedRecipients: recipients }),
+      const result = await runSave("נמעני ההתראות נשמרו בשיטס.", async () => {
+        const response = await fetch("/api/usage-quotas", {
+          method: "PATCH",
+          headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
+          body: JSON.stringify({ recipients: recipientText, expectedRecipients: recipients }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "שמירת הנמענים נכשלה.");
+        if (!Array.isArray(data.recipients)) throw new Error("יש לעדכן את פריסת Apps Script לשמירת נמענים מהתוכנה.");
+        return data.recipients as string[];
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "שמירת הנמענים נכשלה.");
-      if (!Array.isArray(result.recipients)) throw new Error("יש לעדכן את פריסת Apps Script לשמירת נמענים מהתוכנה.");
-      setRecipients(result.recipients);
-      setRecipientText(result.recipients.join("\n"));
+      setRecipients(result);
+      setRecipientText(result.join("\n"));
       setFeedback("נמעני ההתראות נשמרו בשיטס.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "שמירת הנמענים נכשלה.");

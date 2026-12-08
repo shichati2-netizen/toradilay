@@ -23,7 +23,7 @@ REQUIRED = {
 }
 
 
-def package_update(previous_zip, app, output, previous_version, version, *, delta_only=False):
+def get_installed_files(app, version):
     installed_files = {
         file.relative_to(app).as_posix(): file
         for file in sorted(app.rglob("*")) if file.is_file()
@@ -34,9 +34,21 @@ def package_update(previous_zip, app, output, previous_version, version, *, delt
     if json.loads(installed_files[PACKAGE_JSON].read_bytes())["version"] != version:
         raise ValueError("The unpacked application has the wrong version.")
 
+    return installed_files
+
+
+def package_full(installed_files, output, version):
+    output.mkdir(parents=True, exist_ok=True)
+    full_path = output / f"Kinyan-Daat-Windows-v{version}.zip"
+    with ZipFile(full_path, "x", compression=ZIP_DEFLATED) as full:
+        for name, file in installed_files.items():
+            full.write(file, name)
+    print(f"{full_path.name}: {len(installed_files)} files, {full_path.stat().st_size} bytes")
+
+
+def package_update(previous_zip, installed_files, output, previous_version, version):
     output.mkdir(parents=True, exist_ok=True)
     delta_path = output / f"Kinyan-Daat-Update-v{previous_version}-to-v{version}.zip"
-    full_path = output / f"Kinyan-Daat-Windows-v{version}.zip"
 
     with ZipFile(previous_zip) as previous:
         previous_files = {
@@ -68,24 +80,26 @@ def package_update(previous_zip, app, output, previous_version, version, *, delt
                 delta.write(installed_files[name], name)
         print(f"{delta_path.name}: {len(changed)} new or changed files, {len(removed)} removals, {delta_path.stat().st_size} bytes")
 
-    if delta_only:
-        return
-    with ZipFile(full_path, "x", compression=ZIP_DEFLATED) as full:
-        for name, file in installed_files.items():
-            full.write(file, name)
-    print(f"{full_path.name}: {len(installed_files)} files, {full_path.stat().st_size} bytes")
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Create the incremental update and full Windows portable ZIPs.")
-    parser.add_argument("--previous-zip", type=Path, required=True)
+    parser.add_argument("--previous-zip", type=Path)
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--previous-version", required=True)
+    parser.add_argument("--previous-version")
     parser.add_argument("--version", required=True)
-    parser.add_argument("--delta-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--delta-only", action="store_true")
+    mode.add_argument("--full-only", action="store_true")
     args = parser.parse_args()
+    if not args.full_only and (args.previous_zip is None or args.previous_version is None):
+        parser.error("--previous-zip and --previous-version are required when packaging an update.")
     for candidate in (args.previous_version, args.version):
-        if not re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}-\d{1,5}", candidate):
+        if candidate is not None and not re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}-\d{1,5}", candidate):
             parser.error("Invalid application version.")
-    package_update(args.previous_zip, args.app, args.output, args.previous_version, args.version, delta_only=args.delta_only)
+
+    installed_files = get_installed_files(args.app, args.version)
+    if not args.full_only:
+        package_update(args.previous_zip, installed_files, args.output, args.previous_version, args.version)
+    if not args.delta_only:
+        package_full(installed_files, args.output, args.version)

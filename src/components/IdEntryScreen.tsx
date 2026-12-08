@@ -8,12 +8,10 @@ import {
   Printer,
   ShieldCheck,
   Usb,
-  UserPlus,
 } from "lucide-react";
 import type { KioskConfig } from "@/lib/types";
 import { useFx } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
-import { FxButton } from "./FxButton";
 import { NumericKeypad } from "./NumericKeypad";
 import { SegmentedIdInput } from "./SegmentedIdInput";
 import { TorahLogo } from "./TorahLogo";
@@ -41,7 +39,6 @@ export function IdEntryScreen({
   errorMessage,
   onClearError,
   keyboardEnabled,
-  onOpenRegistration,
 }: {
   config: KioskConfig;
   onSearch: (id: string) => Promise<boolean>;
@@ -50,7 +47,6 @@ export function IdEntryScreen({
   onClearError: () => void;
   /** false כשחלון כלשהו פתוח — ההקלדה הגלובלית מושהית */
   keyboardEnabled: boolean;
-  onOpenRegistration?: (currentId: string) => void;
 }) {
   const { on } = useFx();
   const [value, setValue] = useState("");
@@ -220,8 +216,6 @@ export function IdEntryScreen({
     return () => window.removeEventListener("kiosk:set-id", onSetId);
   }, [update]);
 
-  const showRegistration = config.registrationEnabled && Boolean(onOpenRegistration);
-
   return (
     <div className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-8 px-4 py-4 lg:grid-cols-[1.05fr_minmax(420px,480px)] lg:gap-14">
       {/* ברכה והוראות (מסכים רחבים) */}
@@ -311,16 +305,6 @@ export function IdEntryScreen({
                 <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-300" />
                 <span className="font-medium leading-snug">{errorMessage}</span>
               </div>
-              {showRegistration && (
-                <FxButton
-                  variant="ghost"
-                  onClick={() => onOpenRegistration?.(valueRef.current)}
-                  className="h-10 self-start !border-red-300/40 !bg-white/[0.07] px-3 text-xs text-red-50 hover:!bg-white/[0.14]"
-                >
-                  <UserPlus className="h-4 w-4 text-red-200" />
-                  לא רשום עדיין בישיבה? לחץ כאן לרישום תלמיד
-                </FxButton>
-              )}
             </div>
           )}
         </div>
@@ -333,18 +317,6 @@ export function IdEntryScreen({
           disabled={isLoading}
         />
 
-        {showRegistration && (
-          <div className="mt-4 border-t border-white/10 pt-3.5">
-            <FxButton
-              variant="ghost"
-              onClick={() => onOpenRegistration?.(valueRef.current)}
-              className="group h-12 w-full text-sm hover:!border-emerald-400/50 hover:!bg-emerald-400/10"
-            >
-              <UserPlus className="h-[18px] w-[18px] text-emerald-300 transition-transform group-hover:scale-110" />
-              רישום תלמיד חדש בגיליון הישיבה
-            </FxButton>
-          </div>
-        )}
       </section>
     </div>
   );

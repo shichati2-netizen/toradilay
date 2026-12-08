@@ -31,6 +31,7 @@ import { signInWithGoogleForDrive } from "@/lib/client/google-firebase-auth";
 import { playSound } from "@/lib/client/sound";
 import { FxButton } from "../FxButton";
 import { Field, SectionCard, inputClass } from "./ui";
+import { useBackgroundSettingsSave } from "./settings-save";
 
 function GoogleLogoSvg() {
   return (
@@ -62,6 +63,7 @@ export function GoogleAccountCard({
   pin: string;
   onStatusChange?: (status: GoogleAuthStatus | null) => void;
 }) {
+  const runSave = useBackgroundSettingsSave();
   const [status, setStatus] = useState<GoogleAuthStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [clientId, setClientId] = useState("");
@@ -177,22 +179,27 @@ export function GoogleAccountCard({
     };
   }, [reloadStatus, waitingPopup]);
 
+  const persistStatus = (title: string, write: () => ReturnType<typeof saveGoogleClientApi>, fallback: string) =>
+    runSave(title, async () => {
+      const result = await write();
+      if (!result.ok || !result.status) throw new Error(result.error ?? fallback);
+      return result.status;
+    });
+
   const handleUploadJson = async (file: File) => {
     setError(null);
     setInfoMsg(null);
     setBusy(true);
     try {
-      const text = await file.text();
-      const res = await saveGoogleClientApi(pin, { clientSecretJson: text });
-      if (!res.ok || !res.status) {
-        playSound("error");
-        setError(res.error ?? "קובץ ה-JSON אינו תקין");
-        return;
-      }
+      const status = await persistStatus("מפתחות Google נשמרו",
+        async () => saveGoogleClientApi(pin, { clientSecretJson: await file.text() }), "קובץ ה-JSON אינו תקין");
       playSound("success");
-      applyStatus(res.status, true);
+      applyStatus(status, true);
       setShowCreds(false);
       setInfoMsg("קובץ המפתחות נטען ונשמר בהצלחה! כעת לחץ על 'התחבר עם חשבון Google'.");
+    } catch (err) {
+      playSound("error");
+      setError(err instanceof Error ? err.message : "השמירה נכשלה");
     } finally {
       setBusy(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -203,21 +210,22 @@ export function GoogleAccountCard({
     setError(null);
     setInfoMsg(null);
     setBusy(true);
-    const res = await saveGoogleClientApi(pin, {
-      clientId: clientId.trim(),
-      clientSecret: clientSecret.trim(),
-      clientType,
-    });
-    setBusy(false);
-    if (!res.ok || !res.status) {
+    try {
+      const status = await persistStatus("מפתחות Google נשמרו", () => saveGoogleClientApi(pin, {
+        clientId: clientId.trim(),
+        clientSecret: clientSecret.trim(),
+        clientType,
+      }), "השמירה נכשלה");
+      playSound("success");
+      applyStatus(status, true);
+      setShowCreds(false);
+      setInfoMsg("מפתחות ה-OAuth נשמרו במסד הנתונים.");
+    } catch (err) {
       playSound("error");
-      setError(res.error ?? "השמירה נכשלה");
-      return;
+      setError(err instanceof Error ? err.message : "השמירה נכשלה");
+    } finally {
+      setBusy(false);
     }
-    playSound("success");
-    applyStatus(res.status, true);
-    setShowCreds(false);
-    setInfoMsg("מפתחות ה-OAuth נשמרו במסד הנתונים.");
   };
 
   const handleConnectClick = async () => {
@@ -230,14 +238,10 @@ export function GoogleAccountCard({
     if (!status?.oauthClient.configured) {
       try {
         const { accessToken } = await signInWithGoogleForDrive();
-        const result = await saveGoogleFirebaseTokenApi(pin, accessToken);
+        const status = await persistStatus("החיבור ל-Google נשמר",
+          () => saveGoogleFirebaseTokenApi(pin, accessToken), "לא ניתן לשמור את חיבור Google");
         setBusy(false);
-        if (!result.ok || !result.status) {
-          playSound("error");
-          setError(result.error ?? "לא ניתן לשמור את חיבור Google");
-          return;
-        }
-        applyStatus(result.status, false);
+        applyStatus(status, false);
         setShowCreds(false);
         setInfoMsg("החיבור ל-Google הצליח. ההרשאה זמנית; לאחר שתפוג אפשר להתחבר שוב באותה לחיצה.");
         playSound("success");
@@ -307,31 +311,34 @@ export function GoogleAccountCard({
     if (!manualInput.trim()) return;
     setError(null);
     setBusy(true);
-    const res = await completeGoogleLoginManualApi(pin, manualInput.trim(), origin);
-    setBusy(false);
-    if (!res.ok || !res.status) {
+    try {
+      const status = await persistStatus("החיבור ל-Google נשמר",
+        () => completeGoogleLoginManualApi(pin, manualInput.trim(), origin), "השלמת החיבור נכשלה");
+      playSound("success");
+      applyStatus(status, false);
+      setManualInput("");
+      setShowManualPaste(false);
+      setWaitingPopup(false);
+    } catch (err) {
       playSound("error");
-      setError(res.error ?? "השלמת החיבור נכשלה");
-      return;
+      setError(err instanceof Error ? err.message : "השלמת החיבור נכשלה");
+    } finally {
+      setBusy(false);
     }
-    playSound("success");
-    applyStatus(res.status, false);
-    setManualInput("");
-    setShowManualPaste(false);
-    setWaitingPopup(false);
   };
 
   const handleDisconnect = async () => {
     setError(null);
     setInfoMsg(null);
     setBusy(true);
-    const res = await disconnectGoogleAccountApi(pin);
-    setBusy(false);
-    if (res.ok && res.status) {
+    try {
+      const status = await persistStatus("חשבון Google נותק", () => disconnectGoogleAccountApi(pin), "הניתוק נכשל");
       playSound("click");
-      applyStatus(res.status, false);
-    } else {
-      setError(res.error ?? "הניתוק נכשל");
+      applyStatus(status, false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "הניתוק נכשל");
+    } finally {
+      setBusy(false);
     }
   };
 

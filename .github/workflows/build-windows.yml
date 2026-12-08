@@ -225,7 +225,7 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         run: npx electron-builder --win --x64 --dir --publish never
 
-      - name: Create incremental update and full portable ZIPs
+      - name: Create incremental update ZIPs
         if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         shell: pwsh
         env:
@@ -249,7 +249,7 @@ jobs:
           $baseZip = Join-Path $env:RUNNER_TEMP $previous.Asset
           gh release download $previous.Tag --repo "${{ github.repository }}" --pattern $previous.Asset --output $baseZip --clobber
           if ($LASTEXITCODE -ne 0) { throw "Unable to download the previous Windows ZIP." }
-          python scripts/package-portable-update.py --previous-zip $baseZip --app dist-electron/win-unpacked --output dist-electron --previous-version $previous.Version --version $version
+          python scripts/package-portable-update.py --previous-zip $baseZip --app dist-electron/win-unpacked --output dist-electron --previous-version $previous.Version --version $version --delta-only
           if ($LASTEXITCODE -ne 0) { throw "Portable packaging failed." }
           $legacyVersion = '1.0.563-1'
           $updateBases = $previous.Version
@@ -264,14 +264,29 @@ jobs:
           }
           "UPDATE_BASE_VERSION=$updateBases" >> $env:GITHUB_ENV
 
-      - name: Upload Windows ZIP artifacts
+      - name: Upload Windows update ZIPs
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kinyan-Daat-Windows-Updates-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+          path: dist-electron/Kinyan-Daat-Update-v*-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create the full portable ZIP
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
+        shell: pwsh
+        run: |
+          $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
+          python scripts/package-portable-update.py --app dist-electron/win-unpacked --output dist-electron --version $version --full-only
+          if ($LASTEXITCODE -ne 0) { throw "Full portable packaging failed." }
+
+      - name: Upload full Windows ZIP
         if: (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
         uses: actions/upload-artifact@v4
         with:
           name: Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
-          path: |
-            dist-electron/Kinyan-Daat-Update-v*-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
-            dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          path: dist-electron/Kinyan-Daat-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
           if-no-files-found: error
           retention-days: 30
 

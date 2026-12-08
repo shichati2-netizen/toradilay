@@ -73,7 +73,7 @@ export interface KioskConfig {
   scannerNewEnabled: boolean;
   scannerProofreadEnabled: boolean;
   /** רישום תלמידים חדשים לגיליון Google Sheets מתוך העמדה */
-  registrationEnabled: boolean;
+  studentLoginRestricted: boolean;
   /** מזהה גיליון Google Sheets לרישום תלמידים */
   spreadsheetId: string;
   /** מזהה נפרד של גיליון Google Sheets שמכיל קודים אישיים */
