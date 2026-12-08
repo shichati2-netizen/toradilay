@@ -31,6 +31,7 @@ import { FxButton } from "./FxButton";
 import { Header } from "./Header";
 import { IdEntryScreen } from "./IdEntryScreen";
 import { PathLabel } from "./PathLabel";
+import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
 import { ScanModal } from "./ScanModal";
@@ -167,6 +168,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
   const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
+  const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
   const [handwritingFiles, setHandwritingFiles] = useState<TranscriptionDriveFile[]>([]);
   const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
   const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
@@ -254,6 +256,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         const handwritingWorkspaceExists = Boolean(
           handwritingResult?.folderId && (!canOpenAudio || !handwritingResult.folderId.startsWith("local:")),
         );
+        const needsNameAssociation = canOpenHandwriting && handwritingResult?.needsAssociation === true;
         const handwritingQuotaExceeded = handwritingResult?.quotaExceeded === true;
 
         if (handwritingQuotaExceeded && !audioDocumentCount && !handwritingHasFiles && !access.mappedStudentName) {
@@ -264,7 +267,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           return false;
         }
 
-        if (!audioDocumentCount && !handwritingHasFiles && !handwritingWorkspaceExists && !access.mappedStudentName) {
+        if (!audioDocumentCount && !handwritingHasFiles && !handwritingWorkspaceExists && !needsNameAssociation && !access.mappedStudentName) {
           setHandwritingFiles([]);
           setHandwritingLoading(false);
           if (handwritingResult?.error) {
@@ -286,7 +289,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setHandwritingFiles(handwritingFiles);
         setHandwritingError(
           handwritingQuotaExceeded ? null : handwritingResult?.error ||
-          (handwritingResult?.folderMissing
+          (needsNameAssociation ? (handwritingResult.message || "יש להזין שם מלא לשיוך תיקיית כתב היד.") : handwritingResult?.folderMissing
             ? handwritingResult.message || "תיקיית כתב היד עדיין לא נמצאה."
             : null),
         );
@@ -300,6 +303,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setCopiedIds(new Set());
         setPrintedIds(new Set());
         setView("student-files");
+        setHandwritingAssociationOpen(needsNameAssociation);
 
         playSound("found");
         return true;
@@ -443,6 +447,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         addToast({ type: "error", title: "חריגה ממכסת Google", message: "לא ניתן לטעון כעת את מסמכי התלמיד. נסה שוב מאוחר יותר." });
         return;
       }
+      if (folderResult.needsAssociation) {
+        setHandwritingAssociationOpen(true);
+        return;
+      }
       if (folderResult.error || folderResult.folderMissing || !folderResult.files?.length) {
         const message = folderResult.error || folderResult.message || "לא נמצאו מסמכים קיימים בתיקיית התלמיד.";
         setHandwritingError(message);
@@ -470,6 +478,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         // Detailed quota event is available only in Settings diagnostics.
         return;
       }
+      if (result.needsAssociation) {
+        setHandwritingAssociationOpen(true);
+        return;
+      }
       if (result.error) {
         setHandwritingError(result.error);
         return;
@@ -487,6 +499,17 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     }
   }, [studentId]);
 
+  const handleHandwritingAssociationSaved = useCallback((result: {
+    studentName?: string;
+    files?: TranscriptionDriveFile[];
+    folderMissing?: boolean;
+    message?: string;
+  }) => {
+    if (result.studentName) setStudentName(result.studentName);
+    setHandwritingFiles(result.files ?? []);
+    setHandwritingError(result.folderMissing ? (result.message || "תיקיית כתב היד עדיין לא נמצאה.") : null);
+  }, []);
+
   const handleBack = useCallback(() => {
     const wasSending = activeScanSend.current === scanSession.current;
     scanSession.current++;
@@ -497,6 +520,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setFiles([]);
     setPendingTranscriptions(0);
     setTranscriptionKind(null);
+    setHandwritingAssociationOpen(false);
     setHandwritingFiles([]);
     if (scannerFiles && !wasSending) void discardStagedScanApi(studentId, scannerFiles);
     setScannerFiles(null);
@@ -753,7 +777,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const glassRadius = 5 + (effects.glassShape / 100) * 19;
   const gel = effects.glassGel / 100;
   const busy =
-    printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingLoading || scannerBusy || submittingScan;
+    printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
 
   return (
     <FxProvider effects={effects}>
@@ -827,7 +851,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                   isLoading={isLoading}
                   errorMessage={errorMessage}
                   onClearError={() => setErrorMessage(null)}
-                  keyboardEnabled={!adminOpen && !exitOpen && !registerOpen && !isShutDown}
+                  keyboardEnabled={!adminOpen && !exitOpen && !registerOpen && !handwritingAssociationOpen && !isShutDown}
                 />
               </ScreenFrame>
             ) : (
@@ -940,6 +964,13 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           />
         )}
 
+
+        <HandwritingAssociationDialog
+          open={handwritingAssociationOpen}
+          studentId={studentId}
+          onClose={() => setHandwritingAssociationOpen(false)}
+          onSaved={handleHandwritingAssociationSaved}
+        />
 
         {(scanConfirmation || (submittingScan && !scanSendingInBackground)) && (
           <ScanModal

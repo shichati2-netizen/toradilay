@@ -1,5 +1,6 @@
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import {
+  addStudentToHandwritingMapping,
   getHandwritingNameForStudent,
   parseHandwritingMappingName,
   isGoogleSheetsQuotaError,
@@ -132,9 +133,11 @@ export async function GET(req: Request) {
 
     if (!fullName) {
       return Response.json({
-        needsAssociation: false,
-        folderMissing: true,
-        message: 'תעודת הזהות אינה משויכת לשם בלשונית "מיפוי תמלול כתב יד". יש לפנות למנהל העמדה.',
+        needsAssociation: !access.config.studentLoginRestricted,
+        folderMissing: access.config.studentLoginRestricted,
+        message: access.config.studentLoginRestricted
+          ? "תעודת הזהות אינה משויכת לשם. יש לפנות למנהל העמדה."
+          : "יש להזין שם מלא כפי שהוא מופיע בשם תיקיית הסריקות.",
       } satisfies HandwritingFolderResult);
     }
 
@@ -145,5 +148,40 @@ export async function GET(req: Request) {
     const message = error instanceof Error ? error.message : "לא ניתן לטעון את תיקיית כתב היד.";
     console.error("[transcription/handwriting-folder] lookup failed:", message);
     return Response.json({ error: message }, { status: 502 });
+  }
+}
+
+
+export async function POST(req: Request) {
+  const body = await req.json().catch(() => null) as { studentId?: string; fullName?: string } | null;
+  const studentId = cleanStudentId(body?.studentId);
+  const access = await getFolderSettings(studentId);
+  if (!access.ok) return access.response;
+  if (access.config.studentLoginRestricted) {
+    return Response.json({ ok: false, error: "רק מנהל העמדה יכול לשייך שם לתעודת זהות." }, { status: 403 });
+  }
+
+  const fullName = parseHandwritingMappingName(body?.fullName);
+  if (!fullName) return Response.json({ ok: false, error: "יש להזין שם פרטי ושם משפחה." }, { status: 400 });
+
+  try {
+    try {
+      const result = await addStudentToHandwritingMapping(studentId, fullName, { selfAssociation: true });
+      if (!result.ok) return Response.json({ ok: false, error: result.error }, { status: result.status });
+    } catch (error) {
+      if (!access.config.localHandwritingSearchEnabled) throw error;
+      console.warn("[transcription/handwriting-folder] local-only association was not persisted:", error);
+    }
+
+    if (access.config.localHandwritingSearchEnabled) {
+      const files = searchLocalHandwritingFolder(access.config.localHandwritingSearchPath, fullName);
+      return Response.json({ ok: true, needsAssociation: false, studentName: fullName, folderId: "local:" + fullName, files });
+    }
+    const result = await resolveFolderResult(fullName, access.config.transcriptionHandwritingRootFolderId);
+    return Response.json({ ok: true, ...result });
+  } catch (error) {
+    if (isGoogleSheetsQuotaError(error)) return Response.json({ ok: false, quotaExceeded: true }, { status: 503 });
+    console.error("[transcription/handwriting-folder] association failed:", error);
+    return Response.json({ ok: false, error: "לא ניתן לשמור את השיוך כרגע. נסה שוב מאוחר יותר." }, { status: 502 });
   }
 }

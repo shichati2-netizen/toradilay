@@ -981,10 +981,17 @@ export function parseHandwritingMappingName(value: unknown): string | null {
 
 type MappingWriteResult =
   | { ok: true; alreadyExists: boolean }
-  | { ok: false; error: string };
+  | { ok: false; status: 403 | 409; error: string };
 
-export function addStudentToHandwritingMapping(studentId: string, fullName: string): Promise<MappingWriteResult> {
+export function addStudentToHandwritingMapping(
+  studentId: string,
+  fullName: string,
+  { selfAssociation = false } = {},
+): Promise<MappingWriteResult> {
   const save = async (): Promise<MappingWriteResult> => {
+    if (selfAssociation && (await getStoredConfig()).studentLoginRestricted) {
+      return { ok: false, status: 403, error: "רק מנהל העמדה יכול לשייך שם לתעודת זהות." };
+    }
     const { key, snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });
     const normalizedName = normalizePersonName(fullName);
     let blankRow = 0;
@@ -998,10 +1005,10 @@ export function addStudentToHandwritingMapping(studentId: string, fullName: stri
           continue;
         }
         if (normalizePersonName(rowName) === normalizedName) return { ok: true, alreadyExists: true };
-        return { ok: false, error: "תעודת הזהות כבר משויכת לשם אחר. אפשר לתקן את השיוך בגיליון." };
+        return { ok: false, status: 409, error: "תעודת הזהות כבר משויכת לשם אחר. אפשר לתקן את השיוך בגיליון." };
       }
       if (rowName && normalizePersonName(rowName) === normalizedName) {
-        return { ok: false, error: "השם כבר משויך לתעודת זהות אחרת. יש לבדוק את המיפוי בגיליון." };
+        return { ok: false, status: 409, error: "השם כבר משויך לתעודת זהות אחרת. יש לבדוק את המיפוי בגיליון." };
       }
     }
 

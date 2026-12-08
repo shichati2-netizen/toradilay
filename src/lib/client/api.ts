@@ -573,6 +573,47 @@ export async function startScannerIntakeApi(studentId: string): Promise<{
   }
 }
 
+export async function saveHandwritingAssociationApi(
+  studentId: string,
+  fullName: string,
+): Promise<{
+  ok: boolean;
+  folderId?: string;
+  files?: TranscriptionDriveFile[];
+  folderMissing?: boolean;
+  message?: string;
+  error?: string;
+  quotaExceeded?: boolean;
+}> {
+  try {
+    const res = await fetch("/api/transcription/handwriting-folder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ studentId, fullName }),
+    });
+    const data = await json<{
+      ok?: boolean;
+      folderId?: string;
+      files?: TranscriptionDriveFile[];
+      folderMissing?: boolean;
+      message?: string;
+      error?: string;
+      quotaExceeded?: boolean;
+    }>(res);
+    return {
+      ok: res.ok && data.ok === true,
+      quotaExceeded: data.quotaExceeded,
+      folderId: data.folderId,
+      files: data.files ?? [],
+      folderMissing: data.folderMissing,
+      message: data.message,
+      error: data.error,
+    };
+  } catch {
+    return { ok: false, error: "שגיאת תקשורת בשמירת השיוך." };
+  }
+}
+
 export async function fetchTranscriptionStatus(studentId: string): Promise<TranscriptionStatusItem[]> {
   try {
     const res = await fetch("/api/transcription/status?studentId=" + encodeURIComponent(studentId), { cache: "no-store" });

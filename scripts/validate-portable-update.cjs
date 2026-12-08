@@ -158,7 +158,7 @@ async function verify(incremental) {
     console.log(`${incremental ? "Incremental" : "Full"} update download, installer handoff and rollback passed.`);
   } finally {
     // The detached installer may still be exiting after it removes its staging folder.
-    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 }
 

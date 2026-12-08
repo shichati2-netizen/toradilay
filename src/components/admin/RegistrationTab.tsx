@@ -48,7 +48,7 @@ export function RegistrationTab({
     <div className="space-y-4">
       <ToggleRow
         title="הגבלת הכניסה לעמדה לתעודות זהות מורשות"
-        description='כשהמתג מופעל, הכניסה אפשרית רק לתלמידים ששמם ותעודת הזהות שלהם מופיעים בלשונית "מיפוי תמלול כתב יד". להפעלת המתג לחץ על שמירת ההגדרות.'
+        description='כשהמתג מופעל, הכניסה אפשרית רק לתלמידים ששמם ותעודת הזהות שלהם מופיעים בלשונית "מיפוי תמלול כתב יד". כשהוא כבוי, תלמיד יכול לשייך את שמו לתיקיית כתב היד. לחץ על שמירת ההגדרות כדי להחיל את השינוי.'
         checked={draft.studentLoginRestricted}
         onChange={(studentLoginRestricted) => update({ studentLoginRestricted })}
       />

@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 
   try {
     const result = await addStudentToHandwritingMapping(studentId, fullName);
-    if (!result.ok) return Response.json({ success: false, error: result.error }, { status: 409 });
+    if (!result.ok) return Response.json({ success: false, error: result.error }, { status: result.status });
     return Response.json({ success: true, alreadyExists: result.alreadyExists });
   } catch (error) {
     const detail = error instanceof Error ? error.message : "שגיאת חיבור";
