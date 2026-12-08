@@ -3,7 +3,6 @@ import type {
   GoogleAuthStatus,
   KioskConfig,
   KioskFile,
-  RegistrationPayload,
   RegistrationStatus,
   RemovableDrive,
   SearchResponse,
@@ -210,36 +209,17 @@ export async function checkRegistration(idNumber: string): Promise<{
   }
 }
 
-export async function completeStudentName(
+export async function addStudentMappingApi(
+  pin: string,
   idNumber: string,
-  firstName: string,
-  lastName: string,
-): Promise<{ success: boolean; studentName?: string; warning?: string; error?: string }> {
-  try {
-    const res = await fetch("/api/register/complete-name", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idNumber, firstName, lastName }),
-    });
-    return await json(res);
-  } catch {
-    return { success: false, error: "שגיאת תקשורת בעת שמירת השם." };
-  }
-}
-
-export async function registerStudentApi(
-  payload: RegistrationPayload,
-): Promise<{ success: boolean; duplicate?: boolean; studentName?: string; firstName?: string; lastName?: string; message?: string; error?: string; code?: string }> {
-  try {
-    const res = await fetch("/api/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    return await json(res);
-  } catch {
-    return { success: false, error: "שגיאת תקשורת. אנא נסה שוב." };
-  }
+  fullName: string,
+): Promise<{ success: boolean; alreadyExists?: boolean; error?: string }> {
+  const res = await fetch("/api/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-admin-pin": pin },
+    body: JSON.stringify({ idNumber, fullName }),
+  });
+  return await json(res);
 }
 
 export async function testSheetsConnection(
@@ -498,6 +478,8 @@ export async function lookupPersonalCode(
 export interface TranscriptionAccess {
   enabled: boolean;
   allowed: boolean;
+  mappedStudentName?: string;
+  error?: string;
   audioAllowed?: boolean;
   phoneUploadEnabled?: boolean;
   handwritingConfigured?: boolean;
@@ -588,47 +570,6 @@ export async function startScannerIntakeApi(studentId: string): Promise<{
     };
   } catch {
     return { ok: false, error: "שגיאת תקשורת בעת פנייה לסורק." };
-  }
-}
-
-export async function saveHandwritingAssociationApi(
-  studentId: string,
-  fullName: string,
-): Promise<{
-  ok: boolean;
-  folderId?: string;
-  files?: TranscriptionDriveFile[];
-  folderMissing?: boolean;
-  message?: string;
-  error?: string;
-  quotaExceeded?: boolean;
-}> {
-  try {
-    const res = await fetch("/api/transcription/handwriting-folder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ studentId, fullName }),
-    });
-    const data = await json<{
-      ok?: boolean;
-      folderId?: string;
-      files?: TranscriptionDriveFile[];
-      folderMissing?: boolean;
-      message?: string;
-      error?: string;
-      quotaExceeded?: boolean;
-    }>(res);
-    return {
-      ok: res.ok && data.ok === true,
-      quotaExceeded: data.quotaExceeded,
-      folderId: data.folderId,
-      files: data.files ?? [],
-      folderMissing: data.folderMissing,
-      message: data.message,
-      error: data.error,
-    };
-  } catch {
-    return { ok: false, error: "שגיאת תקשורת בשמירת השיוך." };
   }
 }
 

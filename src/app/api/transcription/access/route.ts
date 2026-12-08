@@ -1,3 +1,4 @@
+import { getHandwritingNameForStudent, parseHandwritingMappingName } from "@/lib/server/sheets";
 import { getStoredConfig, isAudioAccessAllowed, isHandwritingAccessAllowed } from "@/lib/server/settings";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,26 @@ export async function POST(req: Request) {
     const studentId = String(body.studentId || "").replace(/\D/g, "").slice(0, 12);
     const valid = /^\d{9}$/.test(studentId);
     const config = await getStoredConfig();
+    let mappedStudentName: string | undefined;
+    if (valid && config.studentLoginRestricted) {
+      try {
+        const name = parseHandwritingMappingName(await getHandwritingNameForStudent(studentId, { fresh: true }));
+        if (!name) {
+          return Response.json({
+            enabled: true,
+            allowed: false,
+            error: "תעודת הזהות אינה מורשית לכניסה. יש לפנות למנהל העמדה.",
+          }, { status: 403 });
+        }
+        mappedStudentName = name;
+      } catch {
+        return Response.json({
+          enabled: false,
+          allowed: false,
+          error: "לא ניתן לבדוק את הרשאת הכניסה מול Google Sheets. נסה שוב או פנה למנהל העמדה.",
+        }, { status: 503 });
+      }
+    }
     const handwritingConfigured = config.localHandwritingSearchEnabled
       ? Boolean(config.localHandwritingSearchPath.trim())
       : /^[A-Za-z0-9_-]{10,120}$/.test(config.transcriptionHandwritingRootFolderId || "");
@@ -19,6 +40,7 @@ export async function POST(req: Request) {
     return Response.json({
       enabled: valid,
       allowed: valid,
+      mappedStudentName,
       audioAllowed,
       phoneUploadEnabled: audioAllowed && config.transcriptionPhoneUploadEnabled,
       handwritingConfigured,

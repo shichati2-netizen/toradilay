@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   const hasValidSpreadsheetId = /^[A-Za-z0-9_-]{10,}$/.test(cfg.spreadsheetId);
   const configured = Boolean(serviceAccount && hasValidSpreadsheetId);
   const status: RegistrationStatus = {
-    enabled: cfg.registrationEnabled,
+    enabled: false,
     configured,
     method: configured ? "service-account" : null,
     spreadsheetId: cfg.spreadsheetId,
