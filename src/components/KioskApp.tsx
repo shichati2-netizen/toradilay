@@ -188,6 +188,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
   // חלונות
   const [adminOpen, setAdminOpen] = useState(false);
+  const [stationMode, setStationMode] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [isShuttingDown, setIsShuttingDown] = useState(false);
   const [isShutDown, setIsShutDown] = useState(false);
@@ -243,7 +244,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         const [audioResult, requests, handwritingResult] = await Promise.all([
           canOpenAudio ? searchStudent(id) : null,
           canOpenAudio ? fetchTranscriptionStatus(id) : [],
-          canOpenHandwriting ? fetchHandwritingFolderApi(id, { freshMapping: !access.mappedStudentName }) : null,
+          canOpenHandwriting ? fetchHandwritingFolderApi(id, { freshMapping: !access.mappingChecked }) : null,
         ]);
 
         const audioFolderExists = Boolean(audioResult?.found && audioResult?.folder);
@@ -736,22 +737,23 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setPreview(null);
   }, []);
 
-  // קיצורי מקלדת לפתיחת הניהול: F8 או Ctrl+Alt+A.
+  const openManagement = useCallback((station: boolean) => {
+    if (adminOpen) return;
+    setStationMode(station);
+    setAdminOpen(true);
+  }, [adminOpen]);
+
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key === "F8") {
+      const station = e.key === "F1";
+      if (station || e.key === "F8" || (e.ctrlKey && e.altKey && e.key.toLowerCase() === "a")) {
         e.preventDefault();
-        setAdminOpen(true);
-        return;
-      }
-      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        setAdminOpen(true);
+        openManagement(station);
       }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, []);
+  }, [openManagement]);
 
   // נעילת מסך מלא
   const lock = active.kioskLockFullscreen;
@@ -833,7 +835,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         {/* אזור לחיצה סודי זעיר לפתיחת הניהול; אפשר גם לפתוח עם F8 */}
         <button
           type="button"
-          onClick={() => setAdminOpen(true)}
+          onClick={() => openManagement(false)}
           aria-label="ניהול"
           title=""
           className="fixed left-0 top-0 z-[55] h-[3px] w-[3px] cursor-default opacity-0"
@@ -929,7 +931,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
 
         <AdminPanel
+          key={stationMode ? "station" : "admin"}
           open={adminOpen}
+          station={stationMode}
           config={config}
           onClose={() => setAdminOpen(false)}
           onPreview={setPreview}

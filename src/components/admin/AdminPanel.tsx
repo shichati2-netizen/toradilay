@@ -59,6 +59,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
 
 export function AdminPanel({
   open,
+  station = false,
   config,
   onClose,
   onPreview,
@@ -67,6 +68,7 @@ export function AdminPanel({
   onShutdown,
 }: {
   open: boolean;
+  station?: boolean;
   config: KioskConfig;
   onClose: () => void;
   /** תצוגה חיה של טיוטת ההגדרות (אפקטים), או null לחזרה להגדרות השמורות */
@@ -82,11 +84,12 @@ export function AdminPanel({
   const [pinError, setPinError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [pin, setPin] = useState<string | null>(null);
-  const portableUpdate = usePortableUpdate(open, pin);
+  const portableUpdate = usePortableUpdate(open && !station, station ? null : pin);
 
   const [tab, setTab] = useState<TabId>("effects");
   const [draft, setDraft] = useState<KioskConfig>(config);
   const [newPin, setNewPin] = useState("");
+  const [newStationPin, setNewStationPin] = useState("");
   // כתובת ה-Apps Script נשמרת בנפרד (לא נחשפת בהגדרות הציבוריות)
   const [webhookUrl, setWebhookUrl] = useState("");
   const [savedWebhookUrl, setSavedWebhookUrl] = useState("");
@@ -127,11 +130,13 @@ export function AdminPanel({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setPin(null);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
-    setTab("effects");
+    setTab(station ? "registration" : "effects");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setDraft(config);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setNewPin("");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the PIN draft on open.
+    setNewStationPin("");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setWebhookUrl("");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
@@ -147,7 +152,7 @@ export function AdminPanel({
 
   // אחרי אימות: טעינת כתובת ה-Apps Script השמורה
   useEffect(() => {
-    if (!pin) return;
+    if (!pin || station) return;
     let cancelled = false;
     fetchRegistrationStatus(pin).then((s) => {
       if (cancelled || !s) return;
@@ -163,12 +168,12 @@ export function AdminPanel({
     return () => {
       cancelled = true;
     };
-  }, [pin]);
+  }, [pin, station]);
 
   // תצוגה חיה של הטיוטה
   useEffect(() => {
-    if (open && pin) onPreview(draft);
-  }, [draft, open, pin, onPreview]);
+    if (open && pin && !station) onPreview(draft);
+  }, [draft, open, pin, onPreview, station]);
 
   const update = useCallback(
     (patch: Partial<KioskConfig>) => setDraft((d) => ({ ...d, ...patch })),
@@ -178,11 +183,11 @@ export function AdminPanel({
   const dirty = useMemo(
     () =>
       JSON.stringify(draft) !== JSON.stringify(config) ||
-      newPin.length > 0 ||
+      newPin.length > 0 || newStationPin.length > 0 ||
       webhookUrl.trim() !== savedWebhookUrl,
-    [draft, config, newPin, webhookUrl, savedWebhookUrl],
+    [draft, config, newPin, newStationPin, webhookUrl, savedWebhookUrl],
   );
-  const pinInvalid = newPin.length > 0 && !/^\d{4,12}$/.test(newPin);
+  const pinInvalid = [newPin, newStationPin].some((value) => value.length > 0 && !/^\d{4,12}$/.test(value));
   const updateBlocked = dirty || saving;
 
   const close = useCallback(() => {
@@ -194,7 +199,7 @@ export function AdminPanel({
     if (!pinInput || checking || saveActive.current) return;
     setChecking(true);
     setPinError(null);
-    const res = await adminLogin(pinInput);
+    const res = await adminLogin(pinInput, station);
     setChecking(false);
     if (res.ok) {
       playSound("found");
@@ -204,16 +209,17 @@ export function AdminPanel({
       setPinError(res.error ?? "קוד שגוי");
       setPinInput("");
     }
-  }, [pinInput, checking]);
+  }, [pinInput, checking, station]);
 
   const handleSave = async () => {
-    if (!pin || pinInvalid) return;
+    if (!pin || pinInvalid || station) return;
     setSaveError(null);
     setSaved(false);
     try {
       const nextConfig = await runBackgroundSave("הגדרות העמדה נשמרו", async () => {
         const result = await saveSettings(pin, draft, {
           newPin: newPin || undefined,
+          newStationPin: newStationPin || undefined,
           sheetsWebhookUrl: webhookUrl.trim(),
         });
         if (!result.ok || !result.config) throw new Error(result.error ?? "השמירה נכשלה");
@@ -222,6 +228,7 @@ export function AdminPanel({
       playSound("success");
       if (newPin) setPin((current) => current === pin ? newPin : current);
       setNewPin("");
+      setNewStationPin("");
       setSavedWebhookUrl(webhookUrl.trim());
       setDraft(nextConfig);
       setSaved(true);
@@ -268,9 +275,9 @@ export function AdminPanel({
                   <Lock className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-serif text-lg font-black text-white">ניהול העמדה</h3>
+                  <h3 className="font-serif text-lg font-black text-white">{station ? "ניהול מנהל העמדה" : "ניהול העמדה"}</h3>
                   <p className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                    <span>{pin ? "הגדרות, אפקטים וסטטיסטיקה" : "נדרש קוד מנהל"}</span>
+                    <span>{station ? "רישום תלמידים, מכסות ונתוני שימוש" : pin ? "הגדרות, אפקטים וסטטיסטיקה" : "נדרש קוד מנהל"}</span>
                     {pin && googleEmail && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200" dir="ltr">
                         ● {googleEmail}
@@ -307,7 +314,7 @@ export function AdminPanel({
                 <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                   {/* תפריט צד */}
                   <nav className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-2.5 md:w-56 md:flex-col md:overflow-visible md:border-b-0 md:border-l md:p-3">
-                    {TABS.map((t) => (
+                    {(station ? TABS.filter(({ id }) => ["registration", "quotas", "stats"].includes(id)) : TABS).map((t) => (
                       <button
                         key={t.id}
                         type="button"
@@ -323,7 +330,7 @@ export function AdminPanel({
                         }`}
                       >
                         <t.icon className={`h-[18px] w-[18px] ${tab === t.id ? "text-gold-400" : "text-slate-400"}`} />
-                        <span className="whitespace-nowrap">{t.label}</span>
+                        <span className="whitespace-nowrap">{station && t.id === "stats" ? "נתוני שימוש" : t.label}</span>
                         {t.id === "google" && googleEmail && (
                           <span className="ms-auto h-2 w-2 rounded-full bg-emerald-400" title={`מחובר: ${googleEmail}`} />
                         )}
@@ -333,11 +340,11 @@ export function AdminPanel({
 
                   {/* תוכן */}
                   <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-5">
-                    {tab === "effects" && (
+                    {!station && tab === "effects" && (
                       <EffectsTab effects={draft.effects} onChange={(effects) => update({ effects })} />
                     )}
-                    {tab === "drive" && <DriveTab draft={draft} update={update} />}
-                    {tab === "google" && (
+                    {!station && tab === "drive" && <DriveTab draft={draft} update={update} />}
+                    {!station && tab === "google" && (
                       <GoogleTab
                         draft={draft}
                         update={update}
@@ -348,10 +355,10 @@ export function AdminPanel({
                       />
                     )}
                     {tab === "registration" && pin && (
-                      <RegistrationTab draft={draft} update={update} pin={pin} />
+                      <RegistrationTab draft={draft} update={update} pin={pin} station={station} />
                     )}
-                    {tab === "transcription" && pin && <TranscriptionTab pin={pin} />}
-                    {tab === "scanner" && (
+                    {!station && tab === "transcription" && pin && <TranscriptionTab pin={pin} />}
+                    {!station && tab === "scanner" && (
                       <ScannerTab
                         selectedIds={draft.scannerDeviceIds}
                         displayNames={draft.scannerDisplayNames}
@@ -363,12 +370,12 @@ export function AdminPanel({
                         onDisplayNamesChange={(scannerDisplayNames) => update({ scannerDisplayNames })}
                       />
                     )}
-                    {tab === "quotas" && pin && <QuotaTab pin={pin} />}
-                    {tab === "general" && (
-                      <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} />
+                    {tab === "quotas" && pin && <QuotaTab pin={pin} station={station} />}
+                    {!station && tab === "general" && (
+                      <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} newStationPin={newStationPin} setNewStationPin={setNewStationPin} />
                     )}
-                    {tab === "stats" && <StatsTab pin={pin} />}
-                    {tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}
+                    {tab === "stats" && <StatsTab pin={pin} usageOnly={station} />}
+                    {!station && tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}
                   </fieldset>
                 </div>
 
@@ -390,8 +397,9 @@ export function AdminPanel({
                   </div>
                   <div className="flex gap-2.5">
                     <FxButton variant="ghost" onClick={close} className="h-11 px-5 text-sm">
-                      {dirty && !saving ? "ביטול" : "סגירה"}
+                      {!station && dirty && !saving ? "ביטול" : "סגירה"}
                     </FxButton>
+                    {!station && (
                     <FxButton
                       variant="gold"
                       onClick={handleSave}
@@ -405,6 +413,7 @@ export function AdminPanel({
                       ) : null}
                       {saved ? "נשמר!" : "שמירת שינויים"}
                     </FxButton>
+                    )}
                   </div>
                 </div>
               </>

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { FileSpreadsheet, Loader2, UserPlus } from "lucide-react";
-import type { KioskConfig } from "@/lib/types";
-import { addStudentMappingApi } from "@/lib/client/api";
+import type { KioskConfig, RegisteredStudent } from "@/lib/types";
+import { addStudentMappingApi, fetchRegisteredStudents, updateRegisteredStudent } from "@/lib/client/api";
 import { useBackgroundSettingsSave } from "./settings-save";
 import { Field, SectionCard, ToggleRow, inputClass } from "./ui";
 
@@ -11,10 +11,12 @@ export function RegistrationTab({
   draft,
   update,
   pin,
+  station = false,
 }: {
   draft: KioskConfig;
   update: (patch: Partial<KioskConfig>) => void;
   pin: string;
+  station?: boolean;
 }) {
   const runSave = useBackgroundSettingsSave();
   const [idNumber, setIdNumber] = useState("");
@@ -23,6 +25,53 @@ export function RegistrationTab({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  const [students, setStudents] = useState<RegisteredStudent[] | null>(null);
+  const [listError, setListError] = useState("");
+  const [query, setQuery] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [editing, setEditing] = useState<{ previous: RegisteredStudent; student: RegisteredStudent } | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchRegisteredStudents(pin, station, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      if (!result.students) throw new Error(result.error || "טעינת רשימת התלמידים נכשלה.");
+      setStudents(result.students);
+      setListError("");
+    }).catch((error) => {
+      if (!controller.signal.aborted) setListError(error.message || "טעינת רשימת התלמידים נכשלה.");
+    });
+    return () => controller.abort();
+  }, [pin, station, revision]);
+
+  function refresh() {
+    setListError("");
+    setStudents(null);
+    setRevision((value) => value + 1);
+  }
+
+  async function updateStudent(previous: RegisteredStudent, student: RegisteredStudent) {
+    setError("");
+    setMessage("");
+    try {
+      const message = previous.blocked === student.blocked ? "פרטי התלמיד עודכנו"
+        : student.blocked ? "כניסת התלמיד נחסמה" : "חסימת התלמיד הוסרה";
+      await runSave(message, async () => {
+        const result = await updateRegisteredStudent(pin, station, previous, student);
+        if (!result.success) throw new Error(result.error || "עדכון התלמיד נכשל.");
+      });
+      setEditing(null);
+      setMessage(message);
+      refresh();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "עדכון התלמיד נכשל.");
+    }
+  }
+
+  const search = query.trim().toLowerCase();
+  const visibleStudents = students?.filter((student) =>
+    student.id.includes(search) || student.fullName.toLowerCase().includes(search)) ?? [];
+
   async function addStudent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -30,13 +79,14 @@ export function RegistrationTab({
     setMessage("");
     try {
       const result = await runSave("מיפוי התלמיד אומת ב-Google Sheets", async () => {
-        const result = await addStudentMappingApi(pin, idNumber, fullName);
+        const result = await addStudentMappingApi(pin, idNumber, fullName, station);
         if (!result.success) throw new Error(result.error || "הוספת התלמיד נכשלה.");
         return result;
       });
       setMessage(result.alreadyExists ? "התלמיד כבר רשום עם אותו שם." : "התלמיד נוסף לגיליון המיפוי.");
       setIdNumber("");
       setFullName("");
+      refresh();
     } catch (error) {
       setError(error instanceof Error ? error.message : "הוספת התלמיד נכשלה.");
     } finally {
@@ -46,15 +96,15 @@ export function RegistrationTab({
 
   return (
     <div className="space-y-4">
-      <ToggleRow
+      {!station && <ToggleRow
         title="הגבלת הכניסה לעמדה לתעודות זהות מורשות"
         description='כשהמתג מופעל, הכניסה אפשרית רק לתלמידים ששמם ותעודת הזהות שלהם מופיעים בלשונית "מיפוי תמלול כתב יד". כשהוא כבוי, תלמיד יכול לשייך את שמו לתיקיית כתב היד. לחץ על שמירת ההגדרות כדי להחיל את השינוי.'
         checked={draft.studentLoginRestricted}
         onChange={(studentLoginRestricted) => update({ studentLoginRestricted })}
-      />
+      />}
 
       <SectionCard
-        title="הוספת תלמיד לגיליון המיפוי"
+        title="הוספת תלמיד"
         icon={<FileSpreadsheet className="h-4 w-4 text-emerald-400" />}
         hint='התלמיד יתווסף ללשונית "מיפוי תמלול כתב יד" בגיליון Google Sheets שמוגדר בעמדה. הזן את השם המלא כפי שהוא מופיע בתיקיית התלמיד ב־Drive.'
       >
@@ -75,9 +125,71 @@ export function RegistrationTab({
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
             {saving ? "שומר בגיליון" : "הוסף תלמיד"}
           </button>
-          {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
-          {message && <p role="status" className="text-sm text-emerald-200">{message}</p>}
         </form>
+      </SectionCard>
+      <SectionCard title="רשימת התלמידים" icon={<FileSpreadsheet className="h-4 w-4 text-emerald-400" />}>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <input aria-label="חיפוש תלמיד" placeholder="חיפוש לפי שם או תעודת זהות" className={inputClass + " flex-1"}
+            value={query} onChange={(event) => setQuery(event.target.value)} />
+          <button type="button" onClick={refresh} className="rounded-lg border border-white/15 px-3 py-2 text-sm text-slate-200">
+            רענן רשימה
+          </button>
+        </div>
+        {listError && <p role="alert" className="text-sm text-red-200">{listError}</p>}
+        {!students && !listError && <p role="status" className="text-sm text-slate-300">טוען תלמידים…</p>}
+        {error && <p role="alert" className="mb-3 text-sm text-red-200">{error}</p>}
+        {message && <p role="status" className="mb-3 text-sm text-emerald-200">{message}</p>}
+        {students && (
+          <div className="overflow-x-auto rounded-xl border border-white/10">
+            <table className="w-full min-w-[28rem] text-right text-sm">
+              <thead className="bg-white/[0.07] text-gold-200">
+                <tr>{["שם מלא", "תעודת זהות", "גישה", "פעולות"].map((label) =>
+                  <th scope="col" key={label} className="px-3 py-2.5">{label}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-white/10 text-slate-100">
+                {visibleStudents.map((student, index) => (
+                  <tr key={student.id + ":" + index} className="even:bg-white/[0.025]">
+                    <td className="px-3 py-2.5 font-medium">{student.fullName || "חסר שם"}</td>
+                    <td className="px-3 py-2.5"><bdi className="font-mono">{student.id}</bdi></td>
+                    <td className="px-3 py-2.5">
+                      <span className={student.blocked ? "text-red-300" : "text-emerald-300"}>{student.blocked ? "חסום" : "לא חסום"}</span>
+                    </td>
+                    <td className="space-x-3 space-x-reverse px-3 py-2.5">
+                      <button type="button" className="font-bold text-sky-200 hover:underline"
+                        onClick={() => { setEditing({ previous: student, student }); setError(""); setMessage(""); }}>עריכה</button>
+                      <button type="button" className="font-bold text-amber-200 hover:underline"
+                        onClick={() => void updateStudent(student, { ...student, blocked: !student.blocked })}>
+                        {student.blocked ? "בטל חסימה" : "חסום"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {!visibleStudents.length && <tr><td colSpan={4} className="px-3 py-4 text-slate-400">אין תלמידים להצגה.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {editing && (
+          <form className="mt-4 space-y-3 rounded-xl border border-gold-400/25 p-3"
+            onSubmit={(event) => { event.preventDefault(); void updateStudent(editing.previous, editing.student); }}>
+            <h5 className="text-sm font-bold text-white">עריכת תלמיד</h5>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label="שם מלא">
+                <input className={inputClass} autoFocus required maxLength={120} value={editing.student.fullName}
+                  onChange={(event) => setEditing({ ...editing, student: { ...editing.student, fullName: event.target.value } })} />
+              </Field>
+              <Field label="תעודת זהות">
+                <input className={inputClass} required dir="ltr" inputMode="numeric" pattern="[0-9]{9}" maxLength={9}
+                  value={editing.student.id}
+                  onChange={(event) => setEditing({ ...editing, student: { ...editing.student, id: event.target.value.replace(/\D/g, "") } })} />
+              </Field>
+            </div>
+            <div className="flex gap-3 text-sm">
+              <button type="submit" className="rounded-lg bg-gold-400/15 px-3 py-2 font-bold text-gold-100">שמור פרטים</button>
+              <button type="button" className="px-3 py-2 text-slate-300" onClick={() => setEditing(null)}>ביטול</button>
+            </div>
+          </form>
+        )}
       </SectionCard>
     </div>
   );

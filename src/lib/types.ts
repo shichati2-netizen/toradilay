@@ -172,6 +172,7 @@ export interface StoredGoogleAccount {
 /** הגדרות כפי שהן שמורות במסד (כולל קוד מנהל וסודות שלא נחשפים ללקוח) */
 export interface StoredConfig extends KioskConfig {
   adminPin: string;
+  stationPin: string;
   /** כתובת Web App של Google Apps Script לכתיבה לגיליון (חלופה לחשבון שירות) */
   sheetsWebhookUrl: string;
   /** מפתחות OAuth של Google Cloud (Client ID + Secret) לחיבור חשבון קבוע */
@@ -278,6 +279,12 @@ export interface RemovableDrive {
   letter: string;
   name: string;
   isRemovable: boolean;
+}
+
+export interface RegisteredStudent {
+  id: string;
+  fullName: string;
+  blocked: boolean;
 }
 
 export interface StatsResponse {

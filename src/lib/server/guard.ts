@@ -12,7 +12,7 @@ export type AdminCheck =
   | { ok: false; status: number; error: string };
 
 /** בדיקת קוד מנהל עם הגבלת ניסיונות (הגנה מפני ניחוש) */
-export async function checkAdmin(pin: unknown): Promise<AdminCheck> {
+export async function checkAdmin(pin: unknown, station = false): Promise<AdminCheck> {
   const now = Date.now();
   let rec = g.__kioskPinFails;
   if (rec && now - rec.first > WINDOW_MS) rec = g.__kioskPinFails = undefined;
@@ -25,7 +25,7 @@ export async function checkAdmin(pin: unknown): Promise<AdminCheck> {
     };
   }
 
-  if (await verifyPin(pin)) {
+  if (await verifyPin(pin, station)) {
     g.__kioskPinFails = undefined;
     return { ok: true };
   }
@@ -33,4 +33,12 @@ export async function checkAdmin(pin: unknown): Promise<AdminCheck> {
   if (!rec) rec = g.__kioskPinFails = { count: 0, first: now };
   rec.count += 1;
   return { ok: false, status: 401, error: "קוד שגוי" };
+}
+
+/** For dedicated station operations only. All other routes require the full admin PIN. */
+export function checkManagementRequest(req: Request) {
+  const stationPin = req.headers.get("x-station-pin");
+  return stationPin === null
+    ? checkAdmin(req.headers.get("x-admin-pin"))
+    : checkAdmin(stationPin, true);
 }
