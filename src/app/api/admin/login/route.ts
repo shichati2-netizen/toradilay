@@ -4,8 +4,8 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    const { pin } = (await req.json()) as { pin?: string };
-    const check = await checkAdmin(pin);
+    const { pin, station } = (await req.json()) as { pin?: string; station?: boolean };
+    const check = await checkAdmin(pin, station === true);
     if (!check.ok) {
       return Response.json({ ok: false, error: check.error }, { status: check.status });
     }

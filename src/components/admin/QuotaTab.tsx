@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { CHARACTERS_PER_UNIT, type QuotaSettings, type QuotaUsageBasis } from "@/lib/usage-quotas";
+import { managementHeaders } from "@/lib/client/api";
 import { QuotaStudentEditor } from "./QuotaStudentEditor";
 import { useBackgroundSettingsSave } from "./settings-save";
 
 const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
 const buttonClass = "rounded-lg border border-sky-400/30 bg-sky-900 px-4 py-2 font-bold text-sky-100 disabled:opacity-40";
 
-export function QuotaTab({ pin }: { pin: string }) {
+export function QuotaTab({ pin, station = false }: { pin: string; station?: boolean }) {
   const runSave = useBackgroundSettingsSave();
   const [savedBasis, setSavedBasis] = useState<QuotaUsageBasis>("characters");
   const [settings, setSettings] = useState<QuotaSettings | null>(null);
@@ -24,7 +25,7 @@ export function QuotaTab({ pin }: { pin: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/usage-quotas", { headers: { "x-admin-pin": pin }, signal: controller.signal })
+    fetch("/api/usage-quotas", { headers: managementHeaders(pin, station), signal: controller.signal })
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
@@ -37,11 +38,11 @@ export function QuotaTab({ pin }: { pin: string }) {
           setRecipients(data.recipients);
           setRecipientText(data.recipients.join("\n"));
         }
-        setThresholds(data.settings.alerts.join(", "));
+        setThresholds((data.settings.alerts ?? []).join(", "));
       })
       .catch((err) => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
-  }, [pin]);
+  }, [pin, station]);
 
   async function update(method: "PUT" | "POST") {
     if (!settings) return;
@@ -53,8 +54,10 @@ export function QuotaTab({ pin }: { pin: string }) {
       const result = await runSave(title, async () => {
         const response = await fetch("/api/usage-quotas", {
           method,
-          headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
-          body: method === "PUT" ? JSON.stringify({
+          headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
+          body: method === "PUT" ? JSON.stringify(station ? {
+            personalUnits: settings.personalUnits, institutionUnits: settings.institutionUnits, revision: settings.revision,
+          } : {
             ...settings, alerts: thresholds.split(/[,\s]+/).filter(Boolean).map(Number),
           }) : undefined,
         });
@@ -85,7 +88,7 @@ export function QuotaTab({ pin }: { pin: string }) {
       const result = await runSave("נמעני ההתראות נשמרו בשיטס.", async () => {
         const response = await fetch("/api/usage-quotas", {
           method: "PATCH",
-          headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
+          headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
           body: JSON.stringify({ recipients: recipientText, expectedRecipients: recipients }),
         });
         const data = await response.json();
@@ -113,6 +116,7 @@ export function QuotaTab({ pin }: { pin: string }) {
       {!settings && !error && <p role="status">טוען הגדרות מכסה…</p>}
       {settings && (
         <>
+          {!station && <>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={settings.enabled}
               onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} />
@@ -144,6 +148,7 @@ export function QuotaTab({ pin }: { pin: string }) {
                     charactersPerCredit: event.target.value === "" ? null : event.target.valueAsNumber,
                   })} />
               </label>)}
+          </>}
           <p>המכסה מתחדשת בא׳ בחודש העברי.</p>
           <div className="grid grid-cols-2 gap-3">
             <label>מכסה חודשית לתלמיד {unit}
@@ -155,6 +160,7 @@ export function QuotaTab({ pin }: { pin: string }) {
                 onChange={(event) => setSettings({ ...settings, institutionUnits: Number(event.target.value) })} />
             </label>
           </div>
+          {!station && <>
           <label className="block">ספי התראה באחוזים, מופרדים בפסיקים
             <input dir="ltr" className={inputClass} value={thresholds} onChange={(event) => setThresholds(event.target.value)} />
           </label>
@@ -187,13 +193,14 @@ export function QuotaTab({ pin }: { pin: string }) {
               </div>
             ))}
           </fieldset>
+          </>}
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void update("PUT")}>שמור מכסות</button>
-            <button type="button" className={buttonClass} disabled={busy || !settings.enabled || basis !== savedBasis} onClick={() => void update("POST")}>סנכרן דוחות עכשיו</button>
-            {reportId && <a className="text-sky-300 underline" href={"https://docs.google.com/spreadsheets/d/" + reportId + "/edit"}
+            {!station && <button type="button" className={buttonClass} disabled={busy || !settings.enabled || basis !== savedBasis} onClick={() => void update("POST")}>סנכרן דוחות עכשיו</button>}
+            {!station && reportId && <a className="text-sky-300 underline" href={"https://docs.google.com/spreadsheets/d/" + reportId + "/edit"}
               target="_blank" rel="noreferrer">פתח דוח נפרד לשיתוף</a>}
           </div>
-          <fieldset className="space-y-2 rounded-xl border border-slate-700 p-4">
+          {!station && <fieldset className="space-y-2 rounded-xl border border-slate-700 p-4">
             <legend className="px-1 font-bold">נמעני התראות מכסה</legend>
             {recipients !== null && (
               <>
@@ -205,8 +212,8 @@ export function QuotaTab({ pin }: { pin: string }) {
               </>
             )}
             {settingsUrl && <a className="mr-3 text-sky-300 underline" href={settingsUrl} target="_blank" rel="noreferrer">פתח את רשימת הנמענים בשיטס</a>}
-          </fieldset>
-          {settings.enabled && basis === savedBasis && <QuotaStudentEditor key={basis} pin={pin} monthLabel={settings.monthLabel} basis={basis} />}
+          </fieldset>}
+          {settings.enabled && basis === savedBasis && <QuotaStudentEditor key={basis} pin={pin} monthLabel={settings.monthLabel} basis={basis} station={station} />}
         </>
       )}
     </section>

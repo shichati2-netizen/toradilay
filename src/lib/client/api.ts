@@ -4,6 +4,7 @@ import type {
   KioskConfig,
   KioskFile,
   RegistrationStatus,
+  RegisteredStudent,
   RemovableDrive,
   SearchResponse,
   TranscriptionDriveFile,
@@ -118,14 +119,19 @@ export function logClientActivity(entry: {
   }).catch(() => {});
 }
 
+export function managementHeaders(pin: string, station = false): Record<string, string> {
+  return { [station ? "x-station-pin" : "x-admin-pin"]: pin };
+}
+
 export async function adminLogin(
   pin: string,
+  station = false,
 ): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await fetch("/api/admin/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pin }),
+      body: JSON.stringify({ pin, station }),
     });
     return await json<{ ok: boolean; error?: string }>(res);
   } catch {
@@ -136,7 +142,7 @@ export async function adminLogin(
 export async function saveSettings(
   pin: string,
   config: KioskConfig,
-  extra: { newPin?: string; sheetsWebhookUrl?: string } = {},
+  extra: { newPin?: string; newStationPin?: string; sheetsWebhookUrl?: string } = {},
 ): Promise<{ ok: boolean; config?: KioskConfig; error?: string }> {
   try {
     const res = await fetch("/api/settings", {
@@ -150,9 +156,9 @@ export async function saveSettings(
   }
 }
 
-export async function fetchStats(pin: string): Promise<StatsResponse | null> {
+export async function fetchStats(pin: string, station = false): Promise<StatsResponse | null> {
   try {
-    const res = await fetch("/api/stats", { headers: { "x-admin-pin": pin } });
+    const res = await fetch("/api/stats", { headers: managementHeaders(pin, station), cache: "no-store" });
     if (!res.ok) return null;
     return await json<StatsResponse>(res);
   } catch {
@@ -213,13 +219,28 @@ export async function addStudentMappingApi(
   pin: string,
   idNumber: string,
   fullName: string,
+  station = false,
 ): Promise<{ success: boolean; alreadyExists?: boolean; error?: string }> {
   const res = await fetch("/api/register", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-admin-pin": pin },
+    headers: { "Content-Type": "application/json", ...managementHeaders(pin, station) },
     body: JSON.stringify({ idNumber, fullName }),
   });
   return await json(res);
+}
+
+export async function fetchRegisteredStudents(pin: string, station: boolean, signal?: AbortSignal) {
+  const res = await fetch("/api/register", { headers: managementHeaders(pin, station), signal, cache: "no-store" });
+  return await json<{ students?: RegisteredStudent[]; error?: string }>(res);
+}
+
+export async function updateRegisteredStudent(pin: string, station: boolean, previous: RegisteredStudent, student: RegisteredStudent) {
+  const res = await fetch("/api/register", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...managementHeaders(pin, station) },
+    body: JSON.stringify({ previous, student }),
+  });
+  return await json<{ success: boolean; student?: RegisteredStudent; error?: string }>(res);
 }
 
 export async function testSheetsConnection(
@@ -479,6 +500,7 @@ export interface TranscriptionAccess {
   enabled: boolean;
   allowed: boolean;
   mappedStudentName?: string;
+  mappingChecked?: boolean;
   error?: string;
   audioAllowed?: boolean;
   phoneUploadEnabled?: boolean;

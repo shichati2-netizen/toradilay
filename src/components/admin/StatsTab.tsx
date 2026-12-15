@@ -29,23 +29,23 @@ function dayLabel(iso: string) {
   return d.toLocaleDateString("he-IL", { weekday: "short" });
 }
 
-export function StatsTab({ pin }: { pin: string }) {
+export function StatsTab({ pin, usageOnly = false }: { pin: string; usageOnly?: boolean }) {
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [diagnostics, setDiagnostics] = useState<DiagnosticLogEntry[]>([]);
-  const [diagnosticsLoading, setDiagnosticsLoading] = useState(true);
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(!usageOnly);
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
   const [logFilter, setLogFilter] = useState<"all" | "error" | "warn" | "info">("all");
   const [copiedDiagnostic, setCopiedDiagnostic] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const s = await fetchStats(pin);
+    const s = await fetchStats(pin, usageOnly);
     setStats(s);
     setFailed(!s);
     setLoading(false);
-  }, [pin]);
+  }, [pin, usageOnly]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -71,13 +71,13 @@ export function StatsTab({ pin }: { pin: string }) {
 
   const refreshAll = useCallback(() => {
     void load();
-    void loadDiagnostics();
-  }, [load, loadDiagnostics]);
+    if (!usageOnly) void loadDiagnostics();
+  }, [load, loadDiagnostics, usageOnly]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadDiagnostics();
-  }, [loadDiagnostics]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize the full admin diagnostic view.
+    if (!usageOnly) void loadDiagnostics();
+  }, [loadDiagnostics, usageOnly]);
 
   const visibleDiagnostics = diagnostics.filter((entry) => {
     if (logFilter === "all") return true;
@@ -170,6 +170,7 @@ export function StatsTab({ pin }: { pin: string }) {
         </div>
       </section>
 
+      {!usageOnly && <>
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h4 className="flex items-center gap-2 text-sm font-bold text-white">
@@ -312,6 +313,7 @@ export function StatsTab({ pin }: { pin: string }) {
           </ul>
         )}
       </section>
+      </>}
     </div>
   );
 }

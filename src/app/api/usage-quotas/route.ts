@@ -1,4 +1,4 @@
-import { checkAdmin } from "@/lib/server/guard";
+import { checkAdmin, checkManagementRequest } from "@/lib/server/guard";
 import { quotaScript } from "@/lib/server/usage-quotas";
 import type { QuotaSettings, StudentQuota } from "@/lib/usage-quotas";
 
@@ -8,13 +8,37 @@ const setupError = "יש לחבר את Apps Script בלשונית התמלול �
 type AdminData = { settings?: QuotaSettings; reportId?: string | null; settingsUrl?: string; recipients?: string[] };
 
 async function adminRequest(req: Request, action: string, payload: Record<string, unknown> = {}) {
-  const admin = await checkAdmin(req.headers.get("x-admin-pin"));
+  const station = req.headers.has("x-station-pin");
+  const admin = await (["quota-config", "quota-save", "quota-search", "quota-set-student"].includes(action)
+    ? checkManagementRequest(req)
+    : checkAdmin(req.headers.get("x-admin-pin")));
+  if (station && !["quota-config", "quota-save", "quota-search", "quota-set-student"].includes(action)) {
+    return Response.json({ error: "פעולה זו זמינה בניהול המלא בלבד." }, { status: 403 });
+  }
   if (!admin.ok) return Response.json({ error: admin.error }, { status: admin.status });
   try {
+    if (station && action === "quota-save") {
+      const requested = payload.settings as Partial<QuotaSettings>;
+      const { personalUnits, institutionUnits, revision } = requested;
+      const validUnits = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 10000000;
+      if (!validUnits(personalUnits) || !validUnits(institutionUnits) || typeof revision !== "string") {
+        return Response.json({ error: "ערכי המכסות אינם תקינים." }, { status: 400 });
+      }
+      const current = (await quotaScript<AdminData>("quota-config"))?.settings;
+      if (!current) return Response.json({ error: "נתוני המכסה אינם זמינים." }, { status: 503 });
+      if (current.revision !== revision) return Response.json({ error: "המכסות השתנו. פתח שוב את הלשונית." }, { status: 409 });
+      payload = { settings: { ...current, personalUnits, institutionUnits } };
+    }
     const result = await quotaScript<AdminData>(action, payload);
+    if (station && result && (action === "quota-config" || action === "quota-save")) {
+      const settings = result.settings;
+      if (!settings) return Response.json({ error: "נתוני המכסה אינם זמינים." }, { status: 503 });
+      const { enabled, usageBasis, revision, monthLabel, personalUnits, institutionUnits } = settings;
+      return Response.json({ settings: { enabled, usageBasis, revision, monthLabel, personalUnits, institutionUnits } });
+    }
     return result ? Response.json(result) : Response.json({ error: setupError }, { status: 503 });
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : "הפעולה נכשלה." }, { status: 502 });
+    return Response.json({ error: station && action === "quota-config" ? "נתוני המכסה אינם זמינים." : error instanceof Error ? error.message : "הפעולה נכשלה." }, { status: 502 });
   }
 }
 
@@ -50,7 +74,7 @@ export async function PATCH(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (req.headers.has("x-admin-pin")) return adminRequest(req, "quota-sync");
+  if (req.headers.has("x-admin-pin") || req.headers.has("x-station-pin")) return adminRequest(req, "quota-sync");
   const body = await req.json().catch(() => null) as { studentId?: unknown } | null;
   if (typeof body?.studentId !== "string" || !/^\d{9}$/.test(body.studentId)) {
     return Response.json({ error: "תעודת הזהות אינה תקינה." }, { status: 400 });
