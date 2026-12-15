@@ -1,7 +1,7 @@
 import type { RegisteredStudent } from "@/lib/types";
 import { logActivity } from "@/lib/server/activity";
 import { checkManagementRequest } from "@/lib/server/guard";
-import { addStudentToHandwritingMapping, editRegisteredStudent, listRegisteredStudents, parseHandwritingMappingName } from "@/lib/server/sheets";
+import { addStudentToHandwritingMapping, deleteRegisteredStudent, editRegisteredStudent, listRegisteredStudents, parseHandwritingMappingName } from "@/lib/server/sheets";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -58,7 +58,9 @@ export async function PATCH(req: Request) {
   if (!check.ok) return Response.json({ success: false, error: check.error }, { status: check.status });
   const body = await req.json().catch(() => null);
   const previous = readStudent(body?.previous, true);
-  const student = readStudent(body?.student);
+  const candidate = readStudent(body?.student, true);
+  const statusOnly = previous && candidate && previous.id === candidate.id && previous.fullName === candidate.fullName;
+  const student = statusOnly ? candidate : readStudent(body?.student);
   if (!previous || !student) {
     return Response.json({ success: false, error: "יש להזין שם מלא ותעודת זהות בת 9 ספרות." }, { status: 400 });
   }
@@ -70,5 +72,24 @@ export async function PATCH(req: Request) {
   } catch (error) {
     console.error("[register] update failed:", error);
     return Response.json({ success: false, error: "לא ניתן לעדכן את התלמיד בגיליון המיפוי." }, { status: 502 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  const check = await checkManagementRequest(req);
+  if (!check.ok) return Response.json({ success: false, error: check.error }, { status: check.status });
+  const body = await req.json().catch(() => null);
+  const student = readStudent(body?.student, true);
+  if (!student || body.confirm !== student.id) {
+    return Response.json({ success: false, error: "יש לאשר את מחיקת התלמיד." }, { status: 400 });
+  }
+  try {
+    const result = await deleteRegisteredStudent(student);
+    return result.success
+      ? Response.json({ success: true })
+      : Response.json({ success: false, error: result.error }, { status: 409 });
+  } catch (error) {
+    console.error("[register] deletion failed:", error);
+    return Response.json({ success: false, error: "לא ניתן למחוק את התלמיד מגיליון המיפוי." }, { status: 502 });
   }
 }
