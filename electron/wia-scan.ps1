@@ -12,13 +12,17 @@ function Get-WiaProperty($bag, [int]$id) {
   foreach ($property in $bag) { if ([int]$property.PropertyID -eq $id) { return $property } }
   return $null
 }
-function Set-WiaProperty($bag, [int]$id, $value) {
-  $property = Get-WiaProperty $bag $id
-  if ($null -ne $property) { try { $property.Value = $value; return $true } catch {} }
-  return $false
-}
 function Write-NoPaperResult {
   @{ ok = $false; code = "no-paper"; error = "אין דפים לסריקה במזין. הכנס דפים ונסה שוב." } | ConvertTo-Json -Compress
+}
+
+function Get-ScanFrameCount([string]$Path) {
+  $capture = [System.Drawing.Image]::FromFile($Path)
+  try {
+    $dimension = [System.Drawing.Imaging.FrameDimension]::Page
+    if ($capture.FrameDimensionsList -contains $dimension.Guid) { return $capture.GetFrameCount($dimension) }
+    return 1
+  } finally { $capture.Dispose() }
 }
 
 function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 100, [int]$FrameIndex = 0) {
@@ -130,11 +134,7 @@ try {
       throw ("סריקה דו־צדדית דרך WIA 2.0 נכשלה: " + $cause.Message)
     }
     foreach ($rawPath in $paths) {
-      $capture = [System.Drawing.Image]::FromFile($rawPath)
-      try {
-        $pageDimension = [System.Drawing.Imaging.FrameDimension]::Page
-        $frameCount = if ($capture.FrameDimensionsList -contains $pageDimension.Guid) { $capture.GetFrameCount($pageDimension) } else { 1 }
-      } finally { $capture.Dispose() }
+      $frameCount = Get-ScanFrameCount $rawPath
       if ($files.Count + $frameCount -gt $maxPages) { throw "הסריקה כוללת יותר מ־200 עמודים." }
       for ($frame = 0; $frame -lt $frameCount; $frame++) {
         $name = "scan-{0:D3}.jpg" -f ($files.Count + 1)
@@ -167,9 +167,14 @@ try {
         if (([int]$handling.Value -band 4) -ne 0) { throw "הדרייבר לא עבר למצב סריקה חד-צדדית." }
       }
     }
-    [void](Set-WiaProperty $props 6147 300)
-    [void](Set-WiaProperty $props 6148 300)
-    $format = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"
+    # WIA Automation expects one transfer at a time. Request one side when the driver exposes a page control.
+    if ($feederEnabled) {
+      $pages = Get-WiaProperty $props 3096
+      if ($null -eq $pages -and $null -eq $feeder) { $pages = Get-WiaProperty $device.Properties 3096 }
+      if ($null -ne $pages) { try { $pages.Value = 1 } catch {} }
+    }
+    # Keep the driver's resolution and image format. A fixed DPI/format combination can be rejected by a WSD feeder.
+    $format = "{00000000-0000-0000-0000-000000000000}"
     while ($files.Count -lt $maxPages) {
       $page = $files.Count + 1
       try {
@@ -182,14 +187,23 @@ try {
           Write-NoPaperResult
           exit 0
         }
-        throw ("הסריקה נעצרה בעמוד {0} (WIA 0x{1:X8}): {2}" -f $page, $cause.HResult, $cause.Message)
+        $source = if ($feederEnabled) { "מזין מסמכים" } else { "מקור ברירת המחדל" }
+        $message = "הסריקה נעצרה בעמוד {0} (WIA 0x{1:X8}, {2}): {3}" -f $page, $cause.HResult, $source, $cause.Message.Trim()
+        if ($cause.HResult -eq [int]0x80004005) {
+          $message += " בדוק אם הדף התקדם בסורק. לפני ניסיון נוסף, החזר את הדפים למזין לפי הסדר."
+        }
+        throw $message
       }
       $rawPath = Join-Path $OutputDirectory ("raw-{0:D3}.img" -f $page)
       try {
         [void]$image.SaveFile($rawPath)
-        $name = "scan-{0:D3}.jpg" -f $page
-        Save-ScanJpeg $rawPath (Join-Path $OutputDirectory $name) $Scale
-        $files += @{ name = $name }
+        $frameCount = Get-ScanFrameCount $rawPath
+        if ($files.Count + $frameCount -gt $maxPages) { throw "הסריקה כוללת יותר מ־200 עמודים." }
+        for ($frame = 0; $frame -lt $frameCount; $frame++) {
+          $name = "scan-{0:D3}.jpg" -f ($files.Count + 1)
+          Save-ScanJpeg $rawPath (Join-Path $OutputDirectory $name) $Scale $frame
+          $files += @{ name = $name }
+        }
       } finally {
         Remove-Item -LiteralPath $rawPath -ErrorAction SilentlyContinue
       }

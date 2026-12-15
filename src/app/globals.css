@@ -706,3 +706,100 @@ select {
     transform: translateY(0);
   }
 }
+
+.pearl-entry {
+  --pearl-ink: #342113;
+  --pearl-muted: #5f4835;
+  --pearl-edge: #e2c69f;
+  --pearl-surface: linear-gradient(150deg, #fff7ef, #f4e3d2);
+  --pearl-gold: linear-gradient(155deg, #f9e6bd 0%, #e6c488 48%, #bd8d42 100%);
+  color: var(--pearl-ink);
+  background:
+    radial-gradient(ellipse at 32% 25%, #fff8f0cc, transparent 62%),
+    radial-gradient(ellipse at 92% 90%, #efd2b555, transparent 54%),
+    #f9ece0;
+}
+
+.pearl-entry > header > div:first-child, .pearl-entry > footer {
+  background: linear-gradient(110deg, #f5e3d0, #fff4eb 60%, #f7e8d7);
+  border-color: #fff8ed;
+  color: var(--pearl-muted);
+}
+
+.pearl-entry :is(header, footer, .pearl-layout) :is(.text-white, .text-slate-200, .text-gold-gradient) {
+  color: var(--pearl-ink);
+  -webkit-text-fill-color: currentColor;
+}
+.pearl-entry :is(header, footer, .pearl-layout) :is(.text-slate-300, .text-slate-400, .text-emerald-300, .text-gold-200\/80) {
+  color: var(--pearl-muted);
+}
+.pearl-entry :is(header, .pearl-layout) :is(.text-gold-300, .text-gold-400, .text-emerald-400, .text-emerald-400\/80) {
+  color: #8d6028;
+}
+
+.pearl-entry .pearl-layout .panel {
+  background: var(--pearl-surface);
+  border: 1px solid var(--pearl-edge);
+  border-top-color: #fffcf6;
+  box-shadow: 0 9px 22px -14px #704a2b70, inset 0 1px 0 #fff;
+  backdrop-filter: none;
+}
+.pearl-entry .pearl-layout .pearl-keypad {
+  border-inline-end-color: #d5ad70;
+}
+.pearl-entry .pearl-step {
+  min-height: 76px;
+  border-inline-start-color: #d5ad70;
+}
+.pearl-entry .pearl-step > div:first-child {
+  background: var(--pearl-gold);
+  color: var(--pearl-ink);
+  box-shadow: 0 4px 12px -7px #815620;
+}
+.pearl-entry .pearl-logo {
+  width: clamp(124px, 17vh, 178px);
+  height: clamp(124px, 17vh, 178px);
+  object-fit: contain;
+}
+
+.pearl-entry :is(header, .pearl-layout) .btn-gold,
+.pearl-entry :is(header, .pearl-layout) .btn-gold:hover:not(:disabled) {
+  background: var(--pearl-gold);
+  color: var(--pearl-ink);
+  border-color: var(--pearl-edge);
+  box-shadow: 0 5px 12px -7px #815620;
+}
+.pearl-entry .pearl-keypad :is(.btn-key, .btn-ghost) {
+  background: var(--pearl-surface);
+  border-color: #f3dfc5 #f3dfc5 #ddbd87;
+  color: var(--pearl-ink);
+  box-shadow: 0 3px 6px -3px #80613645, inset 0 1px 0 #fff7ed;
+}
+.pearl-entry .pearl-keypad :is(.btn-key, .btn-ghost):hover:not(:disabled) {
+  background: linear-gradient(#fffbf5, #f1dec8);
+}
+.pearl-entry .pearl-keypad .btn-key {
+  font-family: var(--font-serif);
+  font-size: 2.35rem;
+}
+.pearl-entry .inset-field {
+  background: #f1e3d5;
+}
+.pearl-entry .digit-slot {
+  background: #faeee1;
+  border-color: #fff7ec;
+}
+.pearl-entry .digit-slot.is-active {
+  border-color: #b78941;
+  box-shadow: 0 0 0 2px #d3a35a42, inset 0 1px 5px #dbb27870;
+}
+.pearl-entry .digit-slot .text-white\/20 {
+  color: #765a425e;
+}
+.pearl-entry .pearl-keypad [role="alert"] {
+  color: #7d2027;
+}
+.pearl-entry :is(header, .pearl-keypad) button:focus-visible {
+  outline: 2px solid #916122;
+  outline-offset: 2px;
+}

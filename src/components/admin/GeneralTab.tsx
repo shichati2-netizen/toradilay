@@ -60,10 +60,17 @@ export function GeneralTab({
         </div>
       </SectionCard>
 
+      <ToggleRow
+        title="הצגת חיפוש קוד אישי"
+        description="הצג את כפתור חיפוש הקוד האישי בכותרת העמדה."
+        checked={draft.showPersonalCodeLookup}
+        onChange={(showPersonalCodeLookup) => update({ showPersonalCodeLookup })}
+      />
+
       <SectionCard
         title="צבע הרקע"
         icon={<Palette className="h-4 w-4 text-gold-400" />}
-        hint="בחר צבע רקע לעמדת הקיוסק. הבחירה נשמרת עם שאר ההגדרות ומשפיעה מיד גם על התצוגה המקדימה."
+        hint="בחר צבע רקע למסכי העבודה שאחרי הכניסה. הבחירה נשמרת עם שאר ההגדרות."
       >
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <label className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3">

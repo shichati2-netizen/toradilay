@@ -199,6 +199,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
   // פעולות
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [printingWritingInstructions, setPrintingWritingInstructions] = useState(false);
   const [printingId, setPrintingId] = useState<string | null>(null);
   const [copyingId, setCopyingId] = useState<string | null>(null);
   const [copiedIds, setCopiedIds] = useState<Set<string>>(new Set());
@@ -578,6 +579,22 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     [addToast, celebrate, studentId],
   );
 
+  const handlePrintWritingInstructions = useCallback(async () => {
+    setPrintingWritingInstructions(true);
+    const fileName = "הוראות לכתיבה.pdf";
+    try {
+      await printOriginalFileFromUrl("/writing-instructions.pdf", fileName, "application/pdf");
+      logClientActivity({ type: "print", studentId, fileName });
+      addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: fileName, actionType: "print" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "לא ניתן להדפיס את הוראות הכתיבה.";
+      logClientActivity({ type: "print", studentId, fileName, success: false, detail: message });
+      addToast({ type: "error", title: "הדפסת הוראות הכתיבה נכשלה", message, actionType: "print" });
+    } finally {
+      setPrintingWritingInstructions(false);
+    }
+  }, [addToast, studentId]);
+
   const handlePrintHandwriting = useCallback(async (file: TranscriptionDriveFile, displayName = file.name, includeInstructions = false) => {
     setHandwritingPrintingId(file.id);
     try {
@@ -779,12 +796,12 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const glassRadius = 5 + (effects.glassShape / 100) * 19;
   const gel = effects.glassGel / 100;
   const busy =
-    printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
+    printingWritingInstructions || printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
 
   return (
     <FxProvider effects={effects}>
       <div
-        className={`kiosk-root ${isIdle ? "is-idle" : ""} ${effectClasses(effects)} ${effects.glass && effects.glassIntensity > 0 ? "liquid-glass-motion" : ""} relative flex h-dvh flex-col overflow-hidden text-slate-100`}
+        className={`kiosk-root ${view === "id-entry" ? "pearl-entry" : ""} ${isIdle ? "is-idle" : ""} ${effectClasses(effects)} ${effects.glass && effects.glassIntensity > 0 ? "liquid-glass-motion" : ""} relative flex h-dvh flex-col overflow-hidden text-slate-100`}
         style={{
           "--kiosk-background-color": active.backgroundColor,
           "--liquid-glass-intensity": effects.glassIntensity / 100,
@@ -830,7 +847,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           />
         )}
 
-        <Background idle={isIdle} />
+        {view !== "id-entry" && <Background idle={isIdle} />}
 
         {/* אזור לחיצה סודי זעיר לפתיחת הניהול; אפשר גם לפתוח עם F8 */}
         <button
@@ -841,7 +858,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           className="fixed left-0 top-0 z-[55] h-[3px] w-[3px] cursor-default opacity-0"
         />
 
-        <Header config={active} onOpenRegistration={() => openRegistration("")} />
+        <Header config={active} pearl={view === "id-entry"} onOpenRegistration={active.showPersonalCodeLookup ? openRegistration : undefined} />
 
         <main className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
           <AnimatePresence mode="wait" initial={false}>
@@ -898,6 +915,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     isCopyingAll={isCopyingAll}
                     onBack={handleBack}
                     onPrint={handlePrint}
+                    onPrintWritingInstructions={handlePrintWritingInstructions}
+                    printingWritingInstructions={printingWritingInstructions}
                     onCopy={handleCopy}
                     onCopyAll={handleCopyAll}
                     onPrintHandwriting={handlePrintHandwriting}

@@ -52,6 +52,7 @@ export interface KioskConfig {
   rootFolderName: string;
   kioskTitle: string;
   kioskSubtitle: string;
+  showPersonalCodeLookup: boolean;
   /** צבע הרקע הראשי של העמדה בפורמט HEX */
   backgroundColor: string;
   autoLogoutSeconds: number;
