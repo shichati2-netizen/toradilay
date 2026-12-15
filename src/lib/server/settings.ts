@@ -90,6 +90,7 @@ async function mergeStoredFields(patch: Record<string, unknown>): Promise<void> 
   const initial: StoredConfig = {
     ...DEFAULT_CONFIG,
     adminPin: DEFAULT_ADMIN_PIN,
+    stationPin: "",
     sheetsWebhookUrl: "",
     googleOAuthClient: null,
     googleAccount: null,
@@ -132,6 +133,7 @@ export async function getStoredConfig(): Promise<StoredConfig> {
     return {
       ...normalizeConfig(raw),
       adminPin: pin,
+      stationPin: typeof raw.stationPin === "string" && /^\d{4,12}$/.test(raw.stationPin) ? raw.stationPin : "",
       sheetsWebhookUrl: normalizeWebhookUrl(raw.sheetsWebhookUrl),
       googleOAuthClient: normalizeOAuthClient(raw.googleOAuthClient),
       googleAccount: normalizeGoogleAccount(raw.googleAccount),
@@ -200,6 +202,7 @@ export async function getStoredConfig(): Promise<StoredConfig> {
     return {
       ...DEFAULT_CONFIG,
       adminPin: DEFAULT_ADMIN_PIN,
+      stationPin: "",
       sheetsWebhookUrl: "",
       googleOAuthClient: null,
       googleAccount: null,
@@ -232,6 +235,7 @@ export async function getStoredConfig(): Promise<StoredConfig> {
 export async function getPublicConfig(): Promise<KioskConfig> {
   const {
     adminPin: _pin,
+    stationPin: _stationPin,
     sheetsWebhookUrl: _hook,
     googleOAuthClient: _oauth,
     googleAccount: _account,
@@ -257,6 +261,7 @@ export async function getPublicConfig(): Promise<KioskConfig> {
     ...config
   } = await getStoredConfig();
   void _pin;
+  void _stationPin;
   void _hook;
   void _oauth;
   void _account;
@@ -282,15 +287,17 @@ export async function getPublicConfig(): Promise<KioskConfig> {
   return config;
 }
 
-export async function verifyPin(pin: unknown): Promise<boolean> {
+export async function verifyPin(pin: unknown, station = false): Promise<boolean> {
   if (typeof pin !== "string" || !pin) return false;
   const stored = await getStoredConfig();
-  return pin.trim() === stored.adminPin;
+  return station
+    ? Boolean(stored.stationPin && stored.stationPin !== stored.adminPin && pin.trim() === stored.stationPin)
+    : pin.trim() === stored.adminPin;
 }
 
 export async function saveConfig(
   next: unknown,
-  opts: { newPin?: string; sheetsWebhookUrl?: string } = {},
+  opts: { newPin?: string; newStationPin?: string; sheetsWebhookUrl?: string } = {},
 ): Promise<KioskConfig> {
   const current = await getStoredConfig();
   const normalized = normalizeConfig(next);
@@ -298,6 +305,12 @@ export async function saveConfig(
     typeof opts.newPin === "string" && /^\d{4,12}$/.test(opts.newPin.trim())
       ? opts.newPin.trim()
       : current.adminPin;
+  const stationPin = typeof opts.newStationPin === "string" && /^\d{4,12}$/.test(opts.newStationPin.trim())
+    ? opts.newStationPin.trim()
+    : current.stationPin;
+  if (stationPin && pin === stationPin) {
+    throw new Error("קוד מנהל העמדה חייב להיות שונה מקוד הניהול המלא.");
+  }
   const sheetsWebhookUrl =
     typeof opts.sheetsWebhookUrl === "string"
       ? normalizeWebhookUrl(opts.sheetsWebhookUrl)
@@ -306,6 +319,7 @@ export async function saveConfig(
   await mergeStoredFields({
     ...normalized,
     adminPin: pin,
+    stationPin,
     sheetsWebhookUrl,
   });
 

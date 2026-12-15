@@ -68,6 +68,7 @@ export const DEFAULT_CONFIG: KioskConfig = {
 export const DEFAULT_STORED_CONFIG: StoredConfig = {
   ...DEFAULT_CONFIG,
   adminPin: DEFAULT_ADMIN_PIN,
+  stationPin: "",
   sheetsWebhookUrl: "",
   transcriptionEnabled: false,
   transcriptionPhoneUploadEnabled: false,

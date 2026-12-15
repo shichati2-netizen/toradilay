@@ -15,6 +15,7 @@ export async function PUT(req: Request) {
       pin?: string;
       config?: unknown;
       newPin?: string;
+      newStationPin?: string;
       sheetsWebhookUrl?: string;
     };
     const check = await checkAdmin(body.pin);
@@ -23,12 +24,13 @@ export async function PUT(req: Request) {
     }
     const config = await saveConfig(body.config, {
       newPin: body.newPin,
+      newStationPin: body.newStationPin,
       sheetsWebhookUrl: body.sheetsWebhookUrl,
     });
     clearDriveCaches();
     return Response.json({ ok: true, config });
   } catch (err) {
     console.error("[settings] save failed:", err);
-    return Response.json({ error: "שמירת ההגדרות נכשלה" }, { status: 500 });
+    return Response.json({ error: err instanceof Error ? err.message : "שמירת ההגדרות נכשלה" }, { status: 500 });
   }
 }

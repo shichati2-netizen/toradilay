@@ -19,11 +19,15 @@ export function GeneralTab({
   update,
   newPin,
   setNewPin,
+  newStationPin,
+  setNewStationPin,
 }: {
   draft: KioskConfig;
   update: (patch: Partial<KioskConfig>) => void;
   newPin: string;
   setNewPin: (v: string) => void;
+  newStationPin: string;
+  setNewStationPin: (v: string) => void;
 }) {
   const pinInvalid = newPin.length > 0 && !/^\d{4,12}$/.test(newPin);
 
@@ -146,6 +150,16 @@ export function GeneralTab({
           className={`${inputClass} max-w-xs text-center font-mono tracking-[0.4em] ${pinInvalid ? "!border-red-400" : ""}`}
         />
         {pinInvalid && <p className="mt-1.5 text-xs text-red-300">הקוד חייב להכיל בין 4 ל-12 ספרות</p>}
+      </SectionCard>
+      <SectionCard
+        title="קוד מנהל העמדה (F1)"
+        icon={<KeyRound className="h-4 w-4 text-gold-400" />}
+        hint="הזן קוד נפרד של 4–12 ספרות. השאר ריק כדי לשמור על הקוד שכבר הוגדר."
+      >
+        <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12}
+          aria-label="קוד מנהל העמדה" placeholder="קוד מנהל העמדה"
+          className={inputClass + " max-w-xs"} value={newStationPin}
+          onChange={(e) => setNewStationPin(e.target.value.replace(/\D/g, ""))} />
       </SectionCard>
     </div>
   );

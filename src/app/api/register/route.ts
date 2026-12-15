@@ -1,11 +1,13 @@
-import { checkAdmin } from "@/lib/server/guard";
-import { addStudentToHandwritingMapping, parseHandwritingMappingName } from "@/lib/server/sheets";
+import type { RegisteredStudent } from "@/lib/types";
+import { logActivity } from "@/lib/server/activity";
+import { checkManagementRequest } from "@/lib/server/guard";
+import { addStudentToHandwritingMapping, editRegisteredStudent, listRegisteredStudents, parseHandwritingMappingName } from "@/lib/server/sheets";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  const check = await checkAdmin(req.headers.get("x-admin-pin"));
+  const check = await checkManagementRequest(req);
   if (!check.ok) return Response.json({ success: false, error: check.error }, { status: check.status });
 
   const body = await req.json().catch(() => null) as { idNumber?: unknown; fullName?: unknown } | null;
@@ -21,12 +23,52 @@ export async function POST(req: Request) {
   try {
     const result = await addStudentToHandwritingMapping(studentId, fullName);
     if (!result.ok) return Response.json({ success: false, error: result.error }, { status: result.status });
+    if (!result.alreadyExists) await logActivity({ type: "register", studentId, detail: "הוספת תלמיד לגיליון המיפוי" });
     return Response.json({ success: true, alreadyExists: result.alreadyExists });
   } catch (error) {
     const detail = error instanceof Error ? error.message : "שגיאת חיבור";
     return Response.json(
-      { success: false, error: "שמירת התלמיד בגיליון נכשלה. " + detail },
+      { success: false, error: req.headers.has("x-station-pin") ? "שמירת התלמיד בגיליון נכשלה." : "שמירת התלמיד בגיליון נכשלה. " + detail },
       { status: 502 },
     );
+  }
+}
+
+export async function GET(req: Request) {
+  const check = await checkManagementRequest(req);
+  if (!check.ok) return Response.json({ error: check.error }, { status: check.status });
+  try {
+    return Response.json({ students: await listRegisteredStudents() });
+  } catch (error) {
+    console.error("[register] listing failed:", error);
+    return Response.json({ error: "לא ניתן לטעון את רשימת התלמידים מגיליון המיפוי." }, { status: 502 });
+  }
+}
+
+function readStudent(input: unknown, previous = false): RegisteredStudent | null {
+  if (!input || typeof input !== "object") return null;
+  const { id, fullName, blocked } = input as Partial<RegisteredStudent>;
+  const name = previous && typeof fullName === "string" ? fullName.trim().slice(0, 500) : parseHandwritingMappingName(fullName);
+  if (typeof id !== "string" || !/^\d{9}$/.test(id) || name === null || typeof blocked !== "boolean") return null;
+  return { id, fullName: name, blocked };
+}
+
+export async function PATCH(req: Request) {
+  const check = await checkManagementRequest(req);
+  if (!check.ok) return Response.json({ success: false, error: check.error }, { status: check.status });
+  const body = await req.json().catch(() => null);
+  const previous = readStudent(body?.previous, true);
+  const student = readStudent(body?.student);
+  if (!previous || !student) {
+    return Response.json({ success: false, error: "יש להזין שם מלא ותעודת זהות בת 9 ספרות." }, { status: 400 });
+  }
+  try {
+    const result = await editRegisteredStudent(previous, student);
+    return result.student
+      ? Response.json({ success: true, student: result.student })
+      : Response.json({ success: false, error: result.error }, { status: 409 });
+  } catch (error) {
+    console.error("[register] update failed:", error);
+    return Response.json({ success: false, error: "לא ניתן לעדכן את התלמיד בגיליון המיפוי." }, { status: 502 });
   }
 }

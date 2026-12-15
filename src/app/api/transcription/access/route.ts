@@ -1,4 +1,4 @@
-import { getHandwritingNameForStudent, parseHandwritingMappingName } from "@/lib/server/sheets";
+import { getStudentMappingForLogin, parseHandwritingMappingName } from "@/lib/server/sheets";
 import { getStoredConfig, isAudioAccessAllowed, isHandwritingAccessAllowed } from "@/lib/server/settings";
 
 export const dynamic = "force-dynamic";
@@ -10,17 +10,20 @@ export async function POST(req: Request) {
     const valid = /^\d{9}$/.test(studentId);
     const config = await getStoredConfig();
     let mappedStudentName: string | undefined;
-    if (valid && config.studentLoginRestricted) {
+    let mappingChecked = false;
+    if (valid) {
       try {
-        const name = parseHandwritingMappingName(await getHandwritingNameForStudent(studentId, { fresh: true }));
-        if (!name) {
+        const mapping = await getStudentMappingForLogin(studentId, config.studentLoginRestricted);
+        mappingChecked = true;
+        const name = parseHandwritingMappingName(mapping?.fullName);
+        if (mapping?.blocked || (config.studentLoginRestricted && !name)) {
           return Response.json({
             enabled: true,
             allowed: false,
-            error: "תעודת הזהות אינה מורשית לכניסה. יש לפנות למנהל העמדה.",
+            error: mapping?.blocked ? "הגישה לעמדה חסומה. יש לפנות למנהל העמדה." : "תעודת הזהות אינה מורשית לכניסה. יש לפנות למנהל העמדה.",
           }, { status: 403 });
         }
-        mappedStudentName = name;
+        if (config.studentLoginRestricted && name) mappedStudentName = name;
       } catch {
         return Response.json({
           enabled: false,
@@ -41,6 +44,7 @@ export async function POST(req: Request) {
       enabled: valid,
       allowed: valid,
       mappedStudentName,
+      mappingChecked,
       audioAllowed,
       phoneUploadEnabled: audioAllowed && config.transcriptionPhoneUploadEnabled,
       handwritingConfigured,

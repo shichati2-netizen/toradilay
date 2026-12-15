@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CHARACTERS_PER_UNIT, type QuotaBalance, type QuotaStudentMatch, type QuotaUsageBasis } from "@/lib/usage-quotas";
+import { managementHeaders } from "@/lib/client/api";
 import { useBackgroundSettingsSave } from "./settings-save";
 
 const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
@@ -9,7 +10,7 @@ const buttonClass = "shrink-0 rounded-lg border border-sky-400/30 bg-sky-900 px-
 const formatter = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 const unitsLabel = (characters: number) => formatter.format(characters / CHARACTERS_PER_UNIT);
 
-export function QuotaStudentEditor({ pin, monthLabel, basis }: { pin: string; monthLabel: string; basis: QuotaUsageBasis }) {
+export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: { pin: string; monthLabel: string; basis: QuotaUsageBasis; station?: boolean }) {
   const runSave = useBackgroundSettingsSave();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ month: string; monthLabel: string; students: QuotaStudentMatch[] } | null>(null);
@@ -26,7 +27,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis }: { pin: string; mo
   async function request(payload: Record<string, unknown>) {
     const response = await fetch("/api/usage-quotas", {
       method: "PATCH",
-      headers: { "x-admin-pin": pin, "Content-Type": "application/json" },
+      headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     const result = await response.json();

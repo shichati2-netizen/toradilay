@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import type { RegistrationPayload, SheetsMethod } from "@/lib/types";
+import type { RegisteredStudent, RegistrationPayload, SheetsMethod } from "@/lib/types";
 import { getGoogleAuthToken } from "./google-oauth";
 import { getStoredConfig } from "./settings";
 import { readLocalSettings } from "./local-store";
@@ -858,7 +858,8 @@ export function validateRegistration(
 /* ------------------------------------------------------------------ */
 
 const HANDWRITING_MAPPING_TAB = "מיפוי תמלול כתב יד";
-const HANDWRITING_MAPPING_HEADERS = ["תעודת זהות", "שם מלא"];
+const HANDWRITING_ACCESS_HEADER = "חסימת כניסה";
+const HANDWRITING_MAPPING_HEADERS = ["תעודת זהות", "שם מלא", HANDWRITING_ACCESS_HEADER];
 const SHEETS_DATA_CACHE_TTL_MS = 45_000;
 
 type HandwritingMappingSnapshot = {
@@ -916,14 +917,14 @@ async function loadHandwritingMappingSnapshot({ fresh = false } = {}): Promise<{
       });
     }
 
-    const range = sheetRange(HANDWRITING_MAPPING_TAB, "A1:B");
+    const range = sheetRange(HANDWRITING_MAPPING_TAB, "A1:C");
     const data = await sheetsRequest<{ values?: unknown[][] }>(
       target,
       "/values/" + encodeURIComponent(range),
     );
     const rows = data.values ?? [];
     if (!rows.length || !(rows[0] ?? []).some((cell) => String(cell ?? "").trim())) {
-      const headerRange = sheetRange(HANDWRITING_MAPPING_TAB, "A1:B1");
+      const headerRange = sheetRange(HANDWRITING_MAPPING_TAB, "A1:C1");
       await sheetsRequest(target, "/values/" + encodeURIComponent(headerRange) + "?valueInputOption=RAW", {
         method: "PUT",
         body: JSON.stringify({
@@ -958,18 +959,89 @@ async function loadHandwritingMappingSnapshot({ fresh = false } = {}): Promise<{
   }
 }
 
+function mappingStudent(row: unknown[], hasAccessColumn: boolean): RegisteredStudent {
+  return {
+    id: cleanIdCell(row[0]),
+    fullName: String(row[1] ?? "").trim(),
+    blocked: hasAccessColumn && (row[2] === true || ["TRUE", "חסום"].includes(String(row[2] ?? "").trim().toUpperCase())),
+  };
+}
+
+function mappingHasAccessColumn(rows: unknown[][]) {
+  return String(rows[0]?.[2] ?? "").trim() === HANDWRITING_ACCESS_HEADER;
+}
+
+export async function listRegisteredStudents(): Promise<RegisteredStudent[]> {
+  const { snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });
+  const hasAccessColumn = mappingHasAccessColumn(snapshot.rows);
+  return snapshot.rows.slice(1).map((row) => mappingStudent(row, hasAccessColumn))
+    .filter(({ id }) => /^\d{9}$/.test(id))
+    .sort((a, b) => a.fullName.localeCompare(b.fullName, "he") || a.id.localeCompare(b.id));
+}
+
+export async function getStudentMappingForLogin(studentId: string, required: boolean) {
+  if (!required && !(await resolveTarget({ webhookUrl: "" }))) return null;
+  const { snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });
+  const hasAccessColumn = mappingHasAccessColumn(snapshot.rows);
+  let match: RegisteredStudent | null = null;
+  for (const row of snapshot.rows.slice(1)) {
+    const student = mappingStudent(row, hasAccessColumn);
+    if (student.id !== studentId) continue;
+    if (student.blocked) return student;
+    if (!match || (!match.fullName && student.fullName)) match = student;
+  }
+  return match;
+}
+
 export async function getHandwritingNameForStudent(studentId: string, { fresh = false } = {}): Promise<string | null> {
   const cleanId = String(studentId ?? "").replace(/\D/g, "");
   if (!/^\d{9}$/.test(cleanId)) throw new Error("מספר תעודת הזהות אינו תקין.");
 
   const { snapshot } = await loadHandwritingMappingSnapshot({ fresh });
-  for (let index = 1; index < snapshot.rows.length; index++) {
-    const row = snapshot.rows[index] ?? [];
+  for (const row of snapshot.rows.slice(1)) {
     if (cleanIdCell(row[0]) !== cleanId) continue;
     const name = String(row[1] ?? "").trim();
     if (name) return name;
   }
   return null;
+}
+
+function serializeMappingWrite<T>(save: () => Promise<T>): Promise<T> {
+  const previous = sheetsCacheGlobal.__kioskHandwritingMappingWrite;
+  const write = (previous ?? Promise.resolve()).then(save, save);
+  sheetsCacheGlobal.__kioskHandwritingMappingWrite = write;
+  return write;
+}
+
+export function editRegisteredStudent(previous: RegisteredStudent, student: RegisteredStudent) {
+  return serializeMappingWrite(async () => {
+    const { key, snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });
+    const { rows, target } = snapshot;
+    const hasAccessColumn = mappingHasAccessColumn(rows);
+    const indexed = rows.slice(1).map((row, index) => ({ entry: mappingStudent(row, hasAccessColumn), line: index + 2 }));
+    const matches = indexed.filter(({ entry }) => entry.id === previous.id);
+    if (matches.length !== 1 || matches[0].entry.fullName !== previous.fullName || matches[0].entry.blocked !== previous.blocked) {
+      return { error: "הרשומה השתנתה או מופיעה יותר מפעם אחת. רענן את הרשימה ובדוק את השיוך." };
+    }
+    const { line } = matches[0];
+    const normalizedName = normalizePersonName(student.fullName);
+    if (indexed.some(({ entry, line: row }) => row !== line &&
+        (entry.id === student.id || (entry.fullName && normalizePersonName(entry.fullName) === normalizedName)))) {
+      return { error: "תעודת הזהות או השם כבר רשומים בשורה אחרת." };
+    }
+    if (!hasAccessColumn && rows.some((row) => String(row[2] ?? "").trim())) {
+      return { error: "עמודה ג׳ בלשונית המיפוי תפוסה. יש לפנות למנהל הגיליון." };
+    }
+    const range = sheetRange(HANDWRITING_MAPPING_TAB, `A${line}:C${line}`);
+    const data = [{ range, values: [[student.id, student.fullName, student.blocked ? "חסום" : ""]] }];
+    if (!hasAccessColumn) data.push({ range: sheetRange(HANDWRITING_MAPPING_TAB, "C1"), values: [[HANDWRITING_ACCESS_HEADER]] });
+    await sheetsRequest(target, "/values:batchUpdate", {
+      method: "POST",
+      body: JSON.stringify({ valueInputOption: "RAW", data }),
+    });
+    handwritingMappingCache.delete(key);
+    return { student };
+  });
 }
 
 export function parseHandwritingMappingName(value: unknown): string | null {
@@ -988,7 +1060,7 @@ export function addStudentToHandwritingMapping(
   fullName: string,
   { selfAssociation = false } = {},
 ): Promise<MappingWriteResult> {
-  const save = async (): Promise<MappingWriteResult> => {
+  return serializeMappingWrite(async (): Promise<MappingWriteResult> => {
     if (selfAssociation && (await getStoredConfig()).studentLoginRestricted) {
       return { ok: false, status: 403, error: "רק מנהל העמדה יכול לשייך שם לתעודת זהות." };
     }
@@ -1005,7 +1077,7 @@ export function addStudentToHandwritingMapping(
           continue;
         }
         if (normalizePersonName(rowName) === normalizedName) return { ok: true, alreadyExists: true };
-        return { ok: false, status: 409, error: "תעודת הזהות כבר משויכת לשם אחר. אפשר לתקן את השיוך בגיליון." };
+        return { ok: false, status: 409, error: "תעודת הזהות כבר משויכת לשם אחר. אפשר לערוך את הפרטים ברשימת התלמידים." };
       }
       if (rowName && normalizePersonName(rowName) === normalizedName) {
         return { ok: false, status: 409, error: "השם כבר משויך לתעודת זהות אחרת. יש לבדוק את המיפוי בגיליון." };
@@ -1022,12 +1094,7 @@ export function addStudentToHandwritingMapping(
     });
     handwritingMappingCache.delete(key);
     return { ok: true, alreadyExists: false };
-  };
-
-  const previous = sheetsCacheGlobal.__kioskHandwritingMappingWrite;
-  const write = (previous ?? Promise.resolve()).then(save, save);
-  sheetsCacheGlobal.__kioskHandwritingMappingWrite = write;
-  return write;
+  });
 }
 
 /* ------------------------------------------------------------------ */
