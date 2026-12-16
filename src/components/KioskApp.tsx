@@ -178,6 +178,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [scanSendingInBackground, setScanSendingInBackground] = useState(false);
   const scanSession = useRef(0);
   const activeScanSend = useRef<number | null>(null);
+  const [scanSubmitError, setScanSubmitError] = useState<string | null>(null);
   const [submittingScan, setSubmittingScan] = useState(false);
   const [audioAccessAllowed, setAudioAccessAllowed] = useState(true);
   const [handwritingAccessAllowed, setHandwritingAccessAllowed] = useState(true);
@@ -400,10 +401,14 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     if (!scannerFiles?.length || !pages.length || activeScanSend.current === scanSession.current) return;
     const session = scanSession.current;
     activeScanSend.current = session;
+    setScanSubmitError(null);
     setSubmittingScan(true);
     try {
       const result = await submitScannerFilesApi(studentId, pages, documentName, targetFileId);
-      if (!result.ok) throw new Error(result.error || "לא ניתן לשלוח את הסריקה.");
+      if (!result.ok) {
+        const message = result.error || "לא ניתן לשלוח את הסריקה.";
+        throw new Error(result.requestId ? message + " (מזהה בקשה: " + result.requestId + ")" : message);
+      }
       void discardStagedScanApi(studentId, scannerFiles);
       if (scanSession.current === session) {
         setScannerFiles(null);
@@ -411,10 +416,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       }
     } catch (error) {
       if (scanSession.current === session) {
-        addToast({
-          type: "error", title: "שליחת הסריקה נכשלה",
-          message: error instanceof Error ? error.message : "לא ניתן לשלוח את הסריקה.",
-        });
+        setScanSubmitError(error instanceof Error ? error.message : "לא ניתן לשלוח את הסריקה.");
       } else {
         void discardStagedScanApi(studentId, scannerFiles);
       }
@@ -425,7 +427,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setSubmittingScan(false);
       }
     }
-  }, [addToast, config.scannerNewEnabled, config.scannerProofreadEnabled, scannerFiles, studentId]);
+  }, [config.scannerNewEnabled, config.scannerProofreadEnabled, scannerFiles, studentId]);
 
   const handleSubmitProofread = useCallback((targetFileId: string, pages: ScanPageSelection[]) => {
     if (targetFileId) void sendScan("", pages, targetFileId);
@@ -436,6 +438,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
       if (scannerFiles) void discardStagedScanApi(studentId, scannerFiles);
       setScannerFiles(null);
       setScannerMode("new");
+      setScanSubmitError(null);
     }
   }, [scannerFiles, studentId, submittingScan]);
 
@@ -516,6 +519,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     const wasSending = activeScanSend.current === scanSession.current;
     scanSession.current++;
     setSubmittingScan(false);
+    setScanSubmitError(null);
     setScanSendingInBackground(false);
     setView("id-entry");
     setFolder(null);
@@ -902,6 +906,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     onScanMore={() => setScannerDialogOpen(true)}
                     onSubmitScan={sendScan}
                     onSubmitProofread={handleSubmitProofread}
+                    scanSubmitError={scanSubmitError}
                     submittingScan={submittingScan}
                     scanSendingInBackground={scanSendingInBackground}
                     autoLogoutSeconds={active.autoLogoutSeconds}

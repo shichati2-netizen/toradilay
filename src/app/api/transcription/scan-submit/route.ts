@@ -8,6 +8,7 @@ import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settin
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import { getOriginalFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 import { isLocalScanPage, readLocalScanPage } from "@/lib/server/local-scans";
+import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
 import { addTranscriptionRequest, updateTranscriptionRequestStatus } from "@/lib/server/transcription-store";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,8 @@ const MAX_BYTES = 20 * 1024 * 1024;
 export async function POST(req: Request) {
   let requestId = "";
   let localScan = false;
+  let phase = "prepare-pdf";
+  let httpStatus: number | undefined;
   try {
     const body = await req.json() as {
       studentId?: string;
@@ -189,6 +192,7 @@ export async function POST(req: Request) {
     requestId = submissionHash
       ? [submissionHash.slice(0, 8), submissionHash.slice(8, 12), submissionHash.slice(12, 16), submissionHash.slice(16, 20), submissionHash.slice(20, 32)].join("-")
       : crypto.randomUUID();
+    phase = "record-request";
     addTranscriptionRequest({
       id: requestId,
       studentId,
@@ -208,6 +212,7 @@ export async function POST(req: Request) {
       targetFileName: documentName,
     });
 
+    phase = "apps-script-request";
     const response = await fetch(config.transcriptionAppsScriptUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -238,18 +243,30 @@ export async function POST(req: Request) {
       cache: "no-store",
       signal: AbortSignal.timeout(150000),
     });
+    phase = "apps-script-response";
+    httpStatus = response.status;
     const text = await response.text();
     let result: { ok?: boolean; error?: string; requestId?: string; recipient?: string };
     try { result = JSON.parse(text) as typeof result; }
     catch { throw new Error("Apps Script החזיר תשובה לא תקינה. יש לבדוק את פרסום הסקריפט."); }
     if (!response.ok || result.ok !== true) throw new Error(result.error || "שליחת הסריקה נכשלה.");
     if (result.requestId && result.requestId !== requestId) throw new Error("מזהה הבקשה שחזר אינו תואם.");
-    updateTranscriptionRequestStatus(requestId, "completed");
+    try {
+      updateTranscriptionRequestStatus(requestId, "completed");
+    } catch (error) {
+      writeDiagnosticLog({ level: "warn", event: "scanner.submit.status-write-failed", details: { requestId, error } });
+    }
     return Response.json({ ok: true, requestId, status: "pending", documentName, purpose: isProofread ? "proofread" : "initial", targetFileName: isProofread ? documentName : undefined, fileCount: attachments.length, recipient: result.recipient || recipient });
   } catch (error) {
     const message = error instanceof Error ? error.message : "שליחת הסריקה נכשלה.";
-    if (requestId) updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
-    console.error("[transcription/scan-submit] failed:", message);
+    writeDiagnosticLog({ event: "scanner.submit.failed", details: { phase, httpStatus, requestId: requestId || undefined, message } });
+    if (requestId) {
+      try {
+        updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
+      } catch (statusError) {
+        writeDiagnosticLog({ level: "warn", event: "scanner.submit.status-write-failed", details: { requestId, error: statusError } });
+      }
+    }
     return Response.json({ ok: false, error: message.slice(0, 500), requestId: requestId || undefined }, { status: 502 });
   }
 }

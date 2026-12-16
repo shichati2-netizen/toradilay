@@ -47,6 +47,7 @@ export function ScannerPageReview({
   onScanMore,
   scanEnabled = true,
   submitting,
+  submitError,
   hidden,
   mode = "new",
   existingDocuments = [],
@@ -60,6 +61,7 @@ export function ScannerPageReview({
   onSubmit: (documentName: string, pages: ScanPageSelection[]) => void;
   onSubmitProofread?: (targetFileId: string, pages: ScanPageSelection[]) => void;
   submitting: boolean;
+  submitError: string | null;
   hidden: boolean;
   mode?: "new" | "proofread";
   existingDocuments?: Array<{ title: string; activeFile: TranscriptionDriveFile }>;
@@ -180,6 +182,12 @@ export function ScannerPageReview({
 
   if (hidden) return null;
 
+  const submitErrorMessage = submitError && (
+    <p role="alert" className="max-h-36 select-text overflow-auto break-words rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-200" dir="auto">
+      {submitError}
+    </p>
+  );
+
   return createPortal(
     <div className="fixed inset-0 z-[100] bg-slate-950">
       <section dir="rtl" inert={naming} role="dialog" aria-modal="true" aria-labelledby="scan-review-heading" className="flex h-full w-full flex-col overflow-hidden bg-slate-900">
@@ -230,6 +238,7 @@ export function ScannerPageReview({
           )}
         </div>
         <footer className="flex shrink-0 flex-col gap-3 border-t border-white/10 p-4">
+          {!naming && submitErrorMessage}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm text-slate-300">{pages.length} עמודים בבחירה</span>
             <button type="button" onClick={onScanMore} disabled={!scanEnabled || submitting || loading || capturedPageCount >= 200} className="flex items-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">
@@ -282,6 +291,7 @@ export function ScannerPageReview({
             }
           }} className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-slate-900 p-5 shadow-2xl">
             <h2 id="scan-name-heading" className="text-lg font-black text-white">בחירת שם המסמך</h2>
+            {submitErrorMessage}
             <input autoFocus aria-label="שם המסמך" value={documentName} onChange={(event) => setDocumentName(event.target.value)} maxLength={100} disabled={submitting} className="h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white" />
             <div className="flex justify-end gap-3">
               <button type="button" onClick={() => setNaming(false)} disabled={submitting} className="rounded-xl border border-white/15 px-4 py-2 text-sm font-bold text-white">חזרה למיון</button>
