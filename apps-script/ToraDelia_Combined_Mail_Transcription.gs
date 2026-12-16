@@ -886,23 +886,30 @@ function saveApprovedScan_(folderId, requestId, title, purpose, pdf) {
 
 
 function handleTranscriptionSend_(body, archiveScan) {
-  if (!isAuthorizedTranscriptionToken_(body.token)) {
-    return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
+  const requestId = String(body.requestId || '').trim().toLowerCase();
+  const validRequestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId);
+  const logId = validRequestId ? requestId : 'invalid';
+  let stage = 'authorization';
+  let gmailAccepted = false;
+  function failure(message) {
+    const error = String(message).slice(0, 500);
+    const safeError = error
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL]')
+      .replace(/\b\d{9,12}\b/g, '[ID]');
+    Logger.log('ToraDelia submit failed: request=' + logId + ', stage=' + stage + ', error=' + safeError);
+    return transcriptionJsonOutput_({ ok: false, requestId: validRequestId ? requestId : undefined, error: error });
   }
+  if (!isAuthorizedTranscriptionToken_(body.token)) return failure('מפתח החיבור אינו תקין.');
 
   // Use a user-level lock for outgoing submissions. Background Gmail/Drive
   // processors use the script lock, so their scheduled work cannot block sending.
   // The user lock still serializes simultaneous send requests from this Web App.
+  stage = 'send-lock';
   const lock = LockService.getUserLock();
-  if (!lock.tryLock(15000)) {
-    return transcriptionJsonOutput_({
-      ok: false,
-      error: 'בקשת תמלול אחרת עדיין נשלחת. המתן כמה שניות ונסה שוב.'
-    });
-  }
+  if (!lock.tryLock(15000)) return failure('בקשת תמלול אחרת עדיין נשלחת. המתן כמה שניות ונסה שוב.');
 
   try {
-    const requestId = String(body.requestId || '').trim().toLowerCase();
+    stage = 'validation';
     const studentId = String(body.studentId || '').replace(/\D/g, '');
     const kind = String(body.kind || '');
     const model = String(body.model || '');
@@ -919,42 +926,40 @@ function handleTranscriptionSend_(body, archiveScan) {
       ? targetFileName.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, ' ').trim().replace(/\.pdf$/i, '').trim()
       : '';
 
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId)) {
-      return transcriptionJsonOutput_({ ok: false, error: 'מזהה בקשה לא תקין.' });
+    if (!validRequestId) {
+      return failure('מזהה בקשה לא תקין.');
     }
     if (!/^\d{9}$/.test(studentId)) {
-      return transcriptionJsonOutput_({ ok: false, error: 'מספר תעודת הזהות אינו תקין.' });
+      return failure('מספר תעודת הזהות אינו תקין.');
     }
     if (kind !== 'audio' && kind !== 'handwriting') {
-      return transcriptionJsonOutput_({ ok: false, error: 'סוג התמלול אינו תקין.' });
+      return failure('סוג התמלול אינו תקין.');
     }
     if (model !== 'model1' && model !== 'model2') {
-      return transcriptionJsonOutput_({ ok: false, error: 'המודל שנבחר אינו תקין.' });
+      return failure('המודל שנבחר אינו תקין.');
     }
     if (kind !== 'handwriting' || !purpose) {
       try {
         saveTranscriptionReplySenders_(body.replySenders);
       } catch (configError) {
-        return transcriptionJsonOutput_({
-          ok: false,
-          error: configError && configError.message
-            ? String(configError.message).slice(0, 500)
-            : 'לא ניתן לשמור את כתובות המודלים שהגיעו מ-ToraDelia.'
-        });
+        stage = 'reply-send-config';
+        return failure(configError && configError.message
+          ? configError.message : 'לא ניתן לשמור את כתובות המודלים שהגיעו מ-ToraDelia.');
       }
     }
     if (archiveScan && (!scanTitle ||
         !/^[A-Za-z0-9_-]{10,200}$/.test(folderId))) {
-      return transcriptionJsonOutput_({ ok: false, error: 'פרטי הסריקה המאושרת אינם תקינים.' });
+      return failure('פרטי הסריקה המאושרת אינם תקינים.');
     }
-    if (archiveScan && !recipient) {
-      return transcriptionJsonOutput_({ ok: false, error: 'כתובת היעד לסריקות כתב יד אינה תקינה.' });
+    if (!recipient) {
+      return failure('כתובת היעד לתמלול אינה תקינה.');
     }
     // Pass the configured destination address directly to GmailApp without rewriting it.
     if (attachmentsInput.length < 1 || attachmentsInput.length > 20) {
-      return transcriptionJsonOutput_({ ok: false, error: 'יש לצרף בין קובץ אחד ל-20 קבצים.' });
+      return failure('יש לצרף בין קובץ אחד ל-20 קבצים.');
     }
 
+    stage = 'deduplication';
     const properties = PropertiesService.getScriptProperties();
     const sentKey = transcriptionSentKey_(requestId);
     const archiveKey = 'TORADELIA_SCAN_ARCHIVE_' + requestId;
@@ -963,6 +968,7 @@ function handleTranscriptionSend_(body, archiveScan) {
     const sentRecipient = archiveScan && existing && existing.charAt(0) === '{'
       ? JSON.parse(existing).recipient : recipient;
     if (existing && (!archiveScan || archivedFileId)) {
+      Logger.log('ToraDelia previous send found: request=' + logId);
       return transcriptionJsonOutput_({
         ok: true,
         duplicate: true,
@@ -973,6 +979,7 @@ function handleTranscriptionSend_(body, archiveScan) {
       });
     }
 
+    stage = 'attachments';
     const allowedAudio = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.wma', '.opus', '.amr', '.aiff', '.aif'];
     const allowedHandwriting = ['.pdf'];
     const allowed = kind === 'audio' ? allowedAudio : allowedHandwriting;
@@ -1005,8 +1012,9 @@ function handleTranscriptionSend_(body, archiveScan) {
     const bodyText = '';
 
     if (!existing) {
+      stage = 'gmail-send';
       const gmailSendStartedAt = Date.now();
-      Logger.log('ToraDelia mail send started: request=' + requestId + ', recipient=' + recipient +
+      Logger.log('ToraDelia mail send started: request=' + logId +
         ', fileCount=' + attachments.length + ', totalBytes=' + totalBytes);
       try {
         const mailOptions = { attachments: attachments, name: 'שיחתי' };
@@ -1017,6 +1025,10 @@ function handleTranscriptionSend_(body, archiveScan) {
         throw new Error('Gmail לא אישר שליחה לכתובת ' + recipient + '. ' +
           (error && error.message ? error.message : String(error)));
       }
+      gmailAccepted = true;
+      Logger.log('ToraDelia mail send completed: request=' + logId +
+        ', elapsedMs=' + (Date.now() - gmailSendStartedAt));
+      stage = 'record-sent';
       const sentAt = new Date().toISOString();
       properties.setProperty(sentKey, archiveScan ? JSON.stringify({ recipient: recipient, sentAt: sentAt }) : sentAt);
       if (kind === 'handwriting' && purpose) {
@@ -1026,11 +1038,10 @@ function handleTranscriptionSend_(body, archiveScan) {
           console.error('Kitvei Daat quota queue:', quotaError.message);
         }
       }
-      Logger.log('ToraDelia mail send completed: request=' + requestId +
-        ', recipient=' + recipient + ', elapsedMs=' + (Date.now() - gmailSendStartedAt));
     }
 
     if (archiveScan && !archivedFileId) {
+      stage = 'archive-in-drive';
       try {
         archivedFileId = saveApprovedScan_(folderId, requestId, targetFileName, purpose, attachments[0]);
         properties.setProperty(archiveKey, archivedFileId);
@@ -1045,6 +1056,7 @@ function handleTranscriptionSend_(body, archiveScan) {
       }
     }
 
+    stage = 'record-status';
     saveTranscriptionReplyStatus_(requestId, {
       status: 'pending',
       savedFileNames: [],
@@ -1070,10 +1082,11 @@ function handleTranscriptionSend_(body, archiveScan) {
       recipient: sentRecipient
     });
   } catch (error) {
-    return transcriptionJsonOutput_({
-      ok: false,
-      error: error && error.message ? String(error.message).slice(0, 500) : 'שליחת המייל נכשלה.'
-    });
+    const message = error && error.message ? error.message : 'שליחת המייל נכשלה.';
+    if (gmailAccepted && stage === 'record-sent') {
+      return failure('Gmail אישר את השליחה, אבל רישום האישור נכשל. בדוק ב״נשלח״ לפני ניסיון חוזר. ' + message);
+    }
+    return failure(message);
   } finally {
     lock.releaseLock();
   }
