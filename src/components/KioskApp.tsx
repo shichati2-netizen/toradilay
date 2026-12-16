@@ -64,6 +64,12 @@ function ScreenFrame({
   );
 }
 
+const PROOFREAD_INSTRUCTIONS_FILE = "הוראות להגהה.pdf";
+
+function printProofreadInstructions() {
+  return printOriginalFileFromUrl("/" + encodeURIComponent(PROOFREAD_INSTRUCTIONS_FILE), PROOFREAD_INSTRUCTIONS_FILE, "application/pdf");
+}
+
 export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [config, setConfig] = useState<KioskConfig>(initialConfig);
   const [preview, setPreview] = useState<KioskConfig | null>(null);
@@ -585,9 +591,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
   const handlePrintWritingInstructions = useCallback(async () => {
     setPrintingWritingInstructions(true);
-    const fileName = "הוראות לכתיבה.pdf";
+    const fileName = PROOFREAD_INSTRUCTIONS_FILE;
     try {
-      await printOriginalFileFromUrl("/writing-instructions.pdf", fileName, "application/pdf");
+      await printProofreadInstructions();
       logClientActivity({ type: "print", studentId, fileName });
       addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: fileName, actionType: "print" });
     } catch (error) {
@@ -607,10 +613,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         "&fileId=" + encodeURIComponent(file.id) + "&download=1";
       // Print the original handwriting file, not extracted text or preview HTML.
       await printOriginalFileFromUrl(originalUrl, file.name, file.mimeType);
-      if (includeInstructions) {
-        const filename = "הוראות להגהה.pdf";
-        await printOriginalFileFromUrl("/" + encodeURIComponent(filename), filename, "application/pdf");
-      }
+      if (includeInstructions) await printProofreadInstructions();
       addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: displayName, actionType: "print" });
     } catch {
       logClientActivity({

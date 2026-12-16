@@ -9,7 +9,23 @@ const MIN_SCAN_SCALE = 50;
 const DEFAULT_SCAN_SCALE = 100;
 const MAX_SCAN_SCALE = 200;
 const SCALE_MARKS = [MIN_SCAN_SCALE, DEFAULT_SCAN_SCALE, MAX_SCAN_SCALE];
-const scaleFraction = (value: number) => (value - MIN_SCAN_SCALE) / (MAX_SCAN_SCALE - MIN_SCAN_SCALE);
+const SCAN_SCALE_STEP = 5;
+const TRACK_MIDPOINT = 20;
+const TRACK_END = TRACK_MIDPOINT * 2;
+
+function scalePosition(scale: number) {
+  if (scale <= DEFAULT_SCAN_SCALE) {
+    return TRACK_MIDPOINT * (scale - MIN_SCAN_SCALE) / (DEFAULT_SCAN_SCALE - MIN_SCAN_SCALE);
+  }
+  return TRACK_MIDPOINT + TRACK_MIDPOINT * (scale - DEFAULT_SCAN_SCALE) / (MAX_SCAN_SCALE - DEFAULT_SCAN_SCALE);
+}
+
+function scaleAtPosition(position: number) {
+  const scale = position <= TRACK_MIDPOINT
+    ? MIN_SCAN_SCALE + (DEFAULT_SCAN_SCALE - MIN_SCAN_SCALE) * position / TRACK_MIDPOINT
+    : DEFAULT_SCAN_SCALE + (MAX_SCAN_SCALE - DEFAULT_SCAN_SCALE) * (position - TRACK_MIDPOINT) / TRACK_MIDPOINT;
+  return Math.round(scale / SCAN_SCALE_STEP) * SCAN_SCALE_STEP;
+}
 
 export type ScannerDevice = { id: string; name: string };
 export type PortableUpdateStatus = {
@@ -163,14 +179,21 @@ export function ScannerHardwareDialog({
           </label>
           <label className="scan-scale block text-sm font-bold text-white">
             קנה מידה: {scale === DEFAULT_SCAN_SCALE ? "100% — גודל מלא" : scale + "%"}
-            <input type="range" min={MIN_SCAN_SCALE} max={MAX_SCAN_SCALE} step={5} value={scale}
-              onChange={(event) => setScale(Number(event.target.value))}
+            <input type="range" min={0} max={TRACK_END} step={1} value={scalePosition(scale)}
+              onChange={(event) => setScale(scaleAtPosition(Number(event.target.value)))}
+              onKeyDown={(event) => {
+                const increase = event.key === "ArrowLeft" || event.key === "ArrowUp";
+                const decrease = event.key === "ArrowRight" || event.key === "ArrowDown";
+                if (!increase && !decrease) return;
+                event.preventDefault();
+                setScale((value) => Math.min(MAX_SCAN_SCALE, Math.max(MIN_SCAN_SCALE, value + (increase ? SCAN_SCALE_STEP : -SCAN_SCALE_STEP))));
+              }}
               disabled={scanning || batch !== null} aria-valuetext={scale + "%"}
               className="scan-scale-input mt-3 block w-full"
-              style={{ "--scan-scale-fraction": scaleFraction(scale) } as CSSProperties} />
+              style={{ "--scan-scale-fraction": scalePosition(scale) / TRACK_END } as CSSProperties} />
             <span aria-hidden="true" className="scan-scale-marks mt-1 block text-xs font-normal text-slate-500">
               {SCALE_MARKS.map((mark) => (
-                <span key={mark} style={{ insetInlineStart: scaleFraction(mark) * 100 + "%" }}>{mark}%</span>
+                <span key={mark} style={{ insetInlineStart: scalePosition(mark) / TRACK_END * 100 + "%" }}>{mark}%</span>
               ))}
             </span>
           </label>
