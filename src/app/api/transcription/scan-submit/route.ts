@@ -8,6 +8,7 @@ import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settin
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import { getOriginalFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 import { isLocalScanPage, readLocalScanPage } from "@/lib/server/local-scans";
+import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
 import { addTranscriptionRequest, updateTranscriptionRequestStatus } from "@/lib/server/transcription-store";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,18 @@ const MAX_BYTES = 20 * 1024 * 1024;
 export async function POST(req: Request) {
   let requestId = "";
   let localScan = false;
+  let phase = "validation";
+  let httpStatus: number | undefined;
+
+  function rejectSubmission(message: string, status: number) {
+    writeDiagnosticLog({
+      event: "scanner.submit.failed",
+      details: { phase, httpStatus, status, requestId: requestId || undefined, message },
+    });
+    return Response.json({ ok: false, error: message.slice(0, 500), requestId: requestId || undefined }, { status });
+  }
+
+  writeDiagnosticLog({ level: "info", event: "scanner.submit.started" });
   try {
     const body = await req.json() as {
       studentId?: string;
@@ -35,14 +48,14 @@ export async function POST(req: Request) {
     const requestedDocumentName = String(body.documentName || "").replace(/[<>:"/\\|?*\x00-\x1F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
     const proofreadTargetFileId = String(body.proofreadTargetFileId || "").trim();
     const isProofread = proofreadTargetFileId.length > 0;
-    if (!/^\d{9}$/.test(studentId)) return Response.json({ ok: false, error: "מספר תעודת הזהות אינו תקין." }, { status: 400 });
-    if (isProofread && !/^[A-Za-z0-9_-]{5,120}$/.test(proofreadTargetFileId)) return Response.json({ ok: false, error: "בחירת המסמך להגהה אינה תקינה." }, { status: 400 });
-    if (!isProofread && requestedDocumentName.length < 2) return Response.json({ ok: false, error: "יש להזין שם מסמך תקין." }, { status: 400 });
+    if (!/^\d{9}$/.test(studentId)) return rejectSubmission("מספר תעודת הזהות אינו תקין.", 400);
+    if (isProofread && !/^[A-Za-z0-9_-]{5,120}$/.test(proofreadTargetFileId)) return rejectSubmission("בחירת המסמך להגהה אינה תקינה.", 400);
+    if (!isProofread && requestedDocumentName.length < 2) return rejectSubmission("יש להזין שם מסמך תקין.", 400);
     const maxFiles = pageSelections ? 200 : 20;
     if (!fileIds.length || fileIds.length > maxFiles || fileIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{5,120}$/.test(id))) {
-      return Response.json({ ok: false, error: "יש לבחור בין קובץ אחד ל-" + maxFiles + " קובצי סריקה." }, { status: 400 });
+      return rejectSubmission("יש לבחור בין קובץ אחד ל-" + maxFiles + " קובצי סריקה.", 400);
     }
-    if (new Set(fileIds).size !== fileIds.length) return Response.json({ ok: false, error: "נבחר קובץ כפול." }, { status: 400 });
+    if (new Set(fileIds).size !== fileIds.length) return rejectSubmission("נבחר קובץ כפול.", 400);
 
     if (pageSelections) {
       if (!pageSelections.length || pageSelections.length > 200 ||
@@ -52,35 +65,36 @@ export async function POST(req: Request) {
             (page.crop !== undefined && (!page.crop ||
               !Number.isFinite(page.crop.start) || !Number.isFinite(page.crop.end) ||
               page.crop.start < 0 || page.crop.end > 1 || page.crop.end - page.crop.start < 0.7)))) {
-        return Response.json({ ok: false, error: "רשימת עמודי הסריקה אינה תקינה." }, { status: 400 });
+        return rejectSubmission("רשימת עמודי הסריקה אינה תקינה.", 400);
       }
       const selectedPageKeys = pageSelections.map((page) => page.fileId + ":" + page.pageNumber);
       if (new Set(selectedPageKeys).size !== selectedPageKeys.length) {
-        return Response.json({ ok: false, error: "אותו עמוד נבחר יותר מפעם אחת. יש להסיר את הכפילות לפני השליחה." }, { status: 400 });
+        return rejectSubmission("אותו עמוד נבחר יותר מפעם אחת. יש להסיר את הכפילות לפני השליחה.", 400);
       }
     }
 
     localScan = fileIds.every(isLocalScanPage);
     if (!localScan && fileIds.some(isLocalScanPage)) {
-      return Response.json({ ok: false, error: "יש לבחור עמודים מאותו מקור סריקה." }, { status: 400 });
+      return rejectSubmission("יש לבחור עמודים מאותו מקור סריקה.", 400);
     }
     const config = await getStoredConfig();
     const recipient = config.transcriptionHandwritingModelOneEmail || DEFAULT_SCAN_RECIPIENT;
-    if (!isHandwritingAccessAllowed(studentId, config)) return Response.json({ ok: false, error: "אין הרשאה לשליחת סריקה בחשבון זה." }, { status: 403 });
+    if (!isHandwritingAccessAllowed(studentId, config)) return rejectSubmission("אין הרשאה לשליחת סריקה בחשבון זה.", 403);
     if (isProofread ? !config.scannerProofreadEnabled : !config.scannerNewEnabled) {
-      return Response.json({ ok: false, error: isProofread ? "סריקת הגהה מושבתת בעמדה." : "סריקה חדשה מושבתת בעמדה." }, { status: 403 });
+      return rejectSubmission(isProofread ? "סריקת הגהה מושבתת בעמדה." : "סריקה חדשה מושבתת בעמדה.", 403);
     }
-    if (config.localHandwritingSearchEnabled) return Response.json({ ok: false, error: "שליחת סריקה זמינה כרגע רק כאשר תיקיית כתב היד נמצאת ב-Google Drive." }, { status: 409 });
-    if (!config.transcriptionAppsScriptUrl) return Response.json({ ok: false, error: "כתובת Web App של Apps Script לא נשמרה בעמדה. בדוק את הכתובת שמסתיימת ב־/exec בהגדרות התמלול." }, { status: 503 });
-    if (!config.transcriptionAppsScriptToken) return Response.json({ ok: false, error: "מפתח החיבור המשותף של Apps Script לא נשמר בעמדה. הזן אותו בהגדרות התמלול." }, { status: 503 });
-    if (!config.transcriptionHandwritingRootFolderId) return Response.json({ ok: false, error: "תיקיית האב של תמלולי כתב היד לא הוגדרה." }, { status: 503 });
+    if (config.localHandwritingSearchEnabled) return rejectSubmission("שליחת סריקה זמינה כרגע רק כאשר תיקיית כתב היד נמצאת ב-Google Drive.", 409);
+    if (!config.transcriptionAppsScriptUrl) return rejectSubmission("כתובת Web App של Apps Script לא נשמרה בעמדה. בדוק את הכתובת שמסתיימת ב־/exec בהגדרות התמלול.", 503);
+    if (!config.transcriptionAppsScriptToken) return rejectSubmission("מפתח החיבור המשותף של Apps Script לא נשמר בעמדה. הזן אותו בהגדרות התמלול.", 503);
+    if (!config.transcriptionHandwritingRootFolderId) return rejectSubmission("תיקיית האב של תמלולי כתב היד לא הוגדרה.", 503);
 
+    phase = "find-student-folder";
     const fullName = String(await getHandwritingNameForStudent(studentId) || "").replace(/\s+/g, " ").trim();
-    if (!fullName) return Response.json({ ok: false, error: "לא נמצא שיוך שם לתלמיד." }, { status: 409 });
+    if (!fullName) return rejectSubmission("לא נמצא שיוך שם לתלמיד.", 409);
     const root = await scrapeFolder(config.transcriptionHandwritingRootFolderId, { fresh: true });
     if (!root.ok) throw new Error(root.authError || "לא ניתן לקרוא את תיקיית כתב היד.");
     const studentFolder = root.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName(fullName));
-    if (!studentFolder) return Response.json({ ok: false, error: "תיקיית התלמיד לא נמצאה." }, { status: 404 });
+    if (!studentFolder) return rejectSubmission("תיקיית התלמיד לא נמצאה.", 404);
     const studentContents = isProofread || !localScan ? await scrapeFolder(studentFolder.id, { fresh: true }) : null;
     if (studentContents && !studentContents.ok) throw new Error(studentContents.authError || "לא ניתן לקרוא את תיקיית התלמיד.");
     const proofreadTarget = isProofread
@@ -93,22 +107,23 @@ export async function POST(req: Request) {
       proofreadTarget.mimeType === "application/vnd.google-apps.document" ||
       /\.(pdf|docx?)$/i.test(proofreadTarget.name)
     ))) {
-      return Response.json({ ok: false, error: "המסמך שנבחר להגהה אינו נמצא בתיקיית התלמיד או שסוגו אינו נתמך." }, { status: 404 });
+      return rejectSubmission("המסמך שנבחר להגהה אינו נמצא בתיקיית התלמיד או שסוגו אינו נתמך.", 404);
     }
     if (isProofread && studentContents && groupHandwritingDocuments(studentContents.files)
       .some((document) => document.ambiguous && document.activeFile.id === proofreadTargetFileId)) {
-      return Response.json({ ok: false, error: "יש מסמכים בעלי שם זהה. יש לתת לעבודות שמות ייחודיים לפני שיוך סריקת הגהה." }, { status: 409 });
+      return rejectSubmission("יש מסמכים בעלי שם זהה. יש לתת לעבודות שמות ייחודיים לפני שיוך סריקת הגהה.", 409);
     }
     const documentName = isProofread ? handwritingDocumentTitle(proofreadTarget?.name || "מסמך להגהה") : requestedDocumentName;
     let driveFiles: NonNullable<typeof studentContents>["files"] = [];
     if (!localScan) {
       const sortingFolder = studentContents?.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName("מיון"));
-      if (!sortingFolder) return Response.json({ ok: false, error: "תיקיית המיון לא נמצאה." }, { status: 404 });
+      if (!sortingFolder) return rejectSubmission("תיקיית המיון לא נמצאה.", 404);
       const sorting = await scrapeFolder(sortingFolder.id, { fresh: true });
       if (!sorting.ok) throw new Error(sorting.authError || "לא ניתן לקרוא את תיקיית המיון.");
       driveFiles = sorting.files;
     }
 
+    phase = "prepare-pdf";
     const mergedPdf = await PDFDocument.create();
     if (!isProofread) await appendScanFormPage(mergedPdf, { studentName: fullName, studentId, documentName });
     let totalBytes = 0;
@@ -189,6 +204,7 @@ export async function POST(req: Request) {
     requestId = submissionHash
       ? [submissionHash.slice(0, 8), submissionHash.slice(8, 12), submissionHash.slice(12, 16), submissionHash.slice(16, 20), submissionHash.slice(20, 32)].join("-")
       : crypto.randomUUID();
+    phase = "record-request";
     addTranscriptionRequest({
       id: requestId,
       studentId,
@@ -208,6 +224,7 @@ export async function POST(req: Request) {
       targetFileName: documentName,
     });
 
+    phase = "apps-script-request";
     const response = await fetch(config.transcriptionAppsScriptUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -238,18 +255,34 @@ export async function POST(req: Request) {
       cache: "no-store",
       signal: AbortSignal.timeout(150000),
     });
+    phase = "apps-script-response";
+    httpStatus = response.status;
     const text = await response.text();
     let result: { ok?: boolean; error?: string; requestId?: string; recipient?: string };
     try { result = JSON.parse(text) as typeof result; }
     catch { throw new Error("Apps Script החזיר תשובה לא תקינה. יש לבדוק את פרסום הסקריפט."); }
     if (!response.ok || result.ok !== true) throw new Error(result.error || "שליחת הסריקה נכשלה.");
     if (result.requestId && result.requestId !== requestId) throw new Error("מזהה הבקשה שחזר אינו תואם.");
-    updateTranscriptionRequestStatus(requestId, "completed");
+    try {
+      updateTranscriptionRequestStatus(requestId, "completed");
+    } catch (error) {
+      writeDiagnosticLog({ level: "warn", event: "scanner.submit.status-write-failed", details: { requestId, error } });
+    }
+    writeDiagnosticLog({
+      level: "info",
+      event: "scanner.submit.accepted",
+      details: { requestId, httpStatus },
+    });
     return Response.json({ ok: true, requestId, status: "pending", documentName, purpose: isProofread ? "proofread" : "initial", targetFileName: isProofread ? documentName : undefined, fileCount: attachments.length, recipient: result.recipient || recipient });
   } catch (error) {
     const message = error instanceof Error ? error.message : "שליחת הסריקה נכשלה.";
-    if (requestId) updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
-    console.error("[transcription/scan-submit] failed:", message);
-    return Response.json({ ok: false, error: message.slice(0, 500), requestId: requestId || undefined }, { status: 502 });
+    if (requestId) {
+      try {
+        updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
+      } catch (statusError) {
+        writeDiagnosticLog({ level: "warn", event: "scanner.submit.status-write-failed", details: { requestId, error: statusError } });
+      }
+    }
+    return rejectSubmission(message, 502);
   }
 }
