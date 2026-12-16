@@ -885,26 +885,52 @@ function saveApprovedScan_(folderId, requestId, title, purpose, pdf) {
 }
 
 
+const TORADELIA_LAST_SCAN_DIAGNOSTIC = 'TORADELIA_LAST_SCAN_SEND_DIAGNOSTIC';
+
+function showLastScanMailDiagnostic() {
+  const result = CacheService.getScriptCache().get(TORADELIA_LAST_SCAN_DIAGNOSTIC);
+  Logger.log(result || 'אין אבחון של שליחת סריקה מהדקות האחרונות. יש לשלוח סריקה פעם אחת דרך העמדה ואז להריץ שוב את הבדיקה.');
+}
+
+
 function handleTranscriptionSend_(body, archiveScan) {
   const requestId = String(body.requestId || '').trim().toLowerCase();
   const validRequestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId);
   const logId = validRequestId ? requestId : 'invalid';
   let stage = 'authorization';
   let gmailAccepted = false;
+  let traceScan = false;
+  function trace(status, error) {
+    if (!traceScan) return;
+    try {
+      CacheService.getScriptCache().put(TORADELIA_LAST_SCAN_DIAGNOSTIC, JSON.stringify({
+        requestId: logId,
+        timestamp: new Date().toISOString(),
+        stage: stage,
+        status: status,
+        error: error || undefined
+      }), 1800);
+    } catch (ignored) {
+      // Diagnostics must not interrupt submission if the cache is unavailable.
+    }
+  }
   function failure(message) {
     const error = String(message).slice(0, 500);
     const safeError = error
       .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL]')
       .replace(/\b\d{9,12}\b/g, '[ID]');
     Logger.log('ToraDelia submit failed: request=' + logId + ', stage=' + stage + ', error=' + safeError);
+    trace('failed', safeError);
     return transcriptionJsonOutput_({ ok: false, requestId: validRequestId ? requestId : undefined, error: error });
   }
   if (!isAuthorizedTranscriptionToken_(body.token)) return failure('מפתח החיבור אינו תקין.');
+  traceScan = archiveScan || (body.kind === 'handwriting' && (body.purpose === 'initial' || body.purpose === 'proofread'));
 
   // Use a user-level lock for outgoing submissions. Background Gmail/Drive
   // processors use the script lock, so their scheduled work cannot block sending.
   // The user lock still serializes simultaneous send requests from this Web App.
   stage = 'send-lock';
+  trace('received');
   const lock = LockService.getUserLock();
   if (!lock.tryLock(15000)) return failure('בקשת תמלול אחרת עדיין נשלחת. המתן כמה שניות ונסה שוב.');
 
@@ -969,6 +995,7 @@ function handleTranscriptionSend_(body, archiveScan) {
       ? JSON.parse(existing).recipient : recipient;
     if (existing && (!archiveScan || archivedFileId)) {
       Logger.log('ToraDelia previous send found: request=' + logId);
+      trace('previously-sent');
       return transcriptionJsonOutput_({
         ok: true,
         duplicate: true,
@@ -1013,6 +1040,7 @@ function handleTranscriptionSend_(body, archiveScan) {
 
     if (!existing) {
       stage = 'gmail-send';
+      trace('sending');
       const gmailSendStartedAt = Date.now();
       Logger.log('ToraDelia mail send started: request=' + logId +
         ', fileCount=' + attachments.length + ', totalBytes=' + totalBytes);
@@ -1026,6 +1054,7 @@ function handleTranscriptionSend_(body, archiveScan) {
           (error && error.message ? error.message : String(error)));
       }
       gmailAccepted = true;
+      trace('gmail-accepted');
       Logger.log('ToraDelia mail send completed: request=' + logId +
         ', elapsedMs=' + (Date.now() - gmailSendStartedAt));
       stage = 'record-sent';
@@ -1047,6 +1076,7 @@ function handleTranscriptionSend_(body, archiveScan) {
         properties.setProperty(archiveKey, archivedFileId);
       } catch (error) {
         Logger.log('ToraDelia scan archive failed: request=' + requestId + ', error=' + error);
+        trace('gmail-accepted-archive-failed');
         return transcriptionJsonOutput_({
           ok: false,
           requestId: requestId,
@@ -1074,6 +1104,7 @@ function handleTranscriptionSend_(body, archiveScan) {
         createdAt: new Date().toISOString()
       }
     });
+    trace('gmail-accepted');
     return transcriptionJsonOutput_({
       ok: true,
       requestId: requestId,
