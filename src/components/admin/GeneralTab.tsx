@@ -6,12 +6,11 @@ import { Field, SectionCard, ToggleRow, inputClass } from "./ui";
 
 const TIMEOUTS = [30, 60, 90, 120, 180, 300];
 const BACKGROUND_PRESETS = [
-  { label: "כחול לילה", color: "#0a1530" },
-  { label: "סגול כהה", color: "#211638" },
-  { label: "ירוק עמוק", color: "#10332e" },
-  { label: "אפור פחם", color: "#24272e" },
-  { label: "בורדו כהה", color: "#3a1826" },
-  { label: "כחול ים", color: "#0c344a" },
+  { label: "פנינה", color: "#f9ece0" },
+  { label: "שמנת", color: "#fff4dc" },
+  { label: "חול", color: "#e8d3ad" },
+  { label: "בז׳", color: "#dac3a9" },
+  { label: "אפרסק עדין", color: "#ebc9b7" },
 ];
 
 export function GeneralTab({
@@ -68,9 +67,9 @@ export function GeneralTab({
       />
 
       <SectionCard
-        title="צבע הרקע"
+        title="גוון הרקע"
         icon={<Palette className="h-4 w-4 text-gold-400" />}
-        hint="בחר צבע רקע למסכי העבודה שאחרי הכניסה. הבחירה נשמרת עם שאר ההגדרות."
+        hint="הגוון משתלב ברקע הפנינה במסך הפתיחה ובמסכי העבודה."
       >
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <label className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3">
@@ -82,7 +81,7 @@ export function GeneralTab({
               className="h-12 w-16 cursor-pointer rounded-lg border border-white/20 bg-transparent p-1"
             />
             <span>
-              <span className="block text-sm font-bold text-white">צבע מותאם אישית</span>
+              <span className="block text-sm font-bold text-white">גוון מותאם אישית</span>
               <span className="block font-mono text-xs uppercase text-slate-400" dir="ltr">{draft.backgroundColor}</span>
             </span>
           </label>
@@ -101,9 +100,6 @@ export function GeneralTab({
             ))}
           </div>
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-slate-400">
-          לבהירות טובה של הכיתוב, מומלץ לבחור גוון כהה. ניתן לבחור כל צבע דרך בורר הצבעים.
-        </p>
       </SectionCard>
 
       <SectionCard

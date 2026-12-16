@@ -801,7 +801,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   return (
     <FxProvider effects={effects}>
       <div
-        className={`kiosk-root ${view === "id-entry" ? "pearl-entry" : ""} ${isIdle ? "is-idle" : ""} ${effectClasses(effects)} ${effects.glass && effects.glassIntensity > 0 ? "liquid-glass-motion" : ""} relative flex h-dvh flex-col overflow-hidden text-slate-100`}
+        className={`kiosk-root ${isIdle ? "is-idle" : ""} ${effectClasses(effects)} ${effects.glass && effects.glassIntensity > 0 ? "liquid-glass-motion" : ""} relative flex h-dvh flex-col overflow-hidden text-slate-100`}
         style={{
           "--kiosk-background-color": active.backgroundColor,
           "--liquid-glass-intensity": effects.glassIntensity / 100,
@@ -858,7 +858,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           className="fixed left-0 top-0 z-[55] h-[3px] w-[3px] cursor-default opacity-0"
         />
 
-        <Header config={active} pearl={view === "id-entry"} onOpenRegistration={active.showPersonalCodeLookup ? openRegistration : undefined} />
+        <Header config={active} onOpenRegistration={active.showPersonalCodeLookup ? openRegistration : undefined} />
 
         <main className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
           <AnimatePresence mode="wait" initial={false}>

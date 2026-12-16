@@ -81,7 +81,7 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
           (reached ? "border-red-400 bg-red-950 text-red-100 shadow-[0_0_14px_#ef444480]" : "border-sky-400/30 bg-slate-900 text-sky-100")}>
         <span>נוצלו {units(used)} מתוך {units(limit)} {unit}</span>
         <span className="inline-grid h-14 w-14 shrink-0 place-items-center rounded-full p-[3px]"
-          style={{ background: `conic-gradient(${meterColor} ${reached ? 100 : percent ?? 0}%, #334155 0)` }}>
+          style={{ background: `conic-gradient(${meterColor} ${reached ? 100 : percent ?? 0}%, var(--pearl-edge) 0)` }}>
           <span className="grid h-full w-full place-items-center rounded-full bg-slate-950 text-[11px] leading-none" dir="ltr">{label}</span>
         </span>
       </button>

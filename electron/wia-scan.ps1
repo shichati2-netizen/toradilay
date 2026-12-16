@@ -3,7 +3,8 @@
   [string]$DeviceId = "",
   [string]$OutputDirectory = "",
   [string]$Duplex = "false",
-  [int]$Scale = 100
+  [int]$Scale = 100,
+  [ValidateSet("true","false")][string]$CompatibilityMode = "false"
 )
 $ErrorActionPreference = "Stop"
 # The Electron process reads the scanner JSON as UTF-8.
@@ -120,18 +121,19 @@ try {
   $duplexRequested = ($Duplex -eq "true")
   $files = @()
   $maxPages = 200
-  if ($duplexRequested) {
+  $compatibilityRequested = ($CompatibilityMode -eq "true")
+  if ($duplexRequested -or $compatibilityRequested) {
     Import-NativeDuplexScan $PSScriptRoot $OutputDirectory
     try {
-      $paths = @([NativeDuplexScan]::Capture($DeviceId, $OutputDirectory, $maxPages))
+      $paths = @([NativeDuplexScan]::Capture($DeviceId, $OutputDirectory, $maxPages, $compatibilityRequested, $duplexRequested))
     } catch {
       $cause = $_.Exception
-      while ($cause.InnerException) { $cause = $cause.InnerException }
-      if ($cause -is [NAPS2.Wia.WiaException] -and $cause.ErrorCode -eq [NAPS2.Wia.WiaErrorCodes]::PAPER_EMPTY) {
-        Write-NoPaperResult
-        exit 0
+      while (($cause -is [System.Management.Automation.MethodInvocationException] -or
+              $cause -is [System.Reflection.TargetInvocationException]) -and $cause.InnerException) {
+        $cause = $cause.InnerException
       }
-      throw ("סריקה דו־צדדית דרך WIA 2.0 נכשלה: " + $cause.Message)
+      $mode = if ($compatibilityRequested) { "מצב תאימות WIA 1.0" } else { "WIA 2.0" }
+      throw ("הסריקה דרך {0} נכשלה: {1}" -f $mode, $cause.Message)
     }
     foreach ($rawPath in $paths) {
       $frameCount = Get-ScanFrameCount $rawPath
