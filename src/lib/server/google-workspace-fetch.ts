@@ -8,6 +8,8 @@ const GOOGLE_WORKSPACE_ORIGINS = new Set([
   "https://drive.google.com",
   "https://drive.usercontent.google.com",
   "https://docs.google.com",
+  "https://script.google.com",
+  "https://script.googleusercontent.com",
 ]);
 
 const CONNECTION_ERRORS = {
@@ -15,6 +17,7 @@ const CONNECTION_ERRORS = {
   oauth: "לא ניתן להתחבר לחשבון Google.",
   sheets: "לא ניתן להתחבר לגיליון Google Sheets.",
   drive: "לא ניתן להתחבר ל-Google Drive.",
+  script: "לא ניתן להתחבר ל־Apps Script מהעמדה.",
 } as const;
 
 const workspaceRuntime = globalThis as typeof globalThis & {
@@ -35,6 +38,11 @@ export async function fetchGoogleWorkspace(url: string, options: RequestInit, st
       event: "google-workspace.connection-failed",
       details: { stage, origin, transport: desktopFetch ? "electron" : "node", code },
     });
-    throw new Error(CONNECTION_ERRORS[stage] + " בדוק את חיבור הרשת בעמדה." + (code ? " (" + code + ")" : ""));
+    const connectionError = new Error(CONNECTION_ERRORS[stage] + " בדוק את חיבור הרשת בעמדה." + (code ? " (" + code + ")" : ""));
+    const reason = options.signal?.aborted ? options.signal.reason : error;
+    if (reason instanceof Error && ["TimeoutError", "AbortError"].includes(reason.name)) {
+      connectionError.name = reason.name;
+    }
+    throw connectionError;
   }
 }

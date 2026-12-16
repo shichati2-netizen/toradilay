@@ -1,3 +1,4 @@
+import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
 import { getStoredConfig, isAudioAccessAllowed } from "@/lib/server/settings";
 import {
   listTranscriptionRequests,
@@ -23,11 +24,11 @@ async function syncReturnedStatuses(
       url.searchParams.set("action", "status");
       url.searchParams.set("requestId", item.id);
       url.searchParams.set("token", appsScriptToken);
-      const response = await fetch(url.toString(), {
+      const response = await fetchGoogleWorkspace(url.toString(), {
         cache: "no-store",
         redirect: "follow",
         signal: AbortSignal.timeout(6000),
-      });
+      }, "script");
       if (!response.ok) return;
 
       const result = await response.json() as {

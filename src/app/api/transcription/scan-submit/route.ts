@@ -1,3 +1,4 @@
+import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
 import type { ScanPageSelection } from "@/lib/types";
 import crypto from "node:crypto";
 import { degrees, PDFDocument } from "pdf-lib";
@@ -225,7 +226,7 @@ export async function POST(req: Request) {
     });
 
     phase = "apps-script-request";
-    const response = await fetch(config.transcriptionAppsScriptUrl, {
+    const response = await fetchGoogleWorkspace(config.transcriptionAppsScriptUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -254,7 +255,7 @@ export async function POST(req: Request) {
       redirect: "follow",
       cache: "no-store",
       signal: AbortSignal.timeout(150000),
-    });
+    }, "script");
     phase = "apps-script-response";
     httpStatus = response.status;
     const text = await response.text();

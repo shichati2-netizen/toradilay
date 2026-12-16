@@ -261,18 +261,13 @@ async function sheetsRequest<T>(
 /* ------------------------------------------------------------------ */
 
 async function webhookCall<T>(url: string, payload: Record<string, unknown>): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload),
-      redirect: "follow",
-      signal: AbortSignal.timeout(25000),
-    });
-  } catch {
-    throw new Error("לא ניתן להתחבר לכתובת ה-Apps Script. בדוק את הכתובת ואת חיבור האינטרנט.");
-  }
+  const res = await fetchGoogleWorkspace(url, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload),
+    redirect: "follow",
+    signal: AbortSignal.timeout(25000),
+  }, "script");
   const text = await res.text();
   let data: (T & { error?: string }) | null = null;
   try {

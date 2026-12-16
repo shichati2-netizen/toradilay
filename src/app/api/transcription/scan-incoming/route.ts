@@ -1,3 +1,4 @@
+import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
 import crypto from "node:crypto";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
     }
 
     const requestId = crypto.randomUUID();
-    const upstream = await fetch(config.transcriptionAppsScriptUrl, {
+    const upstream = await fetchGoogleWorkspace(config.transcriptionAppsScriptUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
       cache: "no-store",
       redirect: "follow",
       signal: AbortSignal.timeout(45_000),
-    });
+    }, "script");
 
     const result = await upstream.json().catch(() => null) as {
       ok?: boolean;

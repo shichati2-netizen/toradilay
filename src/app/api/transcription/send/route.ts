@@ -1,3 +1,4 @@
+import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
 import crypto from "node:crypto";
 import path from "node:path";
 import { audioAccessDeniedMessage } from "@/lib/server/audio-access";
@@ -144,7 +145,7 @@ export async function POST(req: Request) {
     const sendStartedAt = Date.now();
     let response: Response;
     try {
-      response = await fetch(config.transcriptionAppsScriptUrl, {
+      response = await fetchGoogleWorkspace(config.transcriptionAppsScriptUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -163,7 +164,7 @@ export async function POST(req: Request) {
         redirect: "follow",
         signal: AbortSignal.timeout(150000),
         cache: "no-store",
-      });
+      }, "script");
     } catch (fetchError) {
       if (fetchError instanceof Error &&
           (fetchError.name === "TimeoutError" || fetchError.name === "AbortError")) {

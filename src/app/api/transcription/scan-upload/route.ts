@@ -1,3 +1,4 @@
+import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
 import crypto from "node:crypto";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
@@ -76,7 +77,7 @@ export async function POST(req: Request) {
     const studentFolder = root.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName(fullName));
     if (!studentFolder) return Response.json({ ok: false, error: "תיקיית התלמיד לא נמצאה ב-Drive." }, { status: 404 });
 
-    const upstream = await fetch(config.transcriptionAppsScriptUrl, {
+    const upstream = await fetchGoogleWorkspace(config.transcriptionAppsScriptUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -89,7 +90,7 @@ export async function POST(req: Request) {
       cache: "no-store",
       redirect: "follow",
       signal: AbortSignal.timeout(75_000),
-    });
+    }, "script");
     const result = await upstream.json().catch(() => null) as {
       ok?: boolean; error?: string; files?: TranscriptionDriveFile[]; folderId?: string;
     } | null;
