@@ -243,6 +243,15 @@ export async function updateRegisteredStudent(pin: string, station: boolean, pre
   return await json<{ success: boolean; student?: RegisteredStudent; error?: string }>(res);
 }
 
+export async function deleteRegisteredStudentApi(pin: string, station: boolean, student: RegisteredStudent) {
+  const res = await fetch("/api/register", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json", ...managementHeaders(pin, station) },
+    body: JSON.stringify({ student, confirm: student.id }),
+  });
+  return await json<{ success: boolean; error?: string }>(res);
+}
+
 export async function testSheetsConnection(
   pin: string,
   spreadsheetId: string,

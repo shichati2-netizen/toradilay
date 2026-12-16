@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -14,7 +15,6 @@ import { useFx } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
 import { NumericKeypad } from "./NumericKeypad";
 import { SegmentedIdInput } from "./SegmentedIdInput";
-import { TorahLogo } from "./TorahLogo";
 
 const ID_LENGTH = 9;
 export const ID_INPUT_CLASS = "kiosk-id-hidden-input";
@@ -217,27 +217,20 @@ export function IdEntryScreen({
   }, [update]);
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-8 px-4 py-4 lg:grid-cols-[1.05fr_minmax(420px,480px)] lg:gap-14">
+    <div className="pearl-layout mx-auto grid w-full max-w-[1170px] flex-1 grid-cols-1 items-center gap-8 px-4 py-5 lg:grid-cols-[1.2fr_1fr] lg:gap-12">
       {/* ברכה והוראות (מסכים רחבים) */}
-      <section className="hidden select-none flex-col items-start gap-8 lg:flex">
-        <div className="flex items-center gap-6">
-          <TorahLogo size="hero" />
-          <div>
-            <p className="mb-1 text-sm font-bold tracking-[0.2em] text-gold-300/80">
-              ברוכים הבאים
-            </p>
-            <h2 className="font-serif text-6xl font-black leading-[1.05] text-gold-gradient">
-              {config.kioskTitle}
-            </h2>
-            <p className="mt-2 text-lg font-medium text-slate-300">{config.kioskSubtitle}</p>
-          </div>
+      <section className="hidden select-none flex-col items-stretch gap-5 lg:flex">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <p className="text-sm font-bold tracking-[0.24em]">ברוכים הבאים</p>
+          <Image src="/kitvei-daat-pearl.png" width={176} height={176} alt="כתבי דעת" priority className="pearl-logo" />
+          <p className="text-lg font-medium">{config.kioskSubtitle}</p>
         </div>
 
         <ol className="grid w-full gap-3">
           {STEPS.map((s, i) => (
             <li
               key={s.title}
-              className="panel flex items-center gap-4 !rounded-2xl p-4"
+              className="pearl-step panel flex items-center gap-4 !rounded-2xl p-4"
               style={on("stagger") ? { animation: `fade-up .6s ${0.15 + i * 0.12}s both` } : undefined}
             >
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-gold-300 to-gold-600 text-navy-900 shadow-lg shadow-gold-500/20">
@@ -262,10 +255,10 @@ export function IdEntryScreen({
       </section>
 
       {/* כרטיס הקלדה */}
-      <section className="panel beam mx-auto w-full max-w-[480px] p-5 sm:p-6">
+      <section className="pearl-keypad panel mx-auto w-full max-w-[490px] p-4 sm:p-6">
         <div className="mb-4 flex flex-col items-center border-b border-white/10 pb-4 text-center">
           <div className="mb-2 lg:hidden">
-            <TorahLogo size="md" />
+            <Image src="/kitvei-daat-pearl.png" width={76} height={76} alt="כתבי דעת" priority />
           </div>
           <h2 className="font-serif text-3xl font-black tracking-tight text-white">
             הקש תעודת זהות
