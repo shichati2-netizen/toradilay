@@ -91,6 +91,8 @@ export function StudentFilesScreen({
   isCopyingAll,
   onBack,
   onPrint,
+  onPrintWritingInstructions,
+  printingWritingInstructions,
   onCopy,
   onCopyAll,
   onPrintHandwriting,
@@ -136,6 +138,8 @@ export function StudentFilesScreen({
   isCopyingAll: boolean;
   onBack: () => void;
   onPrint: (f: KioskFile) => void;
+  onPrintWritingInstructions: () => void;
+  printingWritingInstructions: boolean;
   onCopy: (f: KioskFile) => void;
   onCopyAll: () => void;
   onPrintHandwriting: (file: TranscriptionDriveFile, displayName?: string, includeInstructions?: boolean) => void;
@@ -269,6 +273,10 @@ export function StudentFilesScreen({
               <Mic className="h-4 w-4" /><span>העלה לתמלול טלפוני</span>
             </FxButton>
           )}
+          <FxButton variant="gold" onClick={onPrintWritingInstructions} disabled={busy} className="h-12 px-4 text-sm">
+            {printingWritingInstructions ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+            <span>הדפס הוראות כתיבה</span>
+          </FxButton>
           {activeFolder === "handwriting" && (
             <FxButton variant="emerald" onClick={(event) => {
               const anchor = event.currentTarget;

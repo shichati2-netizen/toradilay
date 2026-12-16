@@ -9,32 +9,23 @@ type AdminData = { settings?: QuotaSettings; reportId?: string | null; settingsU
 
 async function adminRequest(req: Request, action: string, payload: Record<string, unknown> = {}) {
   const station = req.headers.has("x-station-pin");
-  const admin = await (["quota-config", "quota-save", "quota-search", "quota-set-student"].includes(action)
-    ? checkManagementRequest(req)
-    : checkAdmin(req.headers.get("x-admin-pin")));
-  if (station && !["quota-config", "quota-save", "quota-search", "quota-set-student"].includes(action)) {
+  const stationAllowed = ["quota-config", "quota-search", "quota-set-student", "quota-alerts", "quota-link-student"].includes(action);
+  if (station && !stationAllowed) {
     return Response.json({ error: "פעולה זו זמינה בניהול המלא בלבד." }, { status: 403 });
   }
+  const admin = await (stationAllowed ? checkManagementRequest(req) : checkAdmin(req.headers.get("x-admin-pin")));
   if (!admin.ok) return Response.json({ error: admin.error }, { status: admin.status });
   try {
-    if (station && action === "quota-save") {
-      const requested = payload.settings as Partial<QuotaSettings>;
-      const { personalUnits, institutionUnits, revision } = requested;
-      const validUnits = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 10000000;
-      if (!validUnits(personalUnits) || !validUnits(institutionUnits) || typeof revision !== "string") {
-        return Response.json({ error: "ערכי המכסות אינם תקינים." }, { status: 400 });
-      }
-      const current = (await quotaScript<AdminData>("quota-config"))?.settings;
-      if (!current) return Response.json({ error: "נתוני המכסה אינם זמינים." }, { status: 503 });
-      if (current.revision !== revision) return Response.json({ error: "המכסות השתנו. פתח שוב את הלשונית." }, { status: 409 });
-      payload = { settings: { ...current, personalUnits, institutionUnits } };
-    }
     const result = await quotaScript<AdminData>(action, payload);
-    if (station && result && (action === "quota-config" || action === "quota-save")) {
+    if (station && result && action === "quota-config") {
       const settings = result.settings;
       if (!settings) return Response.json({ error: "נתוני המכסה אינם זמינים." }, { status: 503 });
-      const { enabled, usageBasis, revision, monthLabel, personalUnits, institutionUnits } = settings;
-      return Response.json({ settings: { enabled, usageBasis, revision, monthLabel, personalUnits, institutionUnits } });
+      const { enabled, usageBasis, monthLabel } = settings;
+      return Response.json({ settings: { enabled, usageBasis, monthLabel } });
+    }
+    if ((action === "quota-alerts" && (!result || !("overages" in result))) ||
+        (["quota-link-student", "quota-reset-credits"].includes(action) && (!result || !("synced" in result)))) {
+      return Response.json({ error: setupError }, { status: 503 });
     }
     return result ? Response.json(result) : Response.json({ error: setupError }, { status: 503 });
   } catch (error) {
@@ -43,7 +34,7 @@ async function adminRequest(req: Request, action: string, payload: Record<string
 }
 
 export function GET(req: Request) {
-  return adminRequest(req, "quota-config");
+  return adminRequest(req, new URL(req.url).searchParams.get("view") === "alerts" ? "quota-alerts" : "quota-config");
 }
 
 export async function PUT(req: Request) {
@@ -54,6 +45,20 @@ export async function PUT(req: Request) {
 
 export async function PATCH(req: Request) {
   const body = await req.json().catch(() => null);
+  if (body?.action === "link-student") {
+    if (typeof body.studentId !== "string" || !/^\d{9}$/.test(body.studentId) ||
+        typeof body.sourceName !== "string" || !body.sourceName.trim() || body.sourceName.length > 200 ||
+        typeof body.month !== "string" || !/^5\d{3}-\d{2}$/.test(body.month)) {
+      return Response.json({ error: "פרטי השיוך אינם תקינים." }, { status: 400 });
+    }
+    return adminRequest(req, "quota-link-student", { studentId: body.studentId, sourceName: body.sourceName, month: body.month });
+  }
+  if (body?.action === "reset-credits") {
+    if (body.confirm !== "RESET_CREDITS" || typeof body.expectedEpoch !== "string") {
+      return Response.json({ error: "יש לאשר את איפוס הקרדיטים." }, { status: 400 });
+    }
+    return adminRequest(req, "quota-reset-credits", { expectedEpoch: body.expectedEpoch });
+  }
   if (typeof body?.recipients === "string" && Array.isArray(body.expectedRecipients)) {
     return adminRequest(req, "quota-save-recipients", {
       recipients: body.recipients, expectedRecipients: body.expectedRecipients,

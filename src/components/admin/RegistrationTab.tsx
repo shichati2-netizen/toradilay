@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { FileSpreadsheet, Loader2, UserPlus } from "lucide-react";
 import type { KioskConfig, RegisteredStudent } from "@/lib/types";
-import { addStudentMappingApi, fetchRegisteredStudents, updateRegisteredStudent } from "@/lib/client/api";
+import { addStudentMappingApi, deleteRegisteredStudentApi, fetchRegisteredStudents, updateRegisteredStudent } from "@/lib/client/api";
 import { useBackgroundSettingsSave } from "./settings-save";
 import { Field, SectionCard, ToggleRow, inputClass } from "./ui";
 
@@ -28,6 +28,7 @@ export function RegistrationTab({
   const [students, setStudents] = useState<RegisteredStudent[] | null>(null);
   const [listError, setListError] = useState("");
   const [query, setQuery] = useState("");
+  const [deleting, setDeleting] = useState<RegisteredStudent | null>(null);
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<{ previous: RegisteredStudent; student: RegisteredStudent } | null>(null);
 
@@ -65,6 +66,23 @@ export function RegistrationTab({
       refresh();
     } catch (error) {
       setError(error instanceof Error ? error.message : "עדכון התלמיד נכשל.");
+    }
+  }
+
+  async function removeStudent(student: RegisteredStudent) {
+    setError("");
+    setMessage("");
+    try {
+      await runSave("התלמיד הוסר מרשימת התלמידים", async () => {
+        const result = await deleteRegisteredStudentApi(pin, station, student);
+        if (!result.success) throw new Error(result.error || "מחיקת התלמיד נכשלה.");
+      });
+      setDeleting(null);
+      setEditing(null);
+      setMessage("התלמיד הוסר מרשימת התלמידים.");
+      refresh();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "מחיקת התלמיד נכשלה.");
     }
   }
 
@@ -156,17 +174,30 @@ export function RegistrationTab({
                     </td>
                     <td className="space-x-3 space-x-reverse px-3 py-2.5">
                       <button type="button" className="font-bold text-sky-200 hover:underline"
-                        onClick={() => { setEditing({ previous: student, student }); setError(""); setMessage(""); }}>עריכה</button>
+                        onClick={() => { setEditing({ previous: student, student }); setDeleting(null); setError(""); setMessage(""); }}>עריכה</button>
                       <button type="button" className="font-bold text-amber-200 hover:underline"
                         onClick={() => void updateStudent(student, { ...student, blocked: !student.blocked })}>
                         {student.blocked ? "בטל חסימה" : "חסום"}
                       </button>
+                      <button type="button" className="font-bold text-red-200 hover:underline"
+                        onClick={() => { setDeleting(student); setEditing(null); setError(""); }}>מחיקה</button>
                     </td>
                   </tr>
                 ))}
                 {!visibleStudents.length && <tr><td colSpan={4} className="px-3 py-4 text-slate-400">אין תלמידים להצגה.</td></tr>}
               </tbody>
             </table>
+          </div>
+        )}
+        {deleting && (
+          <div role="alert" className="mt-4 space-y-3 rounded-xl border border-red-400/30 p-3 text-sm">
+            <p>להסיר את {deleting.fullName || "התלמיד"} (<bdi>{deleting.id}</bdi>) מגיליון המיפוי?</p>
+            <p className="text-slate-300">המחיקה מסירה את השיוך. היסטוריית השימוש והקבצים נשמרים.</p>
+            <div className="flex gap-3">
+              <button type="button" onClick={() => void removeStudent(deleting)}
+                className="rounded-lg bg-red-500/20 px-3 py-2 font-bold text-red-100">אשר מחיקה</button>
+              <button type="button" onClick={() => setDeleting(null)} className="px-3 py-2 text-slate-300">ביטול</button>
+            </div>
           </div>
         )}
         {editing && (

@@ -1013,6 +1013,25 @@ function serializeMappingWrite<T>(save: () => Promise<T>): Promise<T> {
   return write;
 }
 
+export function deleteRegisteredStudent(previous: RegisteredStudent) {
+  return serializeMappingWrite(async () => {
+    const { key, snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });
+    const hasAccessColumn = mappingHasAccessColumn(snapshot.rows);
+    const matches = snapshot.rows.slice(1).map((row, index) => ({
+      student: mappingStudent(row, hasAccessColumn), line: index + 2,
+    })).filter(({ student }) => student.id === previous.id);
+    if (matches.length !== 1 || matches[0].student.fullName !== previous.fullName ||
+        matches[0].student.blocked !== previous.blocked) {
+      return { error: "הרשומה השתנתה או מופיעה יותר מפעם אחת. רענן את הרשימה." };
+    }
+    const { line } = matches[0];
+    const range = sheetRange(HANDWRITING_MAPPING_TAB, `A${line}:${hasAccessColumn ? "C" : "B"}${line}`);
+    await sheetsRequest(snapshot.target, "/values/" + encodeURIComponent(range) + ":clear", { method: "POST", body: "{}" });
+    handwritingMappingCache.delete(key);
+    return { success: true };
+  });
+}
+
 export function editRegisteredStudent(previous: RegisteredStudent, student: RegisteredStudent) {
   return serializeMappingWrite(async () => {
     const { key, snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });

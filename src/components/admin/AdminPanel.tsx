@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
+  Bell,
   Check,
   Cloud,
   Delete,
@@ -35,6 +36,7 @@ import { GeneralTab } from "./GeneralTab";
 import { PortableUpdateFeedback, PortableUpdateNotice, usePortableUpdate } from "./PortableUpdateCard";
 import { GoogleTab } from "./GoogleTab";
 import { ScannerTab } from "./ScannerTab";
+import { StationAlertsTab } from "./StationAlertsTab";
 import { QuotaTab } from "./QuotaTab";
 import { SetupTab } from "./SetupTab";
 import { StatsTab } from "./StatsTab";
@@ -42,7 +44,7 @@ import { TranscriptionTab } from "./TranscriptionTab";
 import { SettingsSaveContext, type BackgroundSettingsSave } from "./settings-save";
 import type { ToastItem } from "../Toasts";
 
-type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup";
+type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts";
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "effects", label: "אפקטים ועיצוב", icon: Sparkles },
@@ -55,6 +57,11 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "general", label: "כללי ומיתוג", icon: Settings2 },
   { id: "stats", label: "סטטיסטיקה ויומן", icon: BarChart3 },
   { id: "setup", label: "עמדה ויציאה", icon: Terminal },
+];
+
+const STATION_TABS = [
+  ...TABS.filter(({ id }) => id === "registration" || id === "quotas" || id === "stats"),
+  { id: "alerts" as const, label: "התראות", icon: Bell },
 ];
 
 export function AdminPanel({
@@ -314,7 +321,7 @@ export function AdminPanel({
                 <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                   {/* תפריט צד */}
                   <nav className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-2.5 md:w-56 md:flex-col md:overflow-visible md:border-b-0 md:border-l md:p-3">
-                    {(station ? TABS.filter(({ id }) => ["registration", "quotas", "stats"].includes(id)) : TABS).map((t) => (
+                    {(station ? STATION_TABS : TABS).map((t) => (
                       <button
                         key={t.id}
                         type="button"
@@ -375,6 +382,7 @@ export function AdminPanel({
                       <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} newStationPin={newStationPin} setNewStationPin={setNewStationPin} />
                     )}
                     {tab === "stats" && <StatsTab pin={pin} usageOnly={station} />}
+                    {station && tab === "alerts" && <StationAlertsTab pin={pin} />}
                     {!station && tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}
                   </fieldset>
                 </div>

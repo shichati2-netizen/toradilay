@@ -6,6 +6,7 @@ export interface QuotaSettings {
   charactersPerCredit?: number | null;
   revision: string;
   monthLabel: string;
+  resetEpoch?: string;
   enabled: boolean;
   sourceId: string;
   institutionUnits: number;
@@ -43,4 +44,13 @@ export interface QuotaStudentMatch {
   limit: number;
   hasPersonalLimit?: boolean;
   balance: QuotaBalance | null;
+}
+
+
+export interface QuotaAlerts {
+  enabled: boolean;
+  monthLabel: string;
+  usageBasis: QuotaUsageBasis;
+  overages: Array<{ id: string; name: string; used: number; limit: number }>;
+  unlinked: Array<{ name: string; month: string; monthLabel: string; used: number; duplicate: boolean }>;
 }

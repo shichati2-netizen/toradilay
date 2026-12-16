@@ -22,13 +22,15 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetPin, setResetPin] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/usage-quotas", { headers: managementHeaders(pin, station), signal: controller.signal })
       .then(async (response) => {
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
+        if (!response.ok || !data.settings) throw new Error(data.error || "נתוני המכסות אינם זמינים.");
         if (controller.signal.aborted) return;
         setSettings(data.settings);
         setSavedBasis(data.settings.usageBasis ?? "characters");
@@ -45,7 +47,7 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
   }, [pin, station]);
 
   async function update(method: "PUT" | "POST") {
-    if (!settings) return;
+    if (!settings || station) return;
     setError("");
     setFeedback("");
     setBusy(true);
@@ -55,23 +57,21 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
         const response = await fetch("/api/usage-quotas", {
           method,
           headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
-          body: method === "PUT" ? JSON.stringify(station ? {
-            personalUnits: settings.personalUnits, institutionUnits: settings.institutionUnits, revision: settings.revision,
-          } : {
+          body: method === "PUT" ? JSON.stringify({
             ...settings, alerts: thresholds.split(/[,\s]+/).filter(Boolean).map(Number),
           }) : undefined,
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "הפעולה נכשלה.");
         return data;
-      });
+      }, (data) => data.resetRequired ? "להפעלת דוח הקרדיטים מול המקור החדש, יש לאשר איפוס." : undefined);
       if (result.settings) {
         setSettings(result.settings);
         setSavedBasis(result.settings.usageBasis ?? "characters");
       }
       setReportId(result.reportId ?? null);
       setSettingsUrl(result.settingsUrl ?? null);
-      setFeedback(title);
+      setFeedback(result.resetRequired ? "המקור החדש נשמר. כדי להפעיל ממנו את דוח הקרדיטים יש לאשר איפוס." : title);
     } catch (err) {
       setError(err instanceof Error ? err.message : "הפעולה נכשלה.");
     } finally {
@@ -108,6 +108,45 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
 
   const basis = settings?.usageBasis ?? "characters";
   const unit = basis === "credits" ? "בקרדיטים" : "ביחידות";
+  async function resetCredits() {
+    if (station || settings?.resetEpoch === undefined || !/^\d{4,12}$/.test(resetPin)) return;
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const result = await runSave("נקודת האיפוס של הקרדיטים נשמרה", async () => {
+        const response = await fetch("/api/usage-quotas", {
+          method: "PATCH",
+          headers: { ...managementHeaders(resetPin), "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "reset-credits", confirm: "RESET_CREDITS", expectedEpoch: settings.resetEpoch }),
+        });
+        const result = await response.json();
+        if (!response.ok || typeof result.resetEpoch !== "string") throw new Error(result.error || "איפוס הקרדיטים נכשל.");
+        return result as { synced: boolean; resetEpoch: string };
+      }, ({ synced }) => synced ? undefined : "הדוחות יתעדכנו בסנכרון הבא.");
+      setSettings({ ...settings, resetEpoch: result.resetEpoch });
+      setConfirmReset(false);
+      setFeedback(result.synced ? "השימוש אופס בדוחות השוטפים." : "האיפוס נשמר. הדוחות יתעדכנו בסנכרון הבא.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "איפוס הקרדיטים נכשל.");
+    } finally {
+      setResetPin("");
+      setBusy(false);
+    }
+  }
+
+  if (station) {
+    return (
+      <section className="space-y-5 text-sm text-slate-200">
+        <h3 className="text-xl font-bold text-white">מכסות אישיות</h3>
+        {error && <p role="alert" className="text-red-300">{error}</p>}
+        {!settings && !error && <p role="status">טוען נתוני מכסות…</p>}
+        {settings?.enabled && <QuotaStudentEditor pin={pin} monthLabel={settings.monthLabel} basis={basis} station />}
+        {settings && !settings.enabled && <p>מעקב המכסות כבוי. יש לפנות למנהל המלא להפעלתו.</p>}
+      </section>
+    );
+  }
+
   return (
     <section className="space-y-5 text-sm text-slate-200">
       <h3 className="text-xl font-bold text-white">מכסות שימוש</h3>
@@ -116,7 +155,6 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
       {!settings && !error && <p role="status">טוען הגדרות מכסה…</p>}
       {settings && (
         <>
-          {!station && <>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={settings.enabled}
               onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} />
@@ -148,7 +186,6 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
                     charactersPerCredit: event.target.value === "" ? null : event.target.valueAsNumber,
                   })} />
               </label>)}
-          </>}
           <p>המכסה מתחדשת בא׳ בחודש העברי.</p>
           <div className="grid grid-cols-2 gap-3">
             <label>מכסה חודשית לתלמיד {unit}
@@ -160,7 +197,6 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
                 onChange={(event) => setSettings({ ...settings, institutionUnits: Number(event.target.value) })} />
             </label>
           </div>
-          {!station && <>
           <label className="block">ספי התראה באחוזים, מופרדים בפסיקים
             <input dir="ltr" className={inputClass} value={thresholds} onChange={(event) => setThresholds(event.target.value)} />
           </label>
@@ -193,14 +229,13 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
               </div>
             ))}
           </fieldset>
-          </>}
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void update("PUT")}>שמור מכסות</button>
-            {!station && <button type="button" className={buttonClass} disabled={busy || !settings.enabled || basis !== savedBasis} onClick={() => void update("POST")}>סנכרן דוחות עכשיו</button>}
-            {!station && reportId && <a className="text-sky-300 underline" href={"https://docs.google.com/spreadsheets/d/" + reportId + "/edit"}
+            <button type="button" className={buttonClass} disabled={busy || !settings.enabled || basis !== savedBasis} onClick={() => void update("POST")}>סנכרן דוחות עכשיו</button>
+            {reportId && <a className="text-sky-300 underline" href={"https://docs.google.com/spreadsheets/d/" + reportId + "/edit"}
               target="_blank" rel="noreferrer">פתח דוח נפרד לשיתוף</a>}
           </div>
-          {!station && <fieldset className="space-y-2 rounded-xl border border-slate-700 p-4">
+          <fieldset className="space-y-2 rounded-xl border border-slate-700 p-4">
             <legend className="px-1 font-bold">נמעני התראות מכסה</legend>
             {recipients !== null && (
               <>
@@ -212,8 +247,26 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
               </>
             )}
             {settingsUrl && <a className="mr-3 text-sky-300 underline" href={settingsUrl} target="_blank" rel="noreferrer">פתח את רשימת הנמענים בשיטס</a>}
-          </fieldset>}
-          {settings.enabled && basis === savedBasis && <QuotaStudentEditor key={basis} pin={pin} monthLabel={settings.monthLabel} basis={basis} station={station} />}
+          </fieldset>
+          {settings.enabled && savedBasis === "credits" && basis === savedBasis && (
+            <section className="space-y-3 rounded-xl border border-red-400/30 p-4">
+              <h4 className="font-bold text-white">איפוס השימוש בקרדיטים</h4>
+              <p>הדוחות השוטפים יתחילו לספור מחדש מנקודת האיפוס. היסטוריית השימוש והמכסות המוגדרות נשמרות.</p>
+              {settings.resetEpoch === undefined ? <p>יש לעדכן את פריסת Apps Script כדי להפעיל איפוס.</p> : confirmReset ? (
+                <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void resetCredits(); }}>
+                  <label>סיסמת הניהול המלא
+                    <input className={inputClass} type="password" autoComplete="off" inputMode="numeric" maxLength={12}
+                      value={resetPin} onChange={(event) => setResetPin(event.target.value.replace(/\D/g, ""))} required />
+                  </label>
+                  <button type="submit" className={buttonClass} disabled={busy || resetPin.length < 4}>אשר איפוס קרדיטים</button>
+                  <button type="button" className={buttonClass} onClick={() => { setConfirmReset(false); setResetPin(""); }}>ביטול</button>
+                </form>
+              ) : <button type="button" className={buttonClass} disabled={busy} onClick={() => setConfirmReset(true)}>
+                אפס את נתוני השימוש בקרדיטים
+              </button>}
+            </section>
+          )}
+          {settings.enabled && basis === savedBasis && <QuotaStudentEditor key={basis} pin={pin} monthLabel={settings.monthLabel} basis={basis} />}
         </>
       )}
     </section>
