@@ -10,6 +10,7 @@ import {
   saveGoogleAccount,
   updateRefreshedGoogleToken,
 } from "./settings";
+import { fetchGoogleWorkspace } from "./google-workspace-fetch";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 
@@ -273,12 +274,12 @@ export async function completeGoogleOAuthFlow(params: {
     body.set("code_verifier", pending.codeVerifier);
   }
 
-  const tokenRes = await fetch(getTokenUrl(), {
+  const tokenRes = await fetchGoogleWorkspace(getTokenUrl(), {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
     signal: AbortSignal.timeout(20000),
-  });
+  }, "oauth");
   const tokenData = (await tokenRes.json().catch(() => ({}))) as {
     access_token?: string;
     refresh_token?: string;
@@ -303,10 +304,10 @@ export async function completeGoogleOAuthFlow(params: {
   let name: string | undefined;
   let picture: string | undefined;
   try {
-    const profileRes = await fetch(getUserInfoUrl(), {
+    const profileRes = await fetchGoogleWorkspace(getUserInfoUrl(), {
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
       signal: AbortSignal.timeout(12000),
-    });
+    }, "oauth");
     if (profileRes.ok) {
       const profile = (await profileRes.json()) as {
         email?: string;
@@ -392,7 +393,7 @@ export async function getGoogleAuthToken(): Promise<{
   }
 
   const promise = (async () => {
-    const res = await fetch(getTokenUrl(), {
+    const res = await fetchGoogleWorkspace(getTokenUrl(), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -402,7 +403,7 @@ export async function getGoogleAuthToken(): Promise<{
         grant_type: "refresh_token",
       }),
       signal: AbortSignal.timeout(15000),
-    });
+    }, "oauth");
 
     const data = (await res.json().catch(() => ({}))) as {
       access_token?: string;

@@ -5,6 +5,7 @@ import type { KioskFile, KioskFolder } from "@/lib/types";
 import { getGoogleAuthToken } from "./google-oauth";
 import { getServiceAccountToken, loadServiceAccount, parseServiceAccountJson } from "./sheets";
 import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
+import { fetchGoogleWorkspace } from "./google-workspace-fetch";
 
 
 const UA =
@@ -174,10 +175,10 @@ async function listFolderViaApi(
     });
     if (pageToken) params.set("pageToken", pageToken);
 
-    const res = await fetch(`${getDriveApiBase()}/files?${params.toString()}`, {
+    const res = await fetchGoogleWorkspace(`${getDriveApiBase()}/files?${params.toString()}`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(15000),
-    });
+    }, "drive");
 
     if (!res.ok) {
       let msg = `HTTP ${res.status}`;
@@ -310,10 +311,10 @@ export async function scrapeFolder(
   let ok = false;
 
   try {
-    const res = await fetch(`${getDrivePublicBase()}/drive/folders/${folderId}`, {
+    const res = await fetchGoogleWorkspace(`${getDrivePublicBase()}/drive/folders/${folderId}`, {
       headers: { ...BASE_HEADERS, Accept: "text/html,application/xhtml+xml" },
       signal: AbortSignal.timeout(15000),
-    });
+    }, "drive");
     if (res.ok) {
       const html = await res.text();
       // ודא שלא הוחזר עמוד התחברות של Google עבור תיקייה פרטית
@@ -349,7 +350,9 @@ export async function scrapeFolder(
       console.warn(`[drive] folder ${folderId} returned HTTP ${res.status}`);
     }
   } catch (err) {
-    console.error("[drive] public scrape failed:", err);
+    const publicError = err instanceof Error ? err.message : "לא ניתן לקרוא את תיקיית Drive.";
+    authError ??= publicError;
+    console.error("[drive] public scrape failed:", publicError);
   }
 
   if (ok) {
@@ -467,10 +470,10 @@ async function downloadViaDriveApi(
 
   for (const url of candidates) {
     try {
-      const res = await fetch(url, {
+      const res = await fetchGoogleWorkspace(url, {
         headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(30000),
-      });
+      }, "drive");
       if (!res.ok) continue;
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length > 100 && !looksLikeHtml(buf) && looksLikeOffice(buf)) {
@@ -532,10 +535,10 @@ export async function getFileBuffer(fileId: string, knownMimeType?: string): Pro
 
       for (const url of urls) {
         try {
-          const res = await fetch(url, {
+          const res = await fetchGoogleWorkspace(url, {
             headers: BASE_HEADERS,
             signal: AbortSignal.timeout(30000),
-          });
+          }, "drive");
           if (!res.ok) continue;
           const buf = Buffer.from(await res.arrayBuffer());
           if (buf.length > 100 && !looksLikeHtml(buf) && looksLikeOffice(buf)) {
@@ -711,10 +714,10 @@ export async function getRawDriveFileBuffer(
   if (exported) return exported;
 
   const url = getDriveApiBase() + "/files/" + encodeURIComponent(fileId) + "?alt=media&supportsAllDrives=true";
-  const response = await fetch(url, {
+  const response = await fetchGoogleWorkspace(url, {
     headers: { Authorization: "Bearer " + auth.token },
     signal: AbortSignal.timeout(30000),
-  });
+  }, "drive");
   if (!response.ok) {
     let message = "HTTP " + response.status;
     try {

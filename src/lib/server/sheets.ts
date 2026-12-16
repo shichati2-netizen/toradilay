@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import type { RegisteredStudent, RegistrationPayload, SheetsMethod } from "@/lib/types";
 import { getGoogleAuthToken } from "./google-oauth";
+import { fetchGoogleWorkspace } from "./google-workspace-fetch";
 import { getStoredConfig } from "./settings";
 import { readLocalSettings } from "./local-store";
 import { writeDiagnosticLog } from "./diagnostic-log";
@@ -18,30 +19,6 @@ function getTokenUrl(): string {
 }
 
 const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
-const GOOGLE_WORKSPACE_ORIGINS = new Set(["https://oauth2.googleapis.com", "https://sheets.googleapis.com"]);
-
-const workspaceRuntime = globalThis as typeof globalThis & {
-  __kitveiGoogleWorkspaceFetch?: (url: string, options: RequestInit) => Promise<Response>;
-};
-
-async function fetchGoogleWorkspace(url: string, options: RequestInit, stage: "token" | "sheets") {
-  const origin = new URL(url).origin;
-  const desktopFetch = GOOGLE_WORKSPACE_ORIGINS.has(origin) ? workspaceRuntime.__kitveiGoogleWorkspaceFetch : undefined;
-  try {
-    return await (desktopFetch ?? fetch)(url, options);
-  } catch (error) {
-    const cause = error instanceof Error ? error.cause as { code?: unknown } | undefined : undefined;
-    const code = typeof cause?.code === "string" && /^[A-Z0-9_]+$/.test(cause.code)
-      ? cause.code
-      : (error instanceof Error ? error.message.match(/net::ERR_[A-Z0-9_]+/)?.[0] : undefined);
-    writeDiagnosticLog({
-      event: "google-sheets.connection-failed",
-      details: { stage, origin, transport: desktopFetch ? "electron" : "node", code },
-    });
-    const action = stage === "token" ? "לא ניתן לאמת את חשבון השירות מול Google." : "לא ניתן להתחבר לגיליון Google Sheets.";
-    throw new Error(action + " בדוק את חיבור הרשת בעמדה." + (code ? " (" + code + ")" : ""));
-  }
-}
 
 export const SHEET_HEADERS = ["שם פרטי", "שם משפחה", "תעודת זהות", "ועד", "תאריך רישום"];
 
