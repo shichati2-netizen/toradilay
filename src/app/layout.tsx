@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { UiCopy } from "@/components/UiCopy";
 import "./globals.css";
 import "./liquid-glass.css";
 import "./pearl-theme.css";
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body className="pearl-theme overflow-hidden antialiased">
         {children}
+        <UiCopy />
       </body>
     </html>
   );

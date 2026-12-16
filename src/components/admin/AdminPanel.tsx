@@ -41,10 +41,11 @@ import { QuotaTab } from "./QuotaTab";
 import { SetupTab } from "./SetupTab";
 import { StatsTab } from "./StatsTab";
 import { TranscriptionTab } from "./TranscriptionTab";
+import { UiCopyTab } from "./UiCopyTab";
 import { SettingsSaveContext, type BackgroundSettingsSave } from "./settings-save";
 import type { ToastItem } from "../Toasts";
 
-type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts";
+type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts" | "ui-copy";
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "effects", label: "אפקטים ועיצוב", icon: Sparkles },
@@ -56,6 +57,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "quotas", label: "מכסות שימוש", icon: BarChart3 },
   { id: "general", label: "כללי ומיתוג", icon: Settings2 },
   { id: "stats", label: "סטטיסטיקה ויומן", icon: BarChart3 },
+  { id: "ui-copy", label: "נוסחי התוכנה", icon: FileSpreadsheet },
   { id: "setup", label: "עמדה ויציאה", icon: Terminal },
 ];
 
@@ -383,6 +385,7 @@ export function AdminPanel({
                     )}
                     {tab === "stats" && <StatsTab pin={pin} usageOnly={station} />}
                     {station && tab === "alerts" && <StationAlertsTab pin={pin} />}
+                    {!station && tab === "ui-copy" && pin && <UiCopyTab pin={pin} />}
                     {!station && tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}
                   </fieldset>
                 </div>
