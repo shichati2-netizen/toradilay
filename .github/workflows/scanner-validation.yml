@@ -3,6 +3,7 @@ name: Scanner pipeline validation
 on:
   push:
     branches:
+      - test/pearl-theme-duplex-windows
       - feature/scanner-stage-a-end-to-end
       - integration/kinyan-daat-release
     paths:
