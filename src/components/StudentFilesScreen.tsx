@@ -78,6 +78,7 @@ export function StudentFilesScreen({
   onScanMore,
   onSubmitScan,
   onSubmitProofread,
+  scanSubmitError,
   submittingScan,
   scanSendingInBackground,
   autoLogoutSeconds,
@@ -125,6 +126,7 @@ export function StudentFilesScreen({
   onScanMore: () => void;
   onSubmitScan: (documentName: string, pages: { fileId: string; pageNumber: number }[]) => void;
   onSubmitProofread: (targetFileId: string, pages: { fileId: string; pageNumber: number }[]) => void;
+  scanSubmitError: string | null;
   submittingScan: boolean;
   scanSendingInBackground: boolean;
   autoLogoutSeconds: number;
@@ -227,6 +229,7 @@ export function StudentFilesScreen({
         scanEnabled={scannerMode === "proofread" ? proofreadScanEnabled : newScanEnabled}
         onSubmit={onSubmitScan}
         onSubmitProofread={onSubmitProofread}
+        submitError={scanSubmitError}
         submitting={submittingScan}
         hidden={scanSendingInBackground}
       />
