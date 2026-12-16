@@ -95,9 +95,13 @@ public static class NativeDuplexScan
                 if (category != null && Guid.TryParse(Convert.ToString(category.Value), out value) && value == FeederCategory)
                     return item;
             }
-            catch (Exception error) when (error is WiaException || error is NotSupportedException)
+            catch (WiaException)
             {
                 // Continue with the name and property checks if the driver cannot provide a category.
+            }
+            catch (NotSupportedException)
+            {
+                // Some drivers cannot marshal the category into an automation value.
             }
             if (string.Equals(item.Name(), "Feeder", StringComparison.OrdinalIgnoreCase))
                 namedFeeder = item;
