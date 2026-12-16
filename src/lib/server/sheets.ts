@@ -18,6 +18,30 @@ function getTokenUrl(): string {
 }
 
 const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
+const GOOGLE_WORKSPACE_ORIGINS = new Set(["https://oauth2.googleapis.com", "https://sheets.googleapis.com"]);
+
+const workspaceRuntime = globalThis as typeof globalThis & {
+  __kitveiGoogleWorkspaceFetch?: (url: string, options: RequestInit) => Promise<Response>;
+};
+
+async function fetchGoogleWorkspace(url: string, options: RequestInit, stage: "token" | "sheets") {
+  const origin = new URL(url).origin;
+  const desktopFetch = GOOGLE_WORKSPACE_ORIGINS.has(origin) ? workspaceRuntime.__kitveiGoogleWorkspaceFetch : undefined;
+  try {
+    return await (desktopFetch ?? fetch)(url, options);
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause as { code?: unknown } | undefined : undefined;
+    const code = typeof cause?.code === "string" && /^[A-Z0-9_]+$/.test(cause.code)
+      ? cause.code
+      : (error instanceof Error ? error.message.match(/net::ERR_[A-Z0-9_]+/)?.[0] : undefined);
+    writeDiagnosticLog({
+      event: "google-sheets.connection-failed",
+      details: { stage, origin, transport: desktopFetch ? "electron" : "node", code },
+    });
+    const action = stage === "token" ? "לא ניתן לאמת את חשבון השירות מול Google." : "לא ניתן להתחבר לגיליון Google Sheets.";
+    throw new Error(action + " בדוק את חיבור הרשת בעמדה." + (code ? " (" + code + ")" : ""));
+  }
+}
 
 export const SHEET_HEADERS = ["שם פרטי", "שם משפחה", "תעודת זהות", "ועד", "תאריך רישום"];
 
@@ -141,7 +165,7 @@ export async function getServiceAccountToken(
     throw new Error("המפתח הפרטי של חשבון השירות אינו תקין (GOOGLE_PRIVATE_KEY)");
   }
 
-  const res = await fetch(tokenUrl, {
+  const res = await fetchGoogleWorkspace(tokenUrl, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -149,7 +173,7 @@ export async function getServiceAccountToken(
       assertion: `${header}.${claims}.${signature}`,
     }),
     signal: AbortSignal.timeout(15000),
-  });
+  }, "token");
   const data = (await res.json().catch(() => ({}))) as {
     access_token?: string;
     expires_in?: number;
@@ -205,7 +229,7 @@ async function sheetsRequest<T>(
   if (g.__kioskSheetsQuotaCooldownUntil && Date.now() < g.__kioskSheetsQuotaCooldownUntil) {
     throw new GoogleSheetsQuotaError();
   }
-  const res = await fetch(`${getSheetsApiBase()}/${t.spreadsheetId}${path}`, {
+  const res = await fetchGoogleWorkspace(`${getSheetsApiBase()}/${t.spreadsheetId}${path}`, {
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -213,7 +237,7 @@ async function sheetsRequest<T>(
       ...(init.headers ?? {}),
     },
     signal: AbortSignal.timeout(20000),
-  });
+  }, "sheets");
   if (!res.ok) {
     let message = `${res.status}`;
     try {

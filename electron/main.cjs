@@ -575,6 +575,9 @@ app.whenReady().then(async () => {
     process.env.HOSTNAME = "localhost";
     process.env.NEXT_TELEMETRY_DISABLED = "1";
     process.chdir(standaloneDir);
+    // Next.js runs in the main process. Use Chromium's system proxy for Google Workspace requests.
+    globalThis.__kitveiGoogleWorkspaceFetch = (url, options) =>
+      electronNet.fetch(url, { ...options, credentials: "omit", bypassCustomProtocolHandlers: true });
     require(serverScript);
     const appUrl = `http://localhost:${activePort}`;
     await waitForServer(appUrl);
