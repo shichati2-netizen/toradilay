@@ -1,0 +1,217 @@
+/* Theme on body so scanner portals and native dialog backdrops share the palette. */
+.pearl-theme {
+  --pearl-paper: #f9ece0;
+  --pearl-ink: #342113;
+  --pearl-muted: #68513d;
+  --pearl-edge: #ad8458;
+  --pearl-focus: #805122;
+  --pearl-surface: linear-gradient(150deg, #fff8f0, #f4e3d2);
+  --pearl-gold: linear-gradient(155deg, #f9e6bd, #e6c488 48%, #bd8d42);
+  --pearl-shadow: 0 9px 23px -14px #704a2b70, inset 0 1px 0 #fff;
+  --pearl-shade: #311e1399;
+  --color-navy-950: #e9d5c0;
+  color-scheme: light;
+  color: var(--pearl-ink);
+  background: var(--pearl-paper);
+}
+
+.pearl-theme .kiosk-root {
+  color: var(--pearl-ink);
+  background:
+    radial-gradient(ellipse at 32% 25%, #fff8f0cc, transparent 62%),
+    radial-gradient(ellipse at 92% 90%, #efd2b555, transparent 54%),
+    color-mix(in srgb, var(--pearl-paper) 70%, var(--kiosk-background-color, var(--pearl-paper)));
+}
+
+.pearl-theme .kiosk-root > header > div:first-child,
+.pearl-theme .kiosk-root > footer {
+  background: linear-gradient(110deg, #f5e3d0, #fff4eb 60%, #f7e8d7);
+  color: var(--pearl-muted);
+}
+
+.pearl-theme :is(.kiosk-root .panel, .panel, .panel-solid) {
+  background: var(--pearl-surface);
+  border-color: var(--pearl-edge);
+  box-shadow: var(--pearl-shadow);
+}
+
+.pearl-theme :is(.bg-navy-950, .bg-slate-950, .bg-slate-900) {
+  background: var(--pearl-surface);
+}
+
+.pearl-theme :is(.bg-slate-800, .bg-slate-900\/80, .bg-slate-950\/50, .bg-slate-950\/60, .bg-slate-950\/70, .bg-slate-950\/80, .bg-slate-950\/85, .bg-slate-950\/90, .bg-black\/20, .bg-black\/25) {
+  background-color: #efe0d1;
+}
+
+.pearl-theme :is(.bg-white\/5, .bg-white\/10, .bg-white\/15, .bg-white\/20, [class~="bg-white/[0.03]"], [class~="bg-white/[0.04]"], [class~="bg-white/[0.05]"], [class~="bg-white/[0.06]"], [class~="bg-white/[0.12]"]) {
+  background-color: #f3e4d6;
+}
+
+.pearl-theme .fixed.inset-0:is(.bg-navy-950\/80, .bg-navy-950\/85, .bg-slate-950\/80, .bg-slate-950\/85, .bg-slate-950\/90) {
+  background: var(--pearl-shade);
+}
+
+.pearl-theme dialog::backdrop {
+  background: var(--pearl-shade);
+}
+
+.pearl-theme :is(.border, .border-2, .border-b, .border-t, .border-l, .border-r, .border-s, .border-e, .border-x, .border-y):not(.border-transparent),
+.pearl-theme :is(.divide-y, .divide-x) > :not(:last-child) {
+  border-color: var(--pearl-edge);
+}
+
+.pearl-theme :is(.text-white, .text-slate-100, .text-slate-200, .text-slate-950, .text-navy-900, .text-navy-950, .hover\:text-white:hover) {
+  color: var(--pearl-ink);
+}
+
+.pearl-theme :is(.text-slate-300, .text-slate-400, .text-slate-500, .text-slate-600) {
+  color: var(--pearl-muted);
+}
+
+.pearl-theme :is(.text-gold-100, .text-gold-200, .text-gold-200\/80, .text-gold-300, .text-gold-400, .text-amber-100, .text-amber-200, .text-amber-300, .text-amber-400) {
+  color: #81531e;
+}
+
+.pearl-theme :is(.text-red-100, .text-red-200, .text-red-300, .text-red-400, .text-rose-100, .text-rose-200, .text-rose-300, .hover\:text-rose-200:hover, .group:hover .group-hover\:text-rose-200) {
+  color: #8b2633;
+}
+
+.pearl-theme :is(.text-emerald-100, .text-emerald-200, .text-emerald-200\/90, .text-emerald-300, .text-emerald-400, .text-emerald-400\/80) {
+  color: #255e3d;
+}
+
+.pearl-theme :is(.text-sky-100, .text-sky-100\/90, .text-sky-200, .text-sky-300, .group:hover .group-hover\:text-sky-200, .text-violet-300) {
+  color: #32536a;
+}
+
+.pearl-theme .text-gold-gradient {
+  color: var(--pearl-ink);
+  background: none;
+}
+
+.pearl-theme :is(.btn, .fx-glass .btn, .fx-glass-fallback .btn) {
+  background: var(--pearl-surface);
+  color: var(--pearl-ink);
+  border-color: var(--pearl-edge);
+  box-shadow: 0 3px 8px -5px #704a2b80, inset 0 1px 0 #fff7ed;
+}
+
+.pearl-theme :is(.btn, .fx-glass .btn):hover:not(:disabled) {
+  background: linear-gradient(#fffbf5, #eed9c2);
+  border-color: var(--pearl-focus);
+}
+
+.pearl-theme :is(.btn-gold, .btn-emerald, .btn-gold:hover:not(:disabled), .btn-emerald:hover:not(:disabled), .bg-amber-400, .bg-sky-900) {
+  background: var(--pearl-gold);
+  color: var(--pearl-ink);
+}
+
+.pearl-theme :is(.btn-danger, .btn-danger:hover:not(:disabled), .bg-red-950) {
+  background: #f5d9d7;
+  color: #8b2633;
+}
+
+.pearl-theme .btn-done,
+.pearl-theme .btn-done:hover:not(:disabled) { color: #255e3d; }
+.pearl-theme .btn-done-blue,
+.pearl-theme .btn-done-blue:hover:not(:disabled) { color: #32536a; }
+
+.pearl-theme :is(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"]), textarea, select) {
+  background-color: #fff8f0;
+  color: var(--pearl-ink);
+  border-color: var(--pearl-edge);
+}
+
+.pearl-theme :is(input, textarea)::placeholder { color: var(--pearl-muted); }
+
+.pearl-theme input:is([type="checkbox"], [type="radio"], [type="range"]) {
+  accent-color: var(--pearl-focus);
+}
+
+.pearl-theme :is(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid var(--pearl-focus);
+  outline-offset: 2px;
+}
+
+.pearl-theme :is(.inset-field, .fx-glass .inset-field) {
+  background: #f1e3d5;
+  border-color: var(--pearl-edge);
+  box-shadow: inset 0 1px 6px #7d563a26;
+}
+
+.pearl-theme .digit-slot {
+  background: #faeee1;
+  border-color: var(--pearl-edge);
+}
+
+.pearl-theme .digit-slot.is-active {
+  border-color: var(--pearl-focus);
+  box-shadow: 0 0 0 2px #d3a35a42, inset 0 1px 5px #dbb27870;
+}
+
+.pearl-theme .digit-slot .text-white\/20 { color: #8a6d56; }
+
+.pearl-theme .pearl-step { min-height: 76px; }
+
+.pearl-theme .pearl-step > div:first-child {
+  background: var(--pearl-gold);
+  color: var(--pearl-ink);
+  box-shadow: 0 4px 12px -7px #815620;
+}
+
+.pearl-theme .pearl-logo {
+  width: clamp(124px, 17vh, 178px);
+  height: clamp(124px, 17vh, 178px);
+  object-fit: contain;
+}
+
+.pearl-theme .pearl-keypad .btn-key {
+  font-family: var(--font-serif);
+  font-size: 2.35rem;
+}
+
+.pearl-theme .aurora i:nth-child(2) { background: #d5aa86; opacity: 0.16; }
+.pearl-theme .aurora i:nth-child(3) { background: #e7c69d; opacity: 0.14; }
+.pearl-theme .ring-track { stroke: #b98a6255; }
+.pearl-theme .ring-bar { stroke: #9f6e38; }
+
+.scan-scale {
+  --scan-thumb-size: 1rem;
+}
+
+.scan-scale-input {
+  appearance: none;
+  height: var(--scan-thumb-size);
+  background: transparent;
+}
+
+.scan-scale-input::-webkit-slider-runnable-track {
+  height: .375rem;
+  border-radius: 999px;
+  background: linear-gradient(to left, var(--pearl-focus) var(--scan-scale-stop), #debf9c var(--scan-scale-stop));
+  --scan-scale-stop: calc((100% - var(--scan-thumb-size)) * var(--scan-scale-fraction) + var(--scan-thumb-size) / 2);
+}
+
+.scan-scale-input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--scan-thumb-size);
+  height: var(--scan-thumb-size);
+  margin-top: -.3125rem;
+  border: 2px solid var(--pearl-focus);
+  border-radius: 50%;
+  background: #fff3df;
+}
+
+.scan-scale-input:disabled { opacity: .6; }
+
+/* The thumb center travels between the two half-thumb insets of the rail. */
+.scan-scale-marks {
+  position: relative;
+  min-height: 1em;
+  margin-inline: calc(var(--scan-thumb-size) / 2);
+}
+
+.scan-scale-marks > span {
+  position: absolute;
+  transform: translateX(50%);
+}

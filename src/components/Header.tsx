@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
 import { Clock, Fingerprint, FolderCheck, Usb } from "lucide-react";
 import type { KioskConfig } from "@/lib/types";
 import { TorahLogo } from "./TorahLogo";
@@ -10,11 +9,9 @@ import { PathLabel } from "./PathLabel";
 
 export function Header({
   config,
-  pearl = false,
   onOpenRegistration,
 }: {
   config: KioskConfig;
-  pearl?: boolean;
   onOpenRegistration?: () => void;
 }) {
   const [now, setNow] = useState<Date | null>(null);
@@ -37,7 +34,7 @@ export function Header({
     <header className="relative z-30 shrink-0 select-none">
       <div className="flex items-center justify-between gap-4 bg-navy-950/60 px-6 py-3 backdrop-blur-md">
         <div className="flex items-center gap-4">
-          {pearl ? <Image src="/kitvei-daat-pearl.png" width={48} height={48} alt="" className="h-12 w-12 shrink-0 object-contain" /> : <TorahLogo size="sm" />}
+          <TorahLogo size="sm" title="" />
           <div className="leading-tight">
             <h1 className="font-serif text-2xl font-black tracking-tight text-gold-gradient">
               {config.kioskTitle}
@@ -81,7 +78,7 @@ export function Header({
 
           {onOpenRegistration && (
             <FxButton
-              variant={pearl ? "gold" : "emerald"}
+              variant="gold"
               onClick={() => onOpenRegistration()}
               className="h-10 px-4 text-xs"
               title="חיפוש קוד אישי לפי תעודת זהות ושם"

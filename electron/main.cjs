@@ -322,6 +322,7 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
   try {
     const deviceId = String(payload?.deviceId || "").slice(0, 512);
     const duplex = payload?.duplex === true;
+    const compatibilityMode = payload?.compatibilityMode === true;
     const scale = Number(payload?.scale);
     if (!deviceId) throw new Error("יש לבחור סורק.");
     if (!Number.isInteger(scale) || scale < 50 || scale > 200) throw new Error("אחוז ההגדלה חייב להיות בין 50 ל-200.");
@@ -329,7 +330,8 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
     fs.mkdirSync(outputDirectory, { recursive: true });
     const result = await runWiaScript([
       "-Action", "scan", "-DeviceId", deviceId, "-OutputDirectory", outputDirectory,
-      "-Duplex", duplex ? "true" : "false", "-Scale", String(scale)
+      "-Duplex", duplex ? "true" : "false", "-Scale", String(scale),
+      "-CompatibilityMode", compatibilityMode ? "true" : "false"
     ], 15 * 60 * 1000);
     const files = [];
     let totalBytes = 0;
@@ -342,11 +344,11 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
       files.push({ name: path.basename(filePath), mimeType: "image/jpeg", base64: fs.readFileSync(filePath).toString("base64") });
     }
     if (!files.length) throw new Error("לא ניתן לקרוא את העמודים שהתקבלו מהסורק.");
-    writeDiagnosticLog("info", "scanner.scan.completed", { pageCount: files.length, totalBytes, duplex, scale });
+    writeDiagnosticLog("info", "scanner.scan.completed", { pageCount: files.length, totalBytes, duplex, scale, compatibilityMode });
     return { ok: true, files, pageCount: files.length };
   } catch (error) {
     if (error?.code === "no-paper") return { ok: false, files: [], code: "no-paper", error: error.message };
-    writeDiagnosticLog("error", "scanner.scan.failed", { error, duplex: payload?.duplex, scale: payload?.scale });
+    writeDiagnosticLog("error", "scanner.scan.failed", { error, duplex: payload?.duplex, scale: payload?.scale, compatibilityMode: payload?.compatibilityMode === true });
     return { ok: false, files: [], error: error instanceof Error ? error.message : "הסריקה נכשלה." };
   } finally {
     if (outputDirectory && fs.existsSync(outputDirectory)) {
@@ -467,7 +469,7 @@ function createWindow(url) {
   Menu.setApplicationMenu(null);
   mainWindow = new BrowserWindow({
     width: 1366, height: 850, minWidth: 1024, minHeight: 640,
-    show: false, backgroundColor: "#071124", title: "כתבי דעת",
+    show: false, backgroundColor: "#f9ece0", title: "כתבי דעת",
     icon: path.join(app.getAppPath(), "182b1da6-2942-43c4-8971-c140c46ee0b8.jfif"),
     autoHideMenuBar: true,
     webPreferences: {
