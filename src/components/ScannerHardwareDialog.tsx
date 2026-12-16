@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, ScanLine, X } from "lucide-react";
 import type { DesktopScannerPage } from "@/lib/client/api";
+
+const MIN_SCAN_SCALE = 50;
+const DEFAULT_SCAN_SCALE = 100;
+const MAX_SCAN_SCALE = 200;
+const SCALE_MARKS = [MIN_SCAN_SCALE, DEFAULT_SCAN_SCALE, MAX_SCAN_SCALE];
+const scaleFraction = (value: number) => (value - MIN_SCAN_SCALE) / (MAX_SCAN_SCALE - MIN_SCAN_SCALE);
 
 export type ScannerDevice = { id: string; name: string };
 export type PortableUpdateStatus = {
@@ -18,7 +24,7 @@ type DesktopBridge = {
   installPortableUpdate?: (pin: string) => Promise<{ ok: boolean; version?: string; error?: string }>;
   onPortableUpdateStatus?: (listener: (status: PortableUpdateStatus) => void) => () => void;
   listScanners: () => Promise<{ ok: boolean; devices: ScannerDevice[]; error?: string }>;
-  scanWithScanner: (payload: { deviceId: string; duplex: boolean; scale: number }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; code?: "no-paper"; error?: string }>;
+  scanWithScanner: (payload: { deviceId: string; duplex: boolean; scale: number; compatibilityMode?: boolean }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; code?: "no-paper"; error?: string }>;
 };
 declare global {
   interface Window { toradeliaDesktop?: DesktopBridge }
@@ -42,12 +48,13 @@ export function ScannerHardwareDialog({
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [detectedDevices, setDetectedDevices] = useState<ScannerDevice[]>([]);
   const [duplex, setDuplex] = useState(false);
-  const [scale, setScale] = useState(100);
+  const [scale, setScale] = useState(DEFAULT_SCAN_SCALE);
   const [loadingDevices, setLoadingDevices] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [batch, setBatch] = useState<{ pages: DesktopScannerPage[]; requestId: string } | null>(null);
   const [error, setError] = useState("");
   const [noPaper, setNoPaper] = useState(false);
+  const [showCompatibility, setShowCompatibility] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -86,16 +93,17 @@ export function ScannerHardwareDialog({
     ? "אין סורק זמין. בדוק את החיבור ואת בחירת הסורקים בהגדרות העמדה."
     : "");
 
-  const startScan = async () => {
+  const startScan = async (compatibilityMode = false) => {
     if (!deviceId || scanning) return;
     setScanning(true);
     onBusyChange(true);
     setError("");
     setNoPaper(false);
+    setShowCompatibility(false);
     try {
       let currentBatch = batch;
       if (!currentBatch) {
-        const result = await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale });
+        const result = await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale, compatibilityMode });
         if (result?.code === "no-paper" || (result?.ok && !result.files.length)) {
           setNoPaper(true);
           return;
@@ -106,7 +114,9 @@ export function ScannerHardwareDialog({
       }
       await onScanned(currentBatch.pages, currentBatch.requestId);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "הסריקה נכשלה.");
+      const message = reason instanceof Error ? reason.message : "הסריקה נכשלה.";
+      setError(message);
+      setShowCompatibility(!compatibilityMode && !batch && /\b(?:0x)?80004005\b/i.test(message));
     } finally {
       setScanning(false);
       onBusyChange(false);
@@ -129,6 +139,7 @@ export function ScannerHardwareDialog({
                   setSelectedDeviceId(event.target.value);
                   setError("");
                   setNoPaper(false);
+                  setShowCompatibility(false);
                 }}
                 className="mt-2 w-full rounded-xl border border-white/15 bg-slate-800 px-3 py-2 text-white disabled:opacity-50">
                 {!deviceId && <option value="" disabled>{loadingDevices ? "מאתר סורקים…" : "אין סורק זמין"}</option>}
@@ -143,11 +154,24 @@ export function ScannerHardwareDialog({
           )}
           <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] p-4 text-sm font-bold text-white">
             <span>סריקה דו־צדדית</span>
-            <input type="checkbox" checked={duplex} onChange={(event) => setDuplex(event.target.checked)} disabled={scanning || batch !== null} className="h-5 w-5 accent-amber-400" />
+            <input type="checkbox" checked={duplex} onChange={(event) => {
+              setDuplex(event.target.checked);
+              setShowCompatibility(false);
+              setError("");
+            }} disabled={scanning || batch !== null} className="h-5 w-5 accent-amber-400" />
           </label>
-          <label className="block text-sm font-bold text-white">קנה מידה: {scale === 100 ? "100% — גודל מלא" : scale + "%"}
-            <input type="range" min={50} max={200} step={5} value={scale} onChange={(event) => setScale(Number(event.target.value))} disabled={scanning || batch !== null} className="mt-3 w-full accent-amber-400" />
-            <div className="mt-1 flex justify-between text-xs font-normal text-slate-500"><span>50%</span><span>100%</span><span>200%</span></div>
+          <label className="scan-scale block text-sm font-bold text-white">
+            קנה מידה: {scale === DEFAULT_SCAN_SCALE ? "100% — גודל מלא" : scale + "%"}
+            <input type="range" min={MIN_SCAN_SCALE} max={MAX_SCAN_SCALE} step={5} value={scale}
+              onChange={(event) => setScale(Number(event.target.value))}
+              disabled={scanning || batch !== null} aria-valuetext={scale + "%"}
+              className="scan-scale-input mt-3 block w-full"
+              style={{ "--scan-scale-fraction": scaleFraction(scale) } as CSSProperties} />
+            <span aria-hidden="true" className="scan-scale-marks mt-1 block text-xs font-normal text-slate-500">
+              {SCALE_MARKS.map((mark) => (
+                <span key={mark} style={{ insetInlineStart: scaleFraction(mark) * 100 + "%" }}>{mark}%</span>
+              ))}
+            </span>
           </label>
           {noPaper && (
             <div role="status" className="rounded-xl border border-amber-300/30 bg-amber-300/10 p-3 text-sm text-amber-100">
@@ -156,6 +180,13 @@ export function ScannerHardwareDialog({
             </div>
           )}
           {scannerError && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-500/10 p-3 text-sm text-rose-200">{scannerError}</p>}
+          {showCompatibility && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <p>החזר את הדפים למזין לפי הסדר לפני הניסיון החוזר.</p>
+              <button type="button" onClick={() => void startScan(true)} disabled={scanning || !deviceId}
+                className="btn btn-navy px-3 py-2">נסה במצב תאימות</button>
+            </div>
+          )}
         </div>
         <footer className="flex justify-end gap-3 border-t border-white/10 p-5">
           <button type="button" onClick={onClose} disabled={scanning} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white disabled:opacity-40">ביטול</button>

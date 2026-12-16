@@ -44,7 +44,7 @@ export const DEFAULT_CONFIG: KioskConfig = {
   kioskTitle: "כתבי דעת",
   kioskSubtitle: "עמדת קליטה והדפסת מסמכים",
   showPersonalCodeLookup: true,
-  backgroundColor: "#0a1530",
+  backgroundColor: "#f9ece0",
   autoLogoutSeconds: 60,
   targetDriveLetter: "D",
   targetFolderName: "כתבי דעת",
@@ -312,7 +312,7 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     kioskSubtitle: str(r.kioskSubtitle, d.kioskSubtitle, 80),
     showPersonalCodeLookup: bool(r.showPersonalCodeLookup, d.showPersonalCodeLookup),
     backgroundColor:
-      typeof r.backgroundColor === "string" && /^#[0-9a-fA-F]{6}$/.test(r.backgroundColor)
+      typeof r.backgroundColor === "string" && /^#[0-9a-fA-F]{6}$/.test(r.backgroundColor) && r.backgroundColor.toLowerCase() !== "#0a1530"
         ? r.backgroundColor.toLowerCase()
         : d.backgroundColor,
     autoLogoutSeconds: num(r.autoLogoutSeconds, d.autoLogoutSeconds, 10, 600),
