@@ -5,9 +5,6 @@ using NAPS2.Wia;
 
 public static class NativeDuplexScan
 {
-    private const int ItemCategoryPropertyId = 4125;
-    private static readonly Guid FeederCategory = new Guid("FE131934-F84C-42AD-8DA4-6129CDDD7288");
-
     public static string[] Capture(string deviceId, string directory, int maxPages, bool legacy, bool duplex)
     {
         string stage = "חיבור לסורק";
@@ -82,29 +79,13 @@ public static class NativeDuplexScan
 
     private static WiaItem FindFeeder(IEnumerable<WiaItem> items)
     {
-        WiaItem namedFeeder = null;
         WiaItem matchingProperties = null;
         int matches = 0;
         foreach (var item in items)
         {
-            try
-            {
-                // WIA_IPA_ITEM_CATEGORY uniquely identifies a feeder even when the driver localizes its name.
-                var category = item.Properties.GetOrNull(ItemCategoryPropertyId);
-                Guid value;
-                if (category != null && Guid.TryParse(Convert.ToString(category.Value), out value) && value == FeederCategory)
-                    return item;
-            }
-            catch (WiaException)
-            {
-                // Continue with the name and property checks if the driver cannot provide a category.
-            }
-            catch (NotSupportedException)
-            {
-                // Some drivers cannot marshal the category into an automation value.
-            }
+            // The bundled WIA library cannot read all GUID-valued category properties.
             if (string.Equals(item.Name(), "Feeder", StringComparison.OrdinalIgnoreCase))
-                namedFeeder = item;
+                return item;
             if (item.Properties.GetOrNull(WiaPropertyId.IPS_PAGES) != null &&
                 item.Properties.GetOrNull(WiaPropertyId.IPS_DOCUMENT_HANDLING_SELECT) != null)
             {
@@ -112,7 +93,7 @@ public static class NativeDuplexScan
                 matches++;
             }
         }
-        return namedFeeder ?? (matches == 1 ? matchingProperties : null);
+        return matches == 1 ? matchingProperties : null;
     }
 
     private static string[] DownloadPages(WiaItem feeder, string directory, int maxPages, bool legacy)
