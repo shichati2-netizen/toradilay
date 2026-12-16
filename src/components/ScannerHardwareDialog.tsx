@@ -108,15 +108,16 @@ export function ScannerHardwareDialog({
           setNoPaper(true);
           return;
         }
-        if (!result?.ok || !result.files?.length) throw new Error(result?.error || "הסריקה לא החזירה עמודים.");
+        if (!result?.ok || !result.files?.length) {
+          setShowCompatibility(Boolean(result && !result.ok && !compatibilityMode));
+          throw new Error(result?.error || "הסריקה לא החזירה עמודים.");
+        }
         currentBatch = { pages: result.files, requestId: crypto.randomUUID() };
         setBatch(currentBatch);
       }
       await onScanned(currentBatch.pages, currentBatch.requestId);
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "הסריקה נכשלה.";
-      setError(message);
-      setShowCompatibility(!compatibilityMode && !batch && /\b(?:0x)?80004005\b/i.test(message));
+      setError(reason instanceof Error ? reason.message : "הסריקה נכשלה.");
     } finally {
       setScanning(false);
       onBusyChange(false);
