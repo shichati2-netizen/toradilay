@@ -169,10 +169,10 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
             <select className={inputClass} value={basis} disabled={settings.usageBasis === undefined}
               onChange={(event) => setSettings({ ...settings, usageBasis: event.target.value as QuotaUsageBasis })}>
               <option value="characters">דוח לפי מספר תווים</option>
-              <option value="credits">דוח ספק לפי יחידות</option>
+              <option value="credits">דוח ספק לפי קרדיטים</option>
             </select>
           </label>
-          <p>יחידה אחת היא 1,000 תווים, שהם 1.5 קרדיטים בשווי 1.79 ₪. עשירית יחידה היא 100 תווים.</p>
+          <p>יחידה אחת היא 1,000 תווים. בדוח הספק 1.5 קרדיטים שווים ליחידה אחת.</p>
           <p>המכסה מתחדשת בא׳ בחודש העברי.</p>
           <div className="grid grid-cols-2 gap-3">
             <label>ברירת מחדל חודשית לתלמיד {unit}

@@ -8,8 +8,6 @@ import { useBackgroundSettingsSave } from "./settings-save";
 const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
 const buttonClass = "shrink-0 rounded-lg border border-sky-400/30 bg-sky-900 px-4 py-2 font-bold text-sky-100 disabled:opacity-40";
 const formatter = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
-const shekels = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" });
-const quotaValue = (characters: number) => shekels.format(Math.round(characters * 179 / CHARACTERS_PER_UNIT) / 100);
 const unitsLabel = (characters: number) => formatter.format(characters / CHARACTERS_PER_UNIT);
 
 export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: { pin: string; monthLabel: string; basis: QuotaUsageBasis; station?: boolean }) {
@@ -121,9 +119,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
         <div className="space-y-3">
           <dl className="grid grid-cols-2 gap-2">
             <dt>מכסה נוכחית ב{unit}</dt><dd>{unitsLabel(student.limit)}</dd>
-            <dt>שווי המכסה</dt><dd>{quotaValue(student.limit)}</dd>
             {balance && <>
-              <dt>שווי השימוש</dt><dd>{quotaValue(balance.used)}</dd>
               <dt>{unit} שנוצלו</dt><dd>{unitsLabel(balance.used)}</dd>
               <dt>חריגה ב{unit}</dt><dd>{unitsLabel(Math.max(0, balance.used - balance.limit))}</dd>
             </>}
@@ -135,7 +131,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
             </label>
             <button className={buttonClass} disabled={busy || !extra}>הוסף יחידות</button>
           </form>
-          <p>יחידה אחת היא 1,000 תווים, שהם 1.5 קרדיטים בשווי 1.79 ₪. עשירית יחידה היא 100 תווים.</p>
+          <p>יחידה אחת היא 1,000 תווים. בדוח הספק 1.5 קרדיטים שווים ליחידה אחת.</p>
           <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <label className="block">מכסת {unit} חדשה לחודש הזה
             <input className={inputClass} required disabled={busy} type="number" min={0} max={10000000} step={0.001}
