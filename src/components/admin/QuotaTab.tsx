@@ -58,7 +58,7 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
           method,
           headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
           body: method === "PUT" ? JSON.stringify({
-            ...settings, charactersPerCredit: 1000, alerts: thresholds.split(/[,\s]+/).filter(Boolean).map(Number),
+            ...settings, alerts: thresholds.split(/[,\s]+/).filter(Boolean).map(Number),
           }) : undefined,
         });
         const data = await response.json();
@@ -172,7 +172,7 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
               <option value="credits">דוח ספק לפי יחידות</option>
             </select>
           </label>
-          <p>יחידה אחת היא 1,000 תווים. עשירית יחידה היא 100 תווים.</p>
+          <p>יחידה אחת היא 1,000 תווים, שהם 1.5 קרדיטים בשווי 1.79 ₪. עשירית יחידה היא 100 תווים.</p>
           <p>המכסה מתחדשת בא׳ בחודש העברי.</p>
           <div className="grid grid-cols-2 gap-3">
             <label>ברירת מחדל חודשית לתלמיד {unit}

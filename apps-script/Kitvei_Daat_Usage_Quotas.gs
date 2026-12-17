@@ -1,6 +1,6 @@
 const KD_QUOTA_CONFIG = 'KD_CHARACTER_QUOTA_CONFIG_V3';
 const KD_QUOTA_REPORT = 'KD_QUOTA_REPORT_ID_V1';
-const KD_QUOTA_SYNC = 'KD_CHARACTER_QUOTA_SYNC_V10';
+const KD_QUOTA_SYNC = 'KD_CHARACTER_QUOTA_SYNC_V11';
 const KD_CREDIT_RESET = 'KD_CREDIT_RESET_V1';
 const KD_CREDIT_RESET_SHEET = 'נקודות ייחוס לאיפוס קרדיטים';
 const KD_QUOTA_OVERVIEW = 'סיכום מכסות ושימוש';
@@ -23,6 +23,18 @@ const KD_QUOTA_FORM_CONFIG = 'KD_QUOTA_FORM_CONFIG';
 const KD_QUOTA_FORM_EDIT = 'KD_QUOTA_FORM_EDIT_';
 const KD_QUOTA_PENDING = 'KD_QUOTA_ACCEPTED_';
 const KD_CHARACTERS_PER_UNIT = 1000;
+const KD_CREDITS_PER_UNIT = 1.5;
+// Keep provider snapshots and reset baselines in thousandths of a credit.
+function kdCreditCharacters_(milliCredits) {
+  return Math.round(milliCredits / KD_CREDITS_PER_UNIT);
+}
+function kdConvertedUsage_(parsed) {
+  const converted = new Map();
+  parsed.forEach(function(rows, month) {
+    converted.set(month, rows.map(function(row) { return [row[0], kdCreditCharacters_(row[1])]; }));
+  });
+  return converted;
+}
 const KD_HEBREW_MONTHS = ['תשרי', 'חשוון', 'כסלו', 'טבת', 'שבט', 'אדר א', 'אדר', 'ניסן', 'אייר',
   'סיוון', 'תמוז', 'אב', 'אלול'];
 const KD_GREGORIAN_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט',
@@ -329,7 +341,7 @@ function kdQuotaValidate_(raw) {
   const settings = { metric: 'characters', usageBasis: raw.usageBasis || 'characters', enabled: raw.enabled === true, sourceId: sourceId,
     institutionUnits: kdValidateQuotaUnits_(raw.institutionUnits), personalUnits: kdValidateQuotaUnits_(raw.personalUnits),
     alerts: [...new Set(raw.alerts)].sort(function(a, b) { return a - b; }), overrides: overrides };
-  settings.charactersPerCredit = KD_CHARACTERS_PER_UNIT;
+  settings.charactersPerCredit = KD_CHARACTERS_PER_UNIT / KD_CREDITS_PER_UNIT;
   settings.unitVersion = 1;
   if (settings.enabled && !settings.personalUnits) throw new Error('יש להגדיר מכסת ברירת מחדל לתלמיד לפני הפעלה.');
   if (Utilities.newBlob(JSON.stringify(settings)).getBytes().length > 8500) {
@@ -346,7 +358,7 @@ function kdQuotaConfig_(props) {
     // Migrate the default only. Period overrides, reset baselines and aliases stay intact.
     if (!saved.unitVersion) saved.personalUnits = 10;
     saved.unitVersion = 1;
-    saved.charactersPerCredit = KD_CHARACTERS_PER_UNIT;
+    saved.charactersPerCredit = KD_CHARACTERS_PER_UNIT / KD_CREDITS_PER_UNIT;
     return saved;
   }
   const legacy = JSON.parse(props.getProperty('KD_QUOTA_CONFIG_V1') || '{}');
@@ -355,7 +367,7 @@ function kdQuotaConfig_(props) {
     overrides[pair[0]] = { units: null, sourceName: pair[1].sourceName || '' };
   });
   return { metric: 'characters', enabled: false, sourceId: legacy.sourceId || '',
-    institutionUnits: 0, personalUnits: 10, unitVersion: 1, charactersPerCredit: KD_CHARACTERS_PER_UNIT, alerts: [50, 75, 100], overrides: overrides };
+    institutionUnits: 0, personalUnits: 10, unitVersion: 1, charactersPerCredit: KD_CHARACTERS_PER_UNIT / KD_CREDITS_PER_UNIT, alerts: [50, 75, 100], overrides: overrides };
 }
 
 function kdStoredQuotaConfig_(settings) {
@@ -984,7 +996,7 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
     kdUsageRowsFromGroups_(groups).forEach(function(rows, month) { parsed.set(month, rows); });
     basis = (imported.cumulative ? 'שימוש לכל הזמן: הקריאה הראשונה היא בסיס להשוואה. ' : 'סיכום לועזי: ') +
       'הפרשים משויכים לחודש העברי לפי תאריך עדכון המקור. ' +
-      rawUnit + ' מנקודת ייחוס שטרם שויכו: ' + converted.unassigned + '.';
+      rawUnit + ' מנקודת ייחוס שטרם שויכו: ' + (credits ? kdCreditCharacters_(converted.unassigned) : converted.unassigned) + '.';
   }
   imported.hebrew?.forEach(function(rows, month) { parsed.set(month, rows); });
   if (!parsed.has(currentMonth)) parsed.set(currentMonth, []);
@@ -996,6 +1008,8 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
     basis += ' בדוחות השימוש נספר שימוש שנוסף לאחר האיפוס ב־' +
       Utilities.formatDate(new Date(reset.at), 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm') + '.';
   }
+  const rawUsage = parsed;
+  if (credits) parsed = kdConvertedUsage_(parsed);
   if (!reportId) {
     props.setProperty(KD_QUOTA_REPORT, report.getId());
     report.getSheets()[0].setName(detailName);
@@ -1047,7 +1061,8 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
       details.push([kdMonthLabel_(month), row[0], ...kdQuotaReportCells_(balance, true), balance.percent === null ? '' : balance.percent / 100,
         ...kdQuotaReportCells_(balance, false), kdQuotaFlag_(balance), 'משויך']);
     });
-    const total = sourceRows.reduce(function(sum, row) { return sum + row[1]; }, 0);
+    const rawTotal = rawUsage.get(month).reduce(function(sum, row) { return sum + row[1]; }, 0);
+    const total = credits ? kdCreditCharacters_(rawTotal) : rawTotal;
     if (!Number.isSafeInteger(total)) throw new Error('סך התווים לחודש אינו תקין.');
     const institution = Math.round(settings.institutionUnits * KD_CHARACTERS_PER_UNIT);
     const balance = kdQuotaBalance_(total, institution, thresholds);
@@ -1117,7 +1132,9 @@ function kdWriteProviderUsage_(book, provider) {
     if (!data) return;
     const sheet = book.getSheetByName(name) || book.insertSheet(name);
     const old = sheet.getLastRow();
-    const rows = [headers, ...data];
+    const rows = [headers, ...data.map(function(row) {
+      return [...row.slice(0, -1), row[row.length - 1] / KD_CREDITS_PER_UNIT];
+    })];
     if (sheet.getMaxRows() < rows.length) sheet.insertRowsAfter(sheet.getMaxRows(), rows.length - sheet.getMaxRows());
     sheet.getRange(1, 1, rows.length, headers.length).setValues(rows.map(function(row) { return row.map(kdSafeCell_); }));
     if (old > rows.length) sheet.getRange(rows.length + 1, 1, old - rows.length, headers.length).clearContent();
@@ -1738,7 +1755,14 @@ function kdUsageTable_(values, aliases) {
     });
     if (columns.every(function(column) { return column >= 0; })) {
       return values.slice(index + 1).map(function(row) {
-        return columns.map(function(column) { return String(row[column] ?? '').trim(); });
+        return columns.map(function(column) {
+          const value = String(row[column] ?? '').trim();
+          // Columns already in units must not be divided a second time.
+          if (['יחידות', 'סהכיחידות'].includes(normalized[column]) && /^\d+(?:\.\d{1,3})?$/.test(value.replace(/,/g, ''))) {
+            return String(Math.round(kdCreditCount_(value) * KD_CREDITS_PER_UNIT) / 1000);
+          }
+          return value;
+        });
       }).filter(function(row) { return row[0]; });
     }
   }

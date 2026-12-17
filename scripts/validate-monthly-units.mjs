@@ -6,8 +6,8 @@ const source = readFileSync("apps-script/Kitvei_Daat_Usage_Quotas.gs", "utf8");
 const q = vm.runInNewContext(source + `
   ({config: kdQuotaConfig_, count: kdCreditCount_, limit: kdStudentQuotaLimit_,
     cells: kdQuotaReportCells_, balance: kdQuotaBalance_, validate: kdQuotaValidate_,
-    afterReset: kdCreditsAfterReset_, index: kdQuotaUsageIndex_})
-`, { Utilities: { newBlob: (s) => ({ getBytes: () => Buffer.from(s) }) } });
+    afterReset: kdCreditsAfterReset_, convert: kdConvertedUsage_, rows: kdSourceUsageRows_})
+`, { td_normalizeHeader_: value => value, Utilities: { newBlob: (s) => ({ getBytes: () => Buffer.from(s) }) } });
 const props = (config) => ({ getProperty: key => key.endsWith("V3") ? JSON.stringify(config) : null });
 const defaults = q.config(props());
 assert.equal(defaults.personalUnits, 10);
@@ -30,4 +30,15 @@ const usage = new Map([["5787-04", [["student", 5400]]], ["5787-05", [["student"
 const adjusted = q.afterReset(usage, {month:"5787-04"}, [["student", 5100]]);
 assert.equal(adjusted.get("5787-04")[0][1], 300);
 assert.equal(adjusted.get("5787-05")[0][1], 1200);
+assert.equal(q.convert(adjusted).get("5787-04")[0][1], 200);
+for (const [credit, expected] of [["0.15",100], ["1.5",1000], ["15",10000], ["15.75",10500], ["1",667]]) {
+  const sourceRows = new Map([["5787-04", [["student",q.count(credit)]]]]);
+  assert.equal(q.convert(sourceRows).get("5787-04")[0][1], expected);
+  assert.equal(sourceRows.get("5787-04")[0][1], q.count(credit));
+}
+for (const [label, value] of [["קרדיטים","15"],["יחידות","10"],["תווים","10000"]]) {
+  const sheet = { getDataRange: () => ({getDisplayValues: () => [["תלמיד",label],["student",value]]}) };
+  const rows = q.rows(sheet, false, label !== "תווים");
+  assert.equal(label === "תווים" ? rows[0][1] : q.convert(new Map([["m",rows]])).get("m")[0][1],10000);
+}
 console.log("Monthly unit checks passed");
