@@ -428,7 +428,7 @@ export function StudentFilesScreen({
                           <span className={"rounded px-1.5 py-px font-mono text-[10px] " + (isPdf ? "bg-rose-400/15 text-rose-200" : "bg-sky-400/15 text-sky-200")}>{ext}</span>
                           {group.proofreadPdf ? <span className="text-emerald-200">{group.proofreadNumber ? "הגהה " + group.proofreadNumber : "הגהה"}</span> : group.activeVersion === "initial" ? <span>תמלול ראשוני</span> : null}
                           {file.size ? <span>{formatSize(file.size)}</span> : null}
-                          {characterCount !== undefined && <span>· {characterCount.toLocaleString("he-IL")} תווים</span>}
+                          {characterCount !== undefined && <span>· {characterCount.toLocaleString("he-IL")} תווים כולל רווחים</span>}
                           {file.modifiedTime ? <span>· עודכן {new Date(file.modifiedTime).toLocaleDateString("he-IL")}</span> : null}
                         </div>
                       </div>

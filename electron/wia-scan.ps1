@@ -68,14 +68,14 @@ function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 10
 }
 function Import-NativeDuplexScan([string]$LibraryDirectory, [string]$WorkingDirectory) {
   $bundledLibrary = Join-Path $LibraryDirectory "NAPS2.Wia.dll"
-  if (-not (Test-Path -LiteralPath $bundledLibrary -PathType Leaf)) { throw "רכיב הסריקה הדו־צדדית חסר בהתקנה." }
+  if (-not (Test-Path -LiteralPath $bundledLibrary -PathType Leaf)) { throw "רכיב הסריקה חסר בהתקנה." }
   $bytes = [IO.File]::ReadAllBytes($bundledLibrary)
   $sha = [System.Security.Cryptography.SHA256]::Create()
   try {
     $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace("-", "")
   } finally { $sha.Dispose() }
   if ($digest -ne "20af77830237a2d7e8945b3c541c2fc7207e98e657f0d9e975b91127dda7a690") {
-    throw "רכיב הסריקה הדו־צדדית לא עבר אימות. יש להוריד מחדש את הגרסה הרשמית."
+    throw "רכיב הסריקה לא עבר אימות. יש להוריד מחדש את הגרסה הרשמית."
   }
 
   # Stage only the verified assembly bytes. A downloaded ZIP can mark the
@@ -122,30 +122,31 @@ try {
   $files = @()
   $maxPages = 200
   $compatibilityRequested = ($CompatibilityMode -eq "true")
-  if ($duplexRequested -or $compatibilityRequested) {
-    Import-NativeDuplexScan $PSScriptRoot $OutputDirectory
-    try {
-      $paths = @([NativeDuplexScan]::Capture($DeviceId, $OutputDirectory, $maxPages, $compatibilityRequested, $duplexRequested))
-    } catch {
-      $cause = $_.Exception
-      while (($cause -is [System.Management.Automation.MethodInvocationException] -or
-              $cause -is [System.Reflection.TargetInvocationException]) -and $cause.InnerException) {
-        $cause = $cause.InnerException
-      }
-      $mode = if ($compatibilityRequested) { "מצב תאימות WIA 1.0" } else { "WIA 2.0" }
-      throw ("הסריקה דרך {0} נכשלה: {1}" -f $mode, $cause.Message)
+  $useAutomation = $false
+  Import-NativeDuplexScan $PSScriptRoot $OutputDirectory
+  try {
+    $paths = [NativeDuplexScan]::Capture($DeviceId, $OutputDirectory, $maxPages, $compatibilityRequested, $duplexRequested)
+    $useAutomation = $null -eq $paths -and -not $duplexRequested -and -not $compatibilityRequested
+  } catch {
+    $cause = $_.Exception
+    while (($cause -is [System.Management.Automation.MethodInvocationException] -or
+            $cause -is [System.Reflection.TargetInvocationException]) -and $cause.InnerException) {
+      $cause = $cause.InnerException
     }
-    foreach ($rawPath in $paths) {
-      $frameCount = Get-ScanFrameCount $rawPath
-      if ($files.Count + $frameCount -gt $maxPages) { throw "הסריקה כוללת יותר מ־200 עמודים." }
-      for ($frame = 0; $frame -lt $frameCount; $frame++) {
-        $name = "scan-{0:D3}.jpg" -f ($files.Count + 1)
-        Save-ScanJpeg $rawPath (Join-Path $OutputDirectory $name) $Scale $frame
-        $files += @{ name = $name }
-      }
-      Remove-Item -LiteralPath $rawPath
+    $mode = if ($compatibilityRequested) { "מצב תאימות WIA 1.0" } else { "WIA 2.0" }
+    throw ("הסריקה דרך {0} נכשלה: {1}" -f $mode, $cause.Message)
+  }
+  foreach ($rawPath in $paths) {
+    $frameCount = Get-ScanFrameCount $rawPath
+    if ($files.Count + $frameCount -gt $maxPages) { throw "הסריקה כוללת יותר מ־200 עמודים." }
+    for ($frame = 0; $frame -lt $frameCount; $frame++) {
+      $name = "scan-{0:D3}.jpg" -f ($files.Count + 1)
+      Save-ScanJpeg $rawPath (Join-Path $OutputDirectory $name) $Scale $frame
+      $files += @{ name = $name }
     }
-  } else {
+    Remove-Item -LiteralPath $rawPath
+  }
+  if ($useAutomation) {
     $info = $null
     foreach ($candidate in $manager.DeviceInfos) {
       if ([string]$candidate.DeviceID -eq $DeviceId) { $info = $candidate; break }

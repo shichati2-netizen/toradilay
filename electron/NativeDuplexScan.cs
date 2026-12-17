@@ -8,6 +8,7 @@ public static class NativeDuplexScan
     public static string[] Capture(string deviceId, string directory, int maxPages, bool legacy, bool duplex)
     {
         string stage = "חיבור לסורק";
+        bool transferStarted = false;
         try
         {
             using (var manager = new WiaDeviceManager(legacy ? WiaVersion.Wia10 : WiaVersion.Wia20))
@@ -44,7 +45,14 @@ public static class NativeDuplexScan
                     int requested = legacy ? WiaPropertyValue.FEEDER : 0;
                     if (duplex)
                         requested |= WiaPropertyValue.DUPLEX;
-                    handling.Value = requested;
+                    if (!legacy && !duplex)
+                    {
+                        // FRONT_ONLY. Some drivers instead expect zero (DUPLEX cleared).
+                        try { handling.Value = 32; }
+                        catch (WiaException) { handling.Value = requested; }
+                    }
+                    else
+                        handling.Value = requested;
                     int selected = (int)handling.Value;
                     if (duplex != ((selected & WiaPropertyValue.DUPLEX) != 0) ||
                         (legacy && (selected & WiaPropertyValue.FEEDER) == 0))
@@ -60,6 +68,7 @@ public static class NativeDuplexScan
                     }
 
                     stage = "העברת תמונות מהמזין";
+                    transferStarted = true;
                     return DownloadPages(feeder, directory, maxPages, legacy);
                 }
                 finally
@@ -69,9 +78,15 @@ public static class NativeDuplexScan
                 }
             }
         }
-        catch (WiaException error)
+        // Null allows Automation for flatbeds and older drivers, only before
+        // paper can move. An empty array means the feeder was actually empty.
+        catch (Exception error)
         {
-            if (error.ErrorCode == WiaErrorCodes.PAPER_EMPTY && stage == "העברת תמונות מהמזין")
+            if (!legacy && !duplex && !transferStarted)
+                return null;
+            var wia = error as WiaException;
+            if (wia == null) throw;
+            if (wia.ErrorCode == WiaErrorCodes.PAPER_EMPTY && transferStarted)
                 return new string[0];
             throw new InvalidOperationException(stage + ": " + error.Message, error);
         }

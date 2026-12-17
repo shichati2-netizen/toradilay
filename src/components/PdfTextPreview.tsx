@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FileWarning } from "lucide-react";
-import { countDocumentCharacters } from "@/lib/document-character-count";
+import { countPdfPageCharacters } from "@/lib/document-character-count";
 
 const PAGE_WIDTH = 360;
 type PdfPreview = { html: string; characterCount?: number };
@@ -70,9 +70,7 @@ async function loadPdfPreview(
       try {
         const content = await page.getTextContent();
         if (countAllPages) {
-          for (const item of content.items) {
-            if ("str" in item) characterCount += countDocumentCharacters(item.str);
-          }
+          characterCount += countPdfPageCharacters(content.items);
         }
         if (pageNumber > 1) continue;
         type PositionedText = { x: number; y: number; width: number; height: number; text: string; fontName: string; fontFamily: string };
