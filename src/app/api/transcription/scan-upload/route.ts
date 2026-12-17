@@ -1,7 +1,7 @@
 import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
 import crypto from "node:crypto";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
-import { getHandwritingNameForStudent } from "@/lib/server/sheets";
+import { getStudentMappingForLogin } from "@/lib/server/sheets";
 import { normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 import { discardLocalScanPages, scanBatchIdPattern, stageScanPages } from "@/lib/server/local-scans";
 import type { TranscriptionDriveFile } from "@/lib/types";
@@ -68,7 +68,9 @@ export async function POST(req: Request) {
       return Response.json({ ok: false, error: "תיקיית האב של תמלולי כתב היד לא הוגדרה." }, { status: 503 });
     }
 
-    const fullName = String(await getHandwritingNameForStudent(studentId) || "").replace(/\s+/g, " ").trim();
+    const mapping = await getStudentMappingForLogin(studentId, true);
+    if (mapping?.blocked) return Response.json({ ok: false, error: "שליחת סריקות חדשות והגהות חסומה בחשבון זה. יש לפנות למנהל העמדה." }, { status: 403 });
+    const fullName = String(mapping?.fullName || "").replace(/\s+/g, " ").trim();
     if (fullName.split(" ").filter((part) => part.length >= 2).length < 2) {
       return Response.json({ ok: false, error: "לא נמצא שיוך שם מלא לתלמיד." }, { status: 409 });
     }

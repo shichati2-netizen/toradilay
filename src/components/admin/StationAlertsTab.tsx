@@ -54,12 +54,12 @@ export function StationAlertsTab({ pin }: { pin: string }) {
     setError("");
     setNotice("");
     try {
-      await runSave("כניסת התלמיד נחסמה", async () => {
+      await runSave("שליחת סריקות והגהות נחסמה לתלמיד", async () => {
         const result = await updateRegisteredStudent(pin, true, student, { ...student, blocked: true });
         if (!result.success) throw new Error(result.error || "חסימת התלמיד נכשלה.");
       });
       setStudents((current) => current.map((row) => row.id === student.id ? { ...row, blocked: true } : row));
-      setNotice("כניסת התלמיד נחסמה. אפשר לבטל את החסימה ברשימת התלמידים.");
+      setNotice("שליחת סריקות והגהות נחסמה לתלמיד. אפשר לבטל את החסימה ברשימת התלמידים.");
     } catch (error) {
       setError(error instanceof Error ? error.message : "חסימת התלמיד נכשלה.");
     }
@@ -115,9 +115,9 @@ export function StationAlertsTab({ pin }: { pin: string }) {
                       <p className="font-bold">{student?.fullName || row.name} <bdi className="text-slate-400">{row.id}</bdi></p>
                       <p>נוצלו {amount(row.used)} מתוך {amount(row.limit)} {unit}</p>
                     </div>
-                    {student?.blocked ? <span className="text-amber-300">חסום</span> :
+                    {student?.blocked ? <span className="text-amber-300">השליחה חסומה</span> :
                       <button type="button" className={buttonClass} disabled={!student} onClick={() => student && void block(student)}>
-                        חסום כניסה
+                        חסום שליחה
                       </button>}
                   </li>
                 );

@@ -16,11 +16,11 @@ export async function POST(req: Request) {
         const mapping = await getStudentMappingForLogin(studentId, config.studentLoginRestricted);
         mappingChecked = true;
         const name = parseHandwritingMappingName(mapping?.fullName);
-        if (mapping?.blocked || (config.studentLoginRestricted && !name)) {
+        if (config.studentLoginRestricted && !name) {
           return Response.json({
             enabled: true,
             allowed: false,
-            error: mapping?.blocked ? "הגישה לעמדה חסומה. יש לפנות למנהל העמדה." : "תעודת הזהות אינה מורשית לכניסה. יש לפנות למנהל העמדה.",
+            error: "תעודת הזהות אינה מורשית לכניסה. יש לפנות למנהל העמדה.",
           }, { status: 403 });
         }
         if (config.studentLoginRestricted && name) mappedStudentName = name;

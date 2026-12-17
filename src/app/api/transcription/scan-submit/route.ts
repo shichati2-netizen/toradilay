@@ -6,7 +6,7 @@ import { groupHandwritingDocuments, handwritingDocumentTitle } from "@/lib/handw
 import { embedScannerImage, scannerImagePageSize } from "@/lib/server/scan-image";
 import { appendScanFormPage } from "@/lib/server/scan-form";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
-import { getHandwritingNameForStudent } from "@/lib/server/sheets";
+import { getStudentMappingForLogin } from "@/lib/server/sheets";
 import { getOriginalFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 import { isLocalScanPage, readLocalScanPage } from "@/lib/server/local-scans";
 import { writeDiagnosticLog } from "@/lib/server/diagnostic-log";
@@ -90,7 +90,9 @@ export async function POST(req: Request) {
     if (!config.transcriptionHandwritingRootFolderId) return rejectSubmission("תיקיית האב של תמלולי כתב היד לא הוגדרה.", 503);
 
     phase = "find-student-folder";
-    const fullName = String(await getHandwritingNameForStudent(studentId) || "").replace(/\s+/g, " ").trim();
+    const mapping = await getStudentMappingForLogin(studentId, true);
+    if (mapping?.blocked) return rejectSubmission("שליחת סריקות חדשות והגהות חסומה בחשבון זה. יש לפנות למנהל העמדה.", 403);
+    const fullName = String(mapping?.fullName || "").replace(/\s+/g, " ").trim();
     if (!fullName) return rejectSubmission("לא נמצא שיוך שם לתלמיד.", 409);
     const root = await scrapeFolder(config.transcriptionHandwritingRootFolderId, { fresh: true });
     if (!root.ok) throw new Error(root.authError || "לא ניתן לקרוא את תיקיית כתב היד.");

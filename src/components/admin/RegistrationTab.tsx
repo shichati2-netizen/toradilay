@@ -56,7 +56,7 @@ export function RegistrationTab({
     setMessage("");
     try {
       const message = previous.blocked === student.blocked ? "פרטי התלמיד עודכנו"
-        : student.blocked ? "כניסת התלמיד נחסמה" : "חסימת התלמיד הוסרה";
+        : student.blocked ? "שליחת סריקות והגהות נחסמה לתלמיד" : "חסימת התלמיד הוסרה";
       await runSave(message, async () => {
         const result = await updateRegisteredStudent(pin, station, previous, student);
         if (!result.success) throw new Error(result.error || "עדכון התלמיד נכשל.");
@@ -161,7 +161,7 @@ export function RegistrationTab({
           <div className="overflow-x-auto rounded-xl border border-white/10">
             <table className="w-full min-w-[28rem] text-right text-sm">
               <thead className="bg-white/[0.07] text-gold-200">
-                <tr>{["שם מלא", "תעודת זהות", "גישה", "פעולות"].map((label) =>
+                <tr>{["שם מלא", "תעודת זהות", "שליחת סריקות והגהות", "פעולות"].map((label) =>
                   <th scope="col" key={label} className="px-3 py-2.5">{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-white/10 text-slate-100">
@@ -170,14 +170,14 @@ export function RegistrationTab({
                     <td className="px-3 py-2.5 font-medium">{student.fullName || "חסר שם"}</td>
                     <td className="px-3 py-2.5"><bdi className="font-mono">{student.id}</bdi></td>
                     <td className="px-3 py-2.5">
-                      <span className={student.blocked ? "text-red-300" : "text-emerald-300"}>{student.blocked ? "חסום" : "לא חסום"}</span>
+                      <span className={student.blocked ? "text-red-300" : "text-emerald-300"}>{student.blocked ? "השליחה חסומה" : "מותרת"}</span>
                     </td>
                     <td className="space-x-3 space-x-reverse px-3 py-2.5">
                       <button type="button" className="font-bold text-sky-200 hover:underline"
                         onClick={() => { setEditing({ previous: student, student }); setDeleting(null); setError(""); setMessage(""); }}>עריכה</button>
                       <button type="button" className="font-bold text-amber-200 hover:underline"
                         onClick={() => void updateStudent(student, { ...student, blocked: !student.blocked })}>
-                        {student.blocked ? "בטל חסימה" : "חסום"}
+                        {student.blocked ? "בטל חסימה" : "חסום שליחה"}
                       </button>
                       <button type="button" className="font-bold text-red-200 hover:underline"
                         onClick={() => { setDeleting(student); setEditing(null); setError(""); }}>מחיקה</button>
