@@ -62,15 +62,8 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
   if (!quota?.enabled) return null;
   if ("pendingAssociation" in quota) return <span className="text-xs text-amber-200">ממתין לשיוך שם בדוח השימוש</span>;
   const { used, limit, remaining, percent, reached } = quota.balance;
-  const credits = quota.usageBasis === "credits";
-  const charactersPerCredit = quota.charactersPerCredit ?? CHARACTERS_PER_UNIT;
-  const unit = credits ? "קרדיטים" : "יחידות";
-  const detailValue = (value: number) => {
-    if (!credits) return units(value) + " יחידות · " + numbers.format(value) + " תווים";
-    const creditLabel = units(value) + " קרדיטים";
-    const characters = value * charactersPerCredit / CHARACTERS_PER_UNIT;
-    return creditLabel + " · " + (Number.isInteger(characters) ? "" : "כ־") + wholeNumbers.format(characters) + " תווים";
-  };
+  const unit = "יחידות";
+  const detailValue = (value: number) => units(value) + " יחידות · " + wholeNumbers.format(value) + " תווים";
   const label = percentLabel(percent);
   const summary = !dismissedSummary || Boolean(notice);
   const meterColor = reached ? "#f87171" : "#7dd3fc";
@@ -104,7 +97,7 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
             <dt>נותרו</dt><dd>{detailValue(remaining)}</dd>
             {used > limit && <><dt className="text-red-300">חריגה</dt><dd className="text-red-300">{detailValue(used - limit)}</dd></>}
           </dl>
-          {credits && <p className="mt-3 text-xs text-slate-300">קרדיט אחד שווה {wholeNumbers.format(charactersPerCredit)} תווים בתצוגת המכסה.</p>}
+          <p className="mt-3 text-xs text-slate-300">יחידה אחת שווה 1,000 תווים.</p>
         </ScanModal>
       )}
     </>

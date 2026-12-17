@@ -87,8 +87,8 @@ export function StationAlertsTab({ pin }: { pin: string }) {
     }
   }
 
-  const unit = alerts?.usageBasis === "credits" ? "קרדיטים" : "תווים";
-  const amount = (value: number) => format.format(value / (unit === "קרדיטים" ? CHARACTERS_PER_UNIT : 1));
+  const unit = "יחידות";
+  const amount = (value: number) => format.format(value / CHARACTERS_PER_UNIT);
   const term = query.trim().toLowerCase();
   const matches = students.filter(({ id, fullName }) => id.includes(term) || fullName.toLowerCase().includes(term));
 

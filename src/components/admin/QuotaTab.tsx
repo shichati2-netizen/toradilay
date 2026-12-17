@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CHARACTERS_PER_UNIT, type QuotaSettings, type QuotaUsageBasis } from "@/lib/usage-quotas";
+import { type QuotaSettings, type QuotaUsageBasis } from "@/lib/usage-quotas";
 import { managementHeaders } from "@/lib/client/api";
 import { QuotaStudentEditor } from "./QuotaStudentEditor";
 import { useBackgroundSettingsSave } from "./settings-save";
@@ -58,20 +58,20 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
           method,
           headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
           body: method === "PUT" ? JSON.stringify({
-            ...settings, alerts: thresholds.split(/[,\s]+/).filter(Boolean).map(Number),
+            ...settings, charactersPerCredit: 1000, alerts: thresholds.split(/[,\s]+/).filter(Boolean).map(Number),
           }) : undefined,
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "הפעולה נכשלה.");
         return data;
-      }, (data) => data.resetRequired ? "להפעלת דוח הקרדיטים מול המקור החדש, יש לאשר איפוס." : undefined);
+      }, (data) => data.resetRequired ? "להפעלת דוח השימוש מול המקור החדש, יש לאשר איפוס." : undefined);
       if (result.settings) {
         setSettings(result.settings);
         setSavedBasis(result.settings.usageBasis ?? "characters");
       }
       setReportId(result.reportId ?? null);
       setSettingsUrl(result.settingsUrl ?? null);
-      setFeedback(result.resetRequired ? "המקור החדש נשמר. כדי להפעיל ממנו את דוח הקרדיטים יש לאשר איפוס." : title);
+      setFeedback(result.resetRequired ? "המקור החדש נשמר. כדי להפעיל ממנו את דוח השימוש יש לאשר איפוס." : title);
     } catch (err) {
       setError(err instanceof Error ? err.message : "הפעולה נכשלה.");
     } finally {
@@ -107,28 +107,28 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
   }
 
   const basis = settings?.usageBasis ?? "characters";
-  const unit = basis === "credits" ? "בקרדיטים" : "ביחידות";
+  const unit = "ביחידות";
   async function resetCredits() {
     if (station || settings?.resetEpoch === undefined || !/^\d{4,12}$/.test(resetPin)) return;
     setBusy(true);
     setError("");
     setFeedback("");
     try {
-      const result = await runSave("נקודת האיפוס של הקרדיטים נשמרה", async () => {
+      const result = await runSave("נקודת האיפוס של היחידות נשמרה", async () => {
         const response = await fetch("/api/usage-quotas", {
           method: "PATCH",
           headers: { ...managementHeaders(resetPin), "Content-Type": "application/json" },
           body: JSON.stringify({ action: "reset-credits", confirm: "RESET_CREDITS", expectedEpoch: settings.resetEpoch }),
         });
         const result = await response.json();
-        if (!response.ok || typeof result.resetEpoch !== "string") throw new Error(result.error || "איפוס הקרדיטים נכשל.");
+        if (!response.ok || typeof result.resetEpoch !== "string") throw new Error(result.error || "איפוס השימוש נכשל.");
         return result as { synced: boolean; resetEpoch: string };
       }, ({ synced }) => synced ? undefined : "הדוחות יתעדכנו בסנכרון הבא.");
       setSettings({ ...settings, resetEpoch: result.resetEpoch });
       setConfirmReset(false);
       setFeedback(result.synced ? "השימוש אופס בדוחות השוטפים." : "האיפוס נשמר. הדוחות יתעדכנו בסנכרון הבא.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "איפוס הקרדיטים נכשל.");
+      setError(err instanceof Error ? err.message : "איפוס השימוש נכשל.");
     } finally {
       setResetPin("");
       setBusy(false);
@@ -165,30 +165,17 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
             <input dir="ltr" className={inputClass} value={settings.sourceId}
               onChange={(event) => setSettings({ ...settings, sourceId: event.target.value })} />
           </label>
-          <label className="block">בסיס המכסה
-            <select className={inputClass} value={basis} disabled={settings.usageBasis === undefined} onChange={(event) => {
-              const usageBasis = event.target.value as QuotaUsageBasis;
-              setSettings({ ...settings, usageBasis, personalUnits: 0, institutionUnits: 0 });
-            }}>
-              <option value="characters">תווים · 1,000 תווים ליחידה</option>
-              <option value="credits">קרדיטים מתוך דוח השימוש</option>
+          <label className="block">סוג דוח המקור
+            <select className={inputClass} value={basis} disabled={settings.usageBasis === undefined}
+              onChange={(event) => setSettings({ ...settings, usageBasis: event.target.value as QuotaUsageBasis })}>
+              <option value="characters">דוח לפי מספר תווים</option>
+              <option value="credits">דוח ספק לפי יחידות</option>
             </select>
           </label>
-          {settings.usageBasis === undefined && <p>לבחירת קרדיטים יש לעדכן את פריסת Apps Script.</p>}
-          {basis === "credits" && (settings.charactersPerCredit === undefined
-            ? <p>לשינוי יחס ברירת המחדל של 1,000 תווים לקרדיט יש לעדכן את פריסת Apps Script.</p>
-            : <label className="block">
-                תווים לקרדיט אחד (רשות)
-                <input className={inputClass} type="number" min={1} max={1000000} step={1}
-                  value={settings.charactersPerCredit ?? ""} placeholder={String(CHARACTERS_PER_UNIT)}
-                  onChange={(event) => setSettings({
-                    ...settings,
-                    charactersPerCredit: event.target.value === "" ? null : event.target.valueAsNumber,
-                  })} />
-              </label>)}
+          <p>יחידה אחת היא 1,000 תווים. עשירית יחידה היא 100 תווים.</p>
           <p>המכסה מתחדשת בא׳ בחודש העברי.</p>
           <div className="grid grid-cols-2 gap-3">
-            <label>מכסה חודשית לתלמיד {unit}
+            <label>ברירת מחדל חודשית לתלמיד {unit}
               <input className={inputClass} type="number" min={0} max={10000000} step={0.001} value={settings.personalUnits}
                 onChange={(event) => setSettings({ ...settings, personalUnits: Number(event.target.value) })} />
             </label>
@@ -250,7 +237,7 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
           </fieldset>
           {settings.enabled && savedBasis === "credits" && basis === savedBasis && (
             <section className="space-y-3 rounded-xl border border-red-400/30 p-4">
-              <h4 className="font-bold text-white">איפוס השימוש בקרדיטים</h4>
+              <h4 className="font-bold text-white">איפוס השימוש ביחידות</h4>
               <p>הדוחות השוטפים יתחילו לספור מחדש מנקודת האיפוס. היסטוריית השימוש והמכסות המוגדרות נשמרות.</p>
               {settings.resetEpoch === undefined ? <p>יש לעדכן את פריסת Apps Script כדי להפעיל איפוס.</p> : confirmReset ? (
                 <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void resetCredits(); }}>
@@ -258,11 +245,11 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
                     <input className={inputClass} type="password" autoComplete="off" inputMode="numeric" maxLength={12}
                       value={resetPin} onChange={(event) => setResetPin(event.target.value.replace(/\D/g, ""))} required />
                   </label>
-                  <button type="submit" className={buttonClass} disabled={busy || resetPin.length < 4}>אשר איפוס קרדיטים</button>
+                  <button type="submit" className={buttonClass} disabled={busy || resetPin.length < 4}>אשר איפוס שימוש</button>
                   <button type="button" className={buttonClass} onClick={() => { setConfirmReset(false); setResetPin(""); }}>ביטול</button>
                 </form>
               ) : <button type="button" className={buttonClass} disabled={busy} onClick={() => setConfirmReset(true)}>
-                אפס את נתוני השימוש בקרדיטים
+                אפס את נתוני השימוש ביחידות
               </button>}
             </section>
           )}

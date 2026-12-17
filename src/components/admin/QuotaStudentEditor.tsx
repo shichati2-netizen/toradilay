@@ -16,13 +16,14 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
   const [results, setResults] = useState<{ month: string; monthLabel: string; students: QuotaStudentMatch[] } | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [units, setUnits] = useState("");
+  const [extra, setExtra] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
 
   const student = results?.students.find(({ id }) => id === selectedId);
   const balance = student?.balance;
-  const unit = basis === "credits" ? "קרדיטים" : "יחידות";
+  const unit = "יחידות";
 
   async function request(payload: Record<string, unknown>) {
     const response = await fetch("/api/usage-quotas", {
@@ -39,6 +40,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
     setBusy(true);
     setFeedback("");
     setError("");
+    setExtra("");
     setSelectedId("");
     setResults(null);
     try {
@@ -50,8 +52,17 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
     }
   }
 
-  async function save(reset = false) {
-    if (!results || !student || (reset ? !student.hasPersonalLimit : units.trim() === "")) return;
+  async function save(reset = false, adding = false) {
+    if (!results || !student || busy) return;
+    if (reset && !student.hasPersonalLimit) return;
+    if (!reset && !adding && !units.trim()) return;
+    const next = adding
+      ? (student.limit + Math.round(Number(extra) * CHARACTERS_PER_UNIT)) / CHARACTERS_PER_UNIT
+      : Number(units);
+    if (adding && (!Number.isInteger(Number(extra) * 10) || Number(extra) <= 0 || next > 10000000)) {
+      setError("יש להזין תוספת חיובית בקפיצות של 0.1 יחידה, עד מכסה של 10,000,000 יחידות.");
+      return;
+    }
     setBusy(true);
     setFeedback("");
     setError("");
@@ -59,12 +70,13 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
       const saved = reset ? "המכסה האישית הוסרה. מכסת ברירת המחדל חלה כעת על התלמיד." : "המכסה נשמרה.";
       const result = await runSave<{ balance: QuotaBalance | null; limit: number; synced: boolean; hasPersonalLimit?: boolean }>(saved, () => request({
         studentId: student.id, month: results.month, expectedLimit: student.limit,
-        expectedPersonalLimit: student.hasPersonalLimit, usageBasis: basis, units: reset ? null : Number(units),
+        expectedPersonalLimit: student.hasPersonalLimit, usageBasis: basis, units: reset ? null : next,
       }), (updated) => updated.synced ? undefined : "הדוח יתרענן בסנכרון הבא.");
       setResults({ ...results, students: results.students.map((entry) =>
         entry.id === selectedId ? {
           ...entry, limit: result.limit, balance: result.balance, hasPersonalLimit: result.hasPersonalLimit,
         } : entry) });
+      setExtra("");
       setUnits(String(result.limit / CHARACTERS_PER_UNIT));
       setFeedback(saved + (result.synced ? "" : " הדוח יתרענן בסנכרון הבא."));
     } catch (err) {
@@ -91,6 +103,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
           <select className={inputClass} value={selectedId} disabled={busy} onChange={(event) => {
             const id = event.target.value;
             const entry = results?.students.find((match) => match.id === id);
+            setExtra("");
             setSelectedId(id);
             setUnits(entry ? String(entry.limit / CHARACTERS_PER_UNIT) : "");
             setFeedback("");
@@ -103,7 +116,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
       )}
       {student && !balance && <p role="status">נתוני השימוש של הבחור אינם זמינים בדוח כרגע.</p>}
       {student && (
-        <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <div className="space-y-3">
           <dl className="grid grid-cols-2 gap-2">
             <dt>מכסה נוכחית ב{unit}</dt><dd>{unitsLabel(student.limit)}</dd>
             {balance && <>
@@ -111,6 +124,15 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
               <dt>חריגה ב{unit}</dt><dd>{unitsLabel(Math.max(0, balance.used - balance.limit))}</dd>
             </>}
           </dl>
+          <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void save(false, true); }}>
+            <label className="grow">תוספת לחודש הנוכחי ביחידות
+              <input className={inputClass} type="number" min="0.1" step="0.1" required dir="ltr" placeholder="0.5"
+                disabled={busy} value={extra} onChange={(event) => setExtra(event.target.value)} />
+            </label>
+            <button className={buttonClass} disabled={busy || !extra}>הוסף יחידות</button>
+          </form>
+          <p>יחידה אחת היא 1,000 תווים. עשירית יחידה היא 100 תווים.</p>
+          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <label className="block">מכסת {unit} חדשה לחודש הזה
             <input className={inputClass} required disabled={busy} type="number" min={0} max={10000000} step={0.001}
               value={units} onChange={(event) => setUnits(event.target.value)} />
@@ -123,7 +145,8 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
               </button>
             )}
           </div>
-        </form>
+          </form>
+        </div>
       )}
     </section>
   );

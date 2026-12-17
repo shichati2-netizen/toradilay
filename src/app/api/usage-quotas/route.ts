@@ -55,7 +55,7 @@ export async function PATCH(req: Request) {
   }
   if (body?.action === "reset-credits") {
     if (body.confirm !== "RESET_CREDITS" || typeof body.expectedEpoch !== "string") {
-      return Response.json({ error: "יש לאשר את איפוס הקרדיטים." }, { status: 400 });
+      return Response.json({ error: "יש לאשר את איפוס השימוש." }, { status: 400 });
     }
     return adminRequest(req, "quota-reset-credits", { expectedEpoch: body.expectedEpoch });
   }
