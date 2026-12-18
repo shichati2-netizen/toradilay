@@ -45,6 +45,7 @@ export function ScannerPageReview({
   onClose,
   onSubmit,
   onScanMore,
+  scanBlocked = false,
   scanEnabled = true,
   submitting,
   submitError,
@@ -57,6 +58,7 @@ export function ScannerPageReview({
   files: TranscriptionDriveFile[];
   onClose: () => void;
   onScanMore: () => void;
+  scanBlocked?: boolean;
   scanEnabled?: boolean;
   onSubmit: (documentName: string, pages: ScanPageSelection[]) => void;
   onSubmitProofread?: (targetFileId: string, pages: ScanPageSelection[]) => void;
@@ -256,16 +258,16 @@ export function ScannerPageReview({
               </label>
               <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber, rotation, crop }) => ({ fileId, pageNumber, rotation, crop })))} disabled={!scanEnabled || submitting || loading || !!error || pages.length === 0 || !targetFileId || existingDocuments.length === 0} className="flex h-12 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                שלח להגהה
+                {scanBlocked ? "חשבונך נחסם" : "שלח להגהה"}
               </button>
               {existingDocuments.length === 0 && <p className="w-full text-xs text-rose-200">לא נמצאו מסמכים קיימים בתיקיית התלמיד</p>}
             </div>
           ) : (
             <button type="button" onClick={() => setNaming(true)} disabled={!scanEnabled || submitting || loading || !!error || pages.length === 0} className="flex h-12 w-fit items-center gap-2 rounded-xl bg-emerald-400 px-5 text-sm font-black text-slate-950 hover:bg-emerald-300 disabled:opacity-40">
-              <CheckCircle2 className="h-4 w-4" /> שלח
+              <CheckCircle2 className="h-4 w-4" /> {scanBlocked ? "חשבונך נחסם" : "שלח"}
             </button>
           )}
-          {!scanEnabled && <p role="status" className="text-xs text-amber-200">פעולת הסריקה הזאת מושבתת בעמדה.</p>}
+          {!scanEnabled && !scanBlocked && <p role="status" className="text-xs text-amber-200">פעולת הסריקה הזאת מושבתת בעמדה.</p>}
           <p className="text-xs text-slate-400">{mode === "proofread" ? "הסריקה תישלח ללא טופס סריקה ותשויך למסמך שבחרת" : "העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך"}</p>
         </footer>
       </section>
@@ -296,7 +298,7 @@ export function ScannerPageReview({
             <div className="flex justify-end gap-3">
               <button type="button" onClick={() => setNaming(false)} disabled={submitting} className="rounded-xl border border-white/15 px-4 py-2 text-sm font-bold text-white">חזרה למיון</button>
               <button type="submit" disabled={!scanEnabled || submitting || documentName.trim().length < 2} className="flex items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2 text-sm font-black text-slate-950 disabled:opacity-40">
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />} שלח לתמלול
+                {submitting && <Loader2 className="h-4 w-4 animate-spin" />} {scanBlocked ? "חשבונך נחסם" : "שלח לתמלול"}
               </button>
             </div>
           </form>

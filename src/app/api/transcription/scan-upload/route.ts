@@ -53,6 +53,8 @@ export async function POST(req: Request) {
     if (!isHandwritingAccessAllowed(studentId, config)) {
       return Response.json({ ok: false, error: "הגישה לתמלול כתב יד מוגבלת לחשבונות מורשים בלבד." }, { status: 403 });
     }
+    const mapping = await getStudentMappingForLogin(studentId, body.storage !== "local" || config.studentLoginRestricted);
+    if (mapping?.blocked) return Response.json({ ok: false, error: "חשבונך נחסם. לשחרור אנא פנה לאחראי." }, { status: 403 });
     const requestId = suppliedRequestId || crypto.randomUUID();
     if (body.storage === "local") {
       const files = await stageScanPages(studentId, requestId, attachments);
@@ -68,8 +70,6 @@ export async function POST(req: Request) {
       return Response.json({ ok: false, error: "תיקיית האב של תמלולי כתב היד לא הוגדרה." }, { status: 503 });
     }
 
-    const mapping = await getStudentMappingForLogin(studentId, true);
-    if (mapping?.blocked) return Response.json({ ok: false, error: "שליחת סריקות חדשות והגהות חסומה בחשבון זה. יש לפנות למנהל העמדה." }, { status: 403 });
     const fullName = String(mapping?.fullName || "").replace(/\s+/g, " ").trim();
     if (fullName.split(" ").filter((part) => part.length >= 2).length < 2) {
       return Response.json({ ok: false, error: "לא נמצא שיוך שם מלא לתלמיד." }, { status: 409 });

@@ -172,6 +172,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
+  const [scanBlocked, setScanBlocked] = useState(false);
   const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
@@ -293,6 +294,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         const folderForScreen = audioResult?.folder ?? { id: "student:" + id, name: displayName };
         setAudioAccessAllowed(canOpenAudio);
         setHandwritingAccessAllowed(canOpenHandwriting);
+        setScanBlocked(access.scanBlocked === true);
         setPhoneUploadEnabled(access.phoneUploadEnabled === true);
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
         setHandwritingFiles(handwritingFiles);
@@ -377,19 +379,43 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     setTranscriptionKind("audio");
   }, []);
 
-  const handleStartScannerIntake = useCallback(() => {
-    if (!config.scannerNewEnabled) return;
+  const checkScanAccess = useCallback(async (quiet = false) => {
+    const session = scanSession.current;
+    const access = await fetchTranscriptionAccess(studentId);
+    if (session !== scanSession.current) return false;
+    if (!access.allowed || !access.handwritingAllowed) {
+      if (!quiet) addToast({ type: "error", title: "לא ניתן להתחיל סריקה", message: access.error || "לא ניתן לאמת הרשאת סריקה." });
+      return false;
+    }
+    setScanBlocked(access.scanBlocked === true);
+    return !access.scanBlocked;
+  }, [studentId, addToast]);
+
+  const previousAdminOpen = useRef(false);
+  useEffect(() => {
+    if (previousAdminOpen.current && !adminOpen && view === "student-files") void checkScanAccess(true);
+    previousAdminOpen.current = adminOpen;
+  }, [adminOpen, view, checkScanAccess]);
+
+  const handleStartScannerIntake = useCallback(async () => {
+    if (!config.scannerNewEnabled || scanBlocked || !(await checkScanAccess())) return;
     setScannerMode("new");
     setHandwritingError(null);
     setScannerDialogOpen(true);
-  }, [config.scannerNewEnabled]);
+  }, [config.scannerNewEnabled, scanBlocked, checkScanAccess]);
 
   const handleScannedPages = useCallback(async (pages: DesktopScannerPage[], requestId: string) => {
     if (pages.length + (scannerFiles?.length ?? 0) > 200) {
       throw new Error("ניתן להוסיף עד 200 עמודים לסריקה אחת.");
     }
+    const session = scanSession.current;
     const result = await stageScannedPagesApi(studentId, pages, requestId);
     if (!result.ok || !result.files?.length) {
+      if (scanSession.current === session && result.error === "חשבונך נחסם. לשחרור אנא פנה לאחראי.") {
+        setScanBlocked(true);
+        setScannerDialogOpen(false);
+        setScannerBusy(false);
+      }
       throw new Error(result.error || "לא ניתן לשמור את עמודי הסריקה בתיקיית המיון.");
     }
     const stagedFiles = result.files;
@@ -403,6 +429,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, [addToast, scannerFiles, studentId]);
 
   const sendScan = useCallback(async (documentName: string, pages: ScanPageSelection[], targetFileId?: string) => {
+    if (scanBlocked) return;
     if (targetFileId ? !config.scannerProofreadEnabled : !config.scannerNewEnabled) return;
     if (!scannerFiles?.length || !pages.length || activeScanSend.current === scanSession.current) return;
     const session = scanSession.current;
@@ -412,6 +439,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     try {
       const result = await submitScannerFilesApi(studentId, pages, documentName, targetFileId);
       if (!result.ok) {
+        if (scanSession.current === session && result.error === "חשבונך נחסם. לשחרור אנא פנה לאחראי.") setScanBlocked(true);
         const message = result.error || "לא ניתן לשלוח את הסריקה.";
         throw new Error(result.requestId ? message + " (מזהה בקשה: " + result.requestId + ")" : message);
       }
@@ -433,7 +461,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
         setSubmittingScan(false);
       }
     }
-  }, [config.scannerNewEnabled, config.scannerProofreadEnabled, scannerFiles, studentId]);
+  }, [config.scannerNewEnabled, config.scannerProofreadEnabled, scannerFiles, studentId, scanBlocked]);
 
   const handleSubmitProofread = useCallback((targetFileId: string, pages: ScanPageSelection[]) => {
     if (targetFileId) void sendScan("", pages, targetFileId);
@@ -449,7 +477,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, [scannerFiles, studentId, submittingScan]);
 
   const handleProofreadScan = useCallback(async () => {
-    if (!config.scannerProofreadEnabled) return;
+    if (!config.scannerProofreadEnabled || scanBlocked || !(await checkScanAccess())) return;
     setHandwritingLoading(true);
     setHandwritingError(null);
     try {
@@ -478,7 +506,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     } finally {
       setHandwritingLoading(false);
     }
-  }, [addToast, config.scannerProofreadEnabled, studentId]);
+  }, [addToast, config.scannerProofreadEnabled, studentId, scanBlocked, checkScanAccess]);
 
   const handleOpenHandwriting = useCallback(async () => {
     setHandwritingLoading(true);
@@ -843,7 +871,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
           "--liquid-gel-glint-mid": (0.04 + 0.32 * gel).toFixed(2),
         } as CSSProperties}
       >
-        {scannerDialogOpen && (scannerMode === "proofread" ? config.scannerProofreadEnabled : config.scannerNewEnabled) && (
+        {scannerDialogOpen && !scanBlocked && (scannerMode === "proofread" ? config.scannerProofreadEnabled : config.scannerNewEnabled) && (
           <ScannerHardwareDialog
             title={scannerFiles ? "סריקת דפים נוספים" : scannerMode === "proofread" ? "סריקת הגהה" : "סריקה חדשה"}
             onClose={() => setScannerDialogOpen(false)}
@@ -901,12 +929,13 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     onOpenHandwriting={handleOpenHandwriting}
                     onScanNew={handleStartScannerIntake}
                     onScanProofread={handleProofreadScan}
-                    newScanEnabled={config.scannerNewEnabled}
-                    proofreadScanEnabled={config.scannerProofreadEnabled}
+                    scanBlocked={scanBlocked}
+                    newScanEnabled={!scanBlocked && config.scannerNewEnabled}
+                    proofreadScanEnabled={!scanBlocked && config.scannerProofreadEnabled}
                     scannerFiles={scannerFiles}
                     scannerMode={scannerMode}
                     onCloseScanner={handleCloseScanner}
-                    onScanMore={() => setScannerDialogOpen(true)}
+                    onScanMore={async () => { if (!scanBlocked && await checkScanAccess()) setScannerDialogOpen(true); }}
                     onSubmitScan={sendScan}
                     onSubmitProofread={handleSubmitProofread}
                     scanSubmitError={scanSubmitError}

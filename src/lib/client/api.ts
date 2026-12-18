@@ -510,6 +510,7 @@ export interface TranscriptionAccess {
   allowed: boolean;
   mappedStudentName?: string;
   mappingChecked?: boolean;
+  scanBlocked?: boolean;
   error?: string;
   audioAllowed?: boolean;
   phoneUploadEnabled?: boolean;

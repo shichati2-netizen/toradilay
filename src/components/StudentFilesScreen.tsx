@@ -70,6 +70,7 @@ export function StudentFilesScreen({
   onOpenHandwriting,
   onScanNew,
   onScanProofread,
+  scanBlocked,
   newScanEnabled,
   proofreadScanEnabled,
   scannerFiles,
@@ -118,6 +119,7 @@ export function StudentFilesScreen({
   onOpenHandwriting: () => void;
   onScanNew: () => void;
   onScanProofread: () => void;
+  scanBlocked: boolean;
   newScanEnabled: boolean;
   proofreadScanEnabled: boolean;
   scannerFiles: TranscriptionDriveFile[] | null;
@@ -226,10 +228,11 @@ export function StudentFilesScreen({
         existingDocuments={handwritingDocuments.filter((document) => !document.ambiguous)}
         onClose={onCloseScanner}
         onScanMore={onScanMore}
+        scanBlocked={scanBlocked}
         scanEnabled={scannerMode === "proofread" ? proofreadScanEnabled : newScanEnabled}
         onSubmit={onSubmitScan}
         onSubmitProofread={onSubmitProofread}
-        submitError={scanSubmitError}
+        submitError={scanBlocked ? "חשבונך נחסם. לשחרור אנא פנה לאחראי." : scanSubmitError}
         submitting={submittingScan}
         hidden={scanSendingInBackground}
       />
@@ -284,11 +287,16 @@ export function StudentFilesScreen({
             <FxButton variant="emerald" onClick={(event) => {
               const anchor = event.currentTarget;
               setActionMenu((current) => current?.anchor === anchor ? null : { kind: "scan", anchor });
-            }} className="h-12 px-4 text-sm" disabled={submittingScan} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
-              <PenLine className="h-4 w-4" /><span>סרוק קבצים</span>
+            }} className="h-12 px-4 text-sm" disabled={scanBlocked || submittingScan} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
+              {scanBlocked ? (
+                <span className="flex flex-col items-center leading-tight">
+                  <span>חשבונך נחסם</span>
+                  <span className="text-xs">לשחרור אנא פנה לאחראי</span>
+                </span>
+              ) : <><PenLine className="h-4 w-4" /><span>סרוק קבצים</span></>}
             </FxButton>
           )}
-          {activeFolder === "handwriting" && actionMenu?.kind === "scan" && (
+          {activeFolder === "handwriting" && !scanBlocked && actionMenu?.kind === "scan" && (
             <AnchoredChoices anchor={actionMenu.anchor} label="אפשרויות סריקה" onClose={closeActionMenu}>
               <FxButton variant="navy" disabled={!newScanEnabled} onClick={() => { closeActionMenu(); onScanNew(); }} className={choiceClass}>
                 <FileText className="h-6 w-6 text-emerald-300" /><span>סריקה חדשה</span>

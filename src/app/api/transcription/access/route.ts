@@ -11,10 +11,12 @@ export async function POST(req: Request) {
     const config = await getStoredConfig();
     let mappedStudentName: string | undefined;
     let mappingChecked = false;
+    let scanBlocked = false;
     if (valid) {
       try {
         const mapping = await getStudentMappingForLogin(studentId, config.studentLoginRestricted);
         mappingChecked = true;
+        scanBlocked = mapping?.blocked === true;
         const name = parseHandwritingMappingName(mapping?.fullName);
         if (config.studentLoginRestricted && !name) {
           return Response.json({
@@ -45,6 +47,7 @@ export async function POST(req: Request) {
       allowed: valid,
       mappedStudentName,
       mappingChecked,
+      scanBlocked,
       audioAllowed,
       phoneUploadEnabled: audioAllowed && config.transcriptionPhoneUploadEnabled,
       handwritingConfigured,

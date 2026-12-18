@@ -91,7 +91,7 @@ export async function POST(req: Request) {
 
     phase = "find-student-folder";
     const mapping = await getStudentMappingForLogin(studentId, true);
-    if (mapping?.blocked) return rejectSubmission("שליחת סריקות חדשות והגהות חסומה בחשבון זה. יש לפנות למנהל העמדה.", 403);
+    if (mapping?.blocked) return rejectSubmission("חשבונך נחסם. לשחרור אנא פנה לאחראי.", 403);
     const fullName = String(mapping?.fullName || "").replace(/\s+/g, " ").trim();
     if (!fullName) return rejectSubmission("לא נמצא שיוך שם לתלמיד.", 409);
     const root = await scrapeFolder(config.transcriptionHandwritingRootFolderId, { fresh: true });
@@ -207,6 +207,13 @@ export async function POST(req: Request) {
     requestId = submissionHash
       ? [submissionHash.slice(0, 8), submissionHash.slice(8, 12), submissionHash.slice(12, 16), submissionHash.slice(16, 20), submissionHash.slice(20, 32)].join("-")
       : crypto.randomUUID();
+    // PDF preparation can take time. Recheck before creating the outgoing request.
+    phase = "verify-scan-access";
+    const latestMapping = await getStudentMappingForLogin(studentId, true);
+    if (latestMapping?.blocked) return rejectSubmission("חשבונך נחסם. לשחרור אנא פנה לאחראי.", 403);
+    if (latestMapping?.fullName !== mapping?.fullName) {
+      return rejectSubmission("פרטי התלמיד השתנו. יש להיכנס מחדש לעמדה.", 409);
+    }
     phase = "record-request";
     addTranscriptionRequest({
       id: requestId,
