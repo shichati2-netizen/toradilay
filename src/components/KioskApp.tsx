@@ -64,6 +64,7 @@ function ScreenFrame({
   );
 }
 
+const WRITING_INSTRUCTIONS_FILE = "הוראות כתיבה.pdf";
 const PROOFREAD_INSTRUCTIONS_FILE = "הוראות להגהה.pdf";
 
 function printProofreadInstructions() {
@@ -619,9 +620,9 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
   const handlePrintWritingInstructions = useCallback(async () => {
     setPrintingWritingInstructions(true);
-    const fileName = PROOFREAD_INSTRUCTIONS_FILE;
+    const fileName = WRITING_INSTRUCTIONS_FILE;
     try {
-      await printProofreadInstructions();
+      await printOriginalFileFromUrl("/" + encodeURIComponent(fileName), fileName, "application/pdf");
       logClientActivity({ type: "print", studentId, fileName });
       addToast({ type: "success", title: "ההדפסה נשלחה למדפסת", message: fileName, actionType: "print" });
     } catch (error) {
