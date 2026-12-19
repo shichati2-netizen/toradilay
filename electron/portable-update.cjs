@@ -187,7 +187,11 @@ async function checkPortableUpdate(version, network) {
       headers: { Accept: "application/vnd.github+json", "Cache-Control": "no-cache" },
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20000),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(`HTTP ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
     const data = await response.json();
     if (single && data && !Array.isArray(data) && typeof data.tag_name === "string") return [data];
     if (Array.isArray(data)) return data;
@@ -196,12 +200,22 @@ async function checkPortableUpdate(version, network) {
 
   // GitHub's release list can lag behind the latest stable release endpoint.
   // Read both so a cached list cannot hide a newly published portable build.
-  const [latest, list] = await Promise.allSettled([
+  const fetchReleases = () => Promise.allSettled([
     get(`${releasesApi}/latest`, true),
     get(`${releasesApi}?per_page=30&page=1`, false),
   ]);
+  const retryable = (result) => result.status === "rejected" &&
+    (result.reason?.status >= 500 ||
+     ["TypeError", "TimeoutError", "AbortError"].includes(result.reason?.name));
+  let [latest, list] = await fetchReleases();
+  if (retryable(latest) && retryable(list)) {
+    await delay(1000);
+    [latest, list] = await fetchReleases();
+  }
   if (latest.status === "rejected" && list.status === "rejected") {
-    throw new Error("לא ניתן לבדוק עדכונים כרגע. נסה שוב או בדוק את החיבור ל־GitHub.");
+    throw new Error("לא ניתן לבדוק עדכונים כרגע. נסה שוב או בדוק את החיבור ל־GitHub.", {
+      cause: new AggregateError([latest.reason, list.reason], "GitHub release lookup failed"),
+    });
   }
   if (list.status === "rejected" &&
       (latest.status !== "fulfilled" || !latest.value.some((release) => release.tag_name?.startsWith(tagPrefix)))) {

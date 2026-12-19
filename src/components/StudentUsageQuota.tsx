@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { CHARACTERS_PER_UNIT, type StudentQuota } from "@/lib/usage-quotas";
+import { FxButton } from "./FxButton";
+import { UnitTopUp } from "./UnitTopUp";
 import { ScanModal } from "./ScanModal";
 
 const numbers = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
@@ -15,6 +17,7 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
   const [quota, setQuota] = useState<StudentQuota | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [dismissedSummary, setDismissedSummary] = useState(false);
+  const [showTopUp, setShowTopUp] = useState(false);
   const [details, setDetails] = useState(false);
   const [notice, setNotice] = useState<{ key: string; thresholds: number[] } | null>(null);
 
@@ -66,6 +69,11 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
   const detailValue = (value: number) => units(value) + " יחידות · " + wholeNumbers.format(value) + " תווים";
   const label = percentLabel(percent);
   const summary = !dismissedSummary || Boolean(notice);
+  const topUpButton = (
+    <FxButton variant="gold" shimmer={false} className="mt-4 px-3 py-2 text-xs"
+      onClick={() => setShowTopUp(true)}>הטענת יחידות נוספות</FxButton>
+  );
+  if (showTopUp) return <UnitTopUp onClose={() => setShowTopUp(false)} />;
   const meterColor = reached ? "#f87171" : "#7dd3fc";
   return (
     <>
@@ -86,6 +94,7 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
             <p>אחוז ניצול <b dir="ltr">{label}</b></p>
             {quota.usageNote && <p className="text-xs text-slate-300">{quota.usageNote}</p>}
             {reached && <p role="alert" className="font-bold text-red-300">אפשר להמשיך לשלוח. מנהל המערכת יקבל התראה על החריגה אם הוגדרו נמענים.</p>}
+            {topUpButton}
           </div>
         </ScanModal>
       )}
@@ -98,6 +107,7 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
             {used > limit && <><dt className="text-red-300">חריגה</dt><dd className="text-red-300">{detailValue(used - limit)}</dd></>}
           </dl>
           <p className="mt-3 text-xs text-slate-300">יחידה אחת שווה 1,000 תווים.</p>
+          {topUpButton}
         </ScanModal>
       )}
     </>

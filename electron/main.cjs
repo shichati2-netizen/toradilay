@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, net: electronNet } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, net: electronNet } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
@@ -234,7 +234,10 @@ ipcMain.handle("toradelia:update-check", async (event) => {
   try {
     return (await checkPortableUpdate(app.getVersion(), electronNet))?.version ?? null;
   } catch (error) {
-    writeDiagnosticLog("warn", "update.check.failed", { error });
+    writeDiagnosticLog("warn", "update.check.failed", {
+      error,
+      githubFailures: error.cause?.errors?.map((failure) => failure.message),
+    });
     return null;
   }
 });
@@ -513,6 +516,16 @@ function createWindow(url) {
   // Firebase Auth פותח תחילה about:blank ואז מנווט לחלון ההזדהות.
   // חסימת about:blank משאירה חלון לבן או מונעת מהחלון להתחלף למסך Google.
   mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
+    const destination = URL.canParse(target) ? new URL(target) : null;
+    if (destination?.origin === "https://www.matara.pro" &&
+        destination.pathname === "/nedarimplus/online/" &&
+        destination.searchParams.get("mosad") === "7001004") {
+      void shell.openExternal(destination.href).catch((error) => {
+        writeDiagnosticLog("warn", "unit-topup.open.failed", { error });
+        dialog.showErrorBox("הטענת יחידות", "לא ניתן לפתוח את נדרים פלוס בדפדפן.");
+      });
+      return { action: "deny" };
+    }
     return isAllowedPopupUrl(target) ? { action: "allow" } : { action: "deny" };
   });
   mainWindow.webContents.on("did-create-window", (popupWindow) => {

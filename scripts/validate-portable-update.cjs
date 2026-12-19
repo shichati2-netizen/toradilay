@@ -37,6 +37,13 @@ async function verifyReleaseDiscovery() {
   const nonPortableLatest = { fetch: async (url) => Response.json(url.endsWith("/latest")
     ? { tag_name: "windows-v1.0.60001-1", assets: [] } : [release]) };
   assert.equal((await checkPortableUpdate(installedVersion, nonPortableLatest)).url, zipUrl(deltaName));
+  let requests = 0;
+  const intermittent = { fetch: async (url) => {
+    requests++;
+    return requests <= 2 ? Response.json({}, { status: 503 }) : freshLatest.fetch(url);
+  } };
+  assert.equal((await checkPortableUpdate(installedVersion, intermittent)).url, zipUrl(deltaName));
+  assert.equal(requests, 4);
   const failed = { fetch: async () => Response.json({}, { status: 503 }) };
   await assert.rejects(checkPortableUpdate(installedVersion, failed), /עדכונים/);
 }
