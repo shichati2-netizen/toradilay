@@ -9,7 +9,7 @@ export function TorahLogo({ size, title = "כתבי דעת" }: {
   const dimension = SIZE[size];
   return (
     <Image
-      src="/kitvei-daat-pearl.png"
+      src="/kitvei-daat-yeshiva.png"
       width={dimension}
       height={dimension}
       alt={title}

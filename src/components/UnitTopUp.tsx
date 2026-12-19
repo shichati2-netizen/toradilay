@@ -1,10 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { CHARACTERS_PER_UNIT } from "@/lib/usage-quotas";
 import { FxButton } from "./FxButton";
 import { ScanModal } from "./ScanModal";
 
 const PRICE_AGOROT = 180;
+const PRESET_QUANTITIES = [5, 10, 20, 30];
+const characterFormat = new Intl.NumberFormat("he-IL");
 const priceFormat = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" });
 
 export function UnitTopUp({ onClose }: { onClose: () => void }) {
@@ -32,10 +35,27 @@ export function UnitTopUp({ onClose }: { onClose: () => void }) {
             className="block w-full rounded-xl border border-white/15 bg-white/10 px-4 py-3"
             value={quantity} onChange={(event) => setQuantity(event.target.value)} />
         </label>
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-white/15 px-4 py-3 text-sm" aria-live="polite">
-          <span>לתשלום לפי {priceFormat.format(PRICE_AGOROT / 100)} ליחידה</span>
-          <strong dir="ltr">{valid ? priceFormat.format(total) : "—"}</strong>
+        <div className="grid grid-cols-4 gap-2" role="group" aria-label="בחירה מהירה של מספר יחידות">
+          {PRESET_QUANTITIES.map((preset) => (
+            <FxButton key={preset} variant={units === preset && valid ? "gold" : "ghost"}
+              aria-pressed={units === preset && valid} shimmer={false} type="button"
+              onClick={() => setQuantity(String(preset))}
+              className="aspect-square min-w-0 flex-col gap-0.5 px-1 text-sm">
+              <span>{preset}</span>
+              <span className="text-xs">יחידות</span>
+            </FxButton>
+          ))}
         </div>
+        <dl className="space-y-2 rounded-xl border border-white/15 px-4 py-3 text-sm" aria-live="polite">
+          <div className="flex justify-between gap-4">
+            <dt>כמות תווים</dt>
+            <dd dir="ltr">{valid ? characterFormat.format(units * CHARACTERS_PER_UNIT) : "—"}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt>לתשלום לפי {priceFormat.format(PRICE_AGOROT / 100)} ליחידה</dt>
+            <dd dir="ltr" className="font-bold">{valid ? priceFormat.format(total) : "—"}</dd>
+          </div>
+        </dl>
         <FxButton type="submit" variant="gold" disabled={!valid} className="px-4 py-2 text-sm">
           המשך לתשלום בנדרים פלוס
         </FxButton>
