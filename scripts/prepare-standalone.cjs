@@ -9,7 +9,8 @@ if (!fs.existsSync(path.join(source, "server.js"))) {
   process.exit(1);
 }
 fs.rmSync(target, { recursive: true, force: true });
-fs.cpSync(source, target, { recursive: true });
+// Next.js tracing can include repository metadata when a route uses process.cwd().
+fs.cpSync(source, target, { recursive: true, filter: (entry) => path.basename(entry) !== ".git" });
 const staticSource = path.join(root, ".next", "static");
 const staticTarget = path.join(target, ".next", "static");
 if (fs.existsSync(staticSource)) {

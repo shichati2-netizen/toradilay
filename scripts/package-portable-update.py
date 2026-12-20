@@ -28,6 +28,8 @@ def get_installed_files(app, version):
         file.relative_to(app).as_posix(): file
         for file in sorted(app.rglob("*")) if file.is_file()
     }
+    if any(".git" in Path(name).parts for name in installed_files):
+        raise ValueError("Repository metadata must not be included in Windows packages.")
     missing = REQUIRED - installed_files.keys()
     if missing or len(installed_files) < 20 or MANIFEST in installed_files:
         raise ValueError(f"Invalid unpacked Windows application. Missing: {sorted(missing)}")
