@@ -251,36 +251,39 @@ export function ScannerPageReview({
             </>
           )}
         </div>
-        <footer className="flex shrink-0 flex-col gap-3 border-t border-white/10 p-4">
+        <footer className="flex shrink-0 flex-col gap-1.5 border-t border-white/10 px-4 py-2">
           {!naming && submitErrorMessage}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm text-slate-300">{pages.length} עמודים בבחירה</span>
-            <button type="button" onClick={onScanMore} disabled={!scanEnabled || submitting || loading || capturedPageCount >= 200} className="flex items-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <button type="button" onClick={onScanMore} disabled={!scanEnabled || submitting || loading || capturedPageCount >= 200}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">
               <Plus className="h-4 w-4" /> סרוק דפים נוספים
             </button>
-          </div>
-          {mode === "proofread" ? (
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="min-w-[260px] flex-1 text-sm font-bold text-white">
-                המסמך הקיים שאליו תשויך ההגהה
-                <select value={targetFileId} onChange={(event) => setTargetFileId(event.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white outline-none focus:border-amber-400">
-                  <option value="">בחר מסמך קיים…</option>
-                  {existingDocuments.map(({ activeFile, title }) => <option key={activeFile.id} value={activeFile.id}>{title}</option>)}
-                </select>
-              </label>
-              <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber, rotation, crop }) => ({ fileId, pageNumber, rotation, crop })))} disabled={!scanEnabled || submitting || loading || !!error || pages.length === 0 || !targetFileId || existingDocuments.length === 0} className="flex h-12 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
+            <span className="text-sm text-slate-300">{pages.length} עמודים בבחירה</span>
+            {mode === "proofread" && (
+              <select aria-label="המסמך שאליו תשויך ההגהה" value={targetFileId} onChange={(event) => setTargetFileId(event.target.value)}
+                className="h-9 min-w-40 flex-1 rounded-lg border border-white/15 bg-slate-950 px-3 text-sm text-white outline-none focus:border-amber-400">
+                <option value="">בחר מסמך לשיוך ההגהה…</option>
+                {existingDocuments.map(({ activeFile, title }) => <option key={activeFile.id} value={activeFile.id}>{title}</option>)}
+              </select>
+            )}
+            {mode === "proofread" ? (
+              <button type="button" onClick={() => onSubmitProofread?.(targetFileId, pages.map(({ fileId, pageNumber, rotation, crop }) => ({ fileId, pageNumber, rotation, crop })))}
+                disabled={!scanEnabled || submitting || loading || !!error || pages.length === 0 || !targetFileId || existingDocuments.length === 0}
+                className="ms-auto flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-4 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:opacity-40">
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 {scanBlocked ? "חשבונך נחסם" : "שלח להגהה"}
               </button>
-              {existingDocuments.length === 0 && <p className="w-full text-xs text-rose-200">לא נמצאו מסמכים קיימים בתיקיית התלמיד</p>}
-            </div>
-          ) : (
-            <button type="button" onClick={() => setNaming(true)} disabled={!scanEnabled || submitting || loading || !!error || pages.length === 0} className="flex h-12 w-fit items-center gap-2 rounded-xl bg-emerald-400 px-5 text-sm font-black text-slate-950 hover:bg-emerald-300 disabled:opacity-40">
-              <CheckCircle2 className="h-4 w-4" /> {scanBlocked ? "חשבונך נחסם" : "שלח"}
-            </button>
+            ) : (
+              <button type="button" onClick={() => setNaming(true)} disabled={!scanEnabled || submitting || loading || !!error || pages.length === 0}
+                className="ms-auto flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-400 px-4 text-sm font-black text-slate-950 hover:bg-emerald-300 disabled:opacity-40">
+                <CheckCircle2 className="h-4 w-4" /> {scanBlocked ? "חשבונך נחסם" : "שלח"}
+              </button>
+            )}
+          </div>
+          {mode === "proofread" && existingDocuments.length === 0 && (
+            <p className="text-xs text-rose-200">לא נמצאו מסמכים קיימים בתיקיית התלמיד</p>
           )}
           {!scanEnabled && !scanBlocked && <p role="status" className="text-xs text-amber-200">פעולת הסריקה הזאת מושבתת בעמדה.</p>}
-          <p className="text-xs text-slate-400">{mode === "proofread" ? "הסריקה תישלח ללא טופס סריקה ותשויך למסמך שבחרת" : "העמודים יישלחו לפי הסדר המוצג לאחר בדיקתך"}</p>
         </footer>
       </section>
       {previewPage && (
