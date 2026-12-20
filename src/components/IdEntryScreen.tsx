@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -13,6 +12,7 @@ import {
 import type { KioskConfig } from "@/lib/types";
 import { useFx } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
+import { TorahLogo } from "./TorahLogo";
 import { NumericKeypad } from "./NumericKeypad";
 import { SegmentedIdInput } from "./SegmentedIdInput";
 
@@ -222,7 +222,7 @@ export function IdEntryScreen({
       <section className="hidden select-none flex-col items-stretch gap-5 lg:flex">
         <div className="flex flex-col items-center gap-2 text-center">
           <p className="text-sm font-bold tracking-[0.24em]">ברוכים הבאים</p>
-          <Image src="/kitvei-daat-yeshiva.png" width={176} height={176} alt="כתבי דעת" priority className="pearl-logo" />
+          <TorahLogo size="welcome" />
           <p className="text-lg font-medium">{config.kioskSubtitle}</p>
         </div>
 
@@ -258,7 +258,7 @@ export function IdEntryScreen({
       <section className="pearl-keypad panel mx-auto w-full max-w-[490px] p-4 sm:p-6">
         <div className="mb-4 flex flex-col items-center border-b border-white/10 pb-4 text-center">
           <div className="mb-2 lg:hidden">
-            <Image src="/kitvei-daat-yeshiva.png" width={76} height={76} alt="כתבי דעת" priority />
+            <TorahLogo size="mobile" />
           </div>
           <h2 className="font-serif text-3xl font-black tracking-tight text-white">
             הקש תעודת זהות
