@@ -64,14 +64,16 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "הפעולה נכשלה.");
         return data;
-      }, (data) => data.resetRequired ? "להפעלת דוח השימוש מול המקור החדש, יש לאשר איפוס." : undefined);
+      }, (data) => data.resetRequired ? "להפעלת דוח השימוש מול המקור החדש, יש לאשר איפוס."
+        : data.purchaseSyncPending ? "הרכישה נשמרה בשיטס. הדוח יתעדכן בסנכרון הבא." : undefined);
       if (result.settings) {
         setSettings(result.settings);
         setSavedBasis(result.settings.usageBasis ?? "characters");
       }
       setReportId(result.reportId ?? null);
       setSettingsUrl(result.settingsUrl ?? null);
-      setFeedback(result.resetRequired ? "המקור החדש נשמר. כדי להפעיל ממנו את דוח השימוש יש לאשר איפוס." : title);
+      setFeedback(result.resetRequired ? "המקור החדש נשמר. כדי להפעיל ממנו את דוח השימוש יש לאשר איפוס."
+        : result.purchaseSyncPending ? "הרכישה נשמרה בשיטס. הדוח יתעדכן בסנכרון הבא." : title);
     } catch (err) {
       setError(err instanceof Error ? err.message : "הפעולה נכשלה.");
     } finally {
@@ -184,6 +186,17 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
                 onChange={(event) => setSettings({ ...settings, institutionUnits: Number(event.target.value) })} />
             </label>
           </div>
+          {basis === "credits" && (settings.monthlyCreditPurchase === undefined ? (
+            <p className="text-amber-200">להזנת קרדיטים שנרכשו לחודש, יש לעדכן את פריסת Apps Script.</p>
+          ) : (
+            <label className="block space-y-1">
+              <span className="font-bold">קרדיטים שנרכשו לחודש {settings.monthLabel}</span>
+              <input dir="ltr" className={inputClass} type="number" min={0} max={10000000} step={0.001}
+                value={settings.monthlyCreditPurchase ?? ""}
+                onChange={(event) => setSettings({ ...settings, monthlyCreditPurchase: event.target.value === "" ? null : event.target.valueAsNumber })} />
+              <span className="block text-xs text-slate-300">הזן את הכמות בקרדיטים ולחץ ״שמור מכסות״. הכמות תשמש כמכסה הכללית בדוח לחודש הזה.</span>
+            </label>
+          ))}
           <label className="block">ספי התראה באחוזים, מופרדים בפסיקים
             <input dir="ltr" className={inputClass} value={thresholds} onChange={(event) => setThresholds(event.target.value)} />
           </label>

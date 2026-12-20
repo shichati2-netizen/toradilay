@@ -10,6 +10,7 @@ export interface QuotaSettings {
   enabled: boolean;
   sourceId: string;
   institutionUnits: number;
+  monthlyCreditPurchase?: number | null;
   personalUnits: number;
   alerts: number[];
   overrides: Record<string, { units: number | null; sourceName: string }>;

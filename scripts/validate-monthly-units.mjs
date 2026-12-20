@@ -6,10 +6,20 @@ const source = readFileSync("apps-script/Kitvei_Daat_Usage_Quotas.gs", "utf8");
 const q = vm.runInNewContext(source + `
   ({config: kdQuotaConfig_, count: kdCreditCount_, limit: kdStudentQuotaLimit_,
     cells: kdQuotaReportCells_, balance: kdQuotaBalance_, validate: kdQuotaValidate_,
-    afterReset: kdCreditsAfterReset_, store: kdStoreQuotaConfig_, raw: kdQuotaToStorage_, read: kdQuotaFromStorage_, convert: kdConvertedUsage_, rows: kdSourceUsageRows_})
-`, { td_normalizeHeader_: value => value, Utilities: { newBlob: (s) => ({ getBytes: () => Buffer.from(s) }) } });
+    afterReset: kdCreditsAfterReset_, store: kdStoreQuotaConfig_, raw: kdQuotaToStorage_, read: kdQuotaFromStorage_, convert: kdConvertedUsage_, rows: kdSourceUsageRows_, month: kdMonth_, label: kdMonthLabel_, yearLabel: kdHebrewYearLabel_})
+`, { td_normalizeHeader_: value => String(value).replace(/[\s"'״׳]/g, ""), Utilities: { newBlob: (s) => ({ getBytes: () => Buffer.from(s) }) } });
 const props = (config) => ({ getProperty: key => key.endsWith("V3") ? JSON.stringify(config) : null });
 const defaults = q.config(props());
+assert.equal(q.label("5787-04"), "טבת תשפ״ז");
+assert.equal(q.month('טבת תשפ"ז'), "5787-04");
+assert.equal(q.month("טבת 5787"), "5787-04");
+assert.equal(q.month("5787-04"), "5787-04");
+assert.equal(q.month(q.label("5787-04")), "5787-04");
+assert.equal(q.month("אדר ב תשפ״ד"), "5784-07");
+assert.equal(q.yearLabel(5815), "תתט״ו");
+assert.equal(q.month("טבת ה׳ה׳"), "5005-04");
+assert.equal(q.month("דצמבר 2026"), "");
+
 assert.equal(defaults.personalUnits, 10);
 const legacy = {...defaults, personalUnits: 30, usageBasis: "credits", unitVersion: undefined};
 const migrated = q.config(props(legacy));
@@ -50,10 +60,13 @@ assert.equal(q.read(15.15,migrated),10.1);
 assert.equal(q.raw(0.1,migrated),0.15);
 assert.equal(q.read(15,defaults),15);
 assert.equal(q.read(15,migrated),10);
-const reportRows = vm.runInNewContext(source + `
+const buildReport = (purchases) => vm.runInNewContext(source + `
   (function() {
     const output = {};
-    const master = { getId: () => 'master', getSheetByName: () => null };
+    const master = { getId: () => 'master', getSheetByName: (name) => name === KD_CREDIT_PURCHASES_SHEET ? {
+      getLastRow: () => purchases.length + 1,
+      getDataRange: () => ({ getValues: () => [['חודש', 'תיאור', 'קרדיטים'], ...purchases] })
+    } : null };
     const shared = { getId: () => 'shared', getSheetByName: () => null };
     const month = '5787-04';
     const settings = { usageBasis: 'credits', sourceId: 'source', institutionUnits: 1000, alerts: [] };
@@ -88,7 +101,9 @@ const reportRows = vm.runInNewContext(source + `
   }) },
   MimeType: { GOOGLE_SHEETS: "google" },
   SpreadsheetApp: { openById: (id) => ({getId: () => id, getSheetByName: () => null}), flush() {} },
+  purchases,
 });
+const reportRows = buildReport([]);
 assert.equal(reportRows.detail[1][3], 12.107);
 assert.equal(reportRows.detail[1][12], "משויך");
 assert.equal(reportRows.detail[1][13], 18.16);
@@ -107,4 +122,14 @@ assert.equal(reportRows.overview[2].at(-2), 19.661);
 assert.equal(reportRows.overview[2].at(-1), 1480.339);
 assert.equal(reportRows.overview[4].at(-2), 18.16);
 assert.equal(reportRows.overview[4].at(-1), "");
-console.log("Monthly unit and dual-column report checks passed");
+const withPurchases = buildReport([["5787-04", "", 25.125], ["5787-03", "", 4]]);
+assert.equal(withPurchases.overview[2][1], 16.75);
+assert.equal(withPurchases.overview[2].at(-1), 5.464);
+assert.equal(withPurchases.sharedMonthly[2].at(-1), 1);
+assert.equal(withPurchases.detail[1][2], 10);
+const zeroPurchase = buildReport([["5787-04", "", 0]]);
+assert.equal(zeroPurchase.overview[2].at(-1), 0);
+const laterMonth = buildReport([["5787-03", "", 4]]);
+assert.equal(laterMonth.overview[2][1], 1000);
+assert.equal(laterMonth.overview[2].at(-1), 1480.339);
+console.log("Monthly units, credit purchases and report checks passed");
