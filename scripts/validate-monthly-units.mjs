@@ -50,4 +50,56 @@ assert.equal(q.read(15.15,migrated),10.1);
 assert.equal(q.raw(0.1,migrated),0.15);
 assert.equal(q.read(15,defaults),15);
 assert.equal(q.read(15,migrated),10);
-console.log("Monthly unit checks passed");
+const reportRows = vm.runInNewContext(source + `
+  (function() {
+    const output = {};
+    const master = { getId: () => 'master', getSheetByName: () => null };
+    const shared = { getId: () => 'shared', getSheetByName: () => null };
+    const month = '5787-04';
+    const settings = { usageBasis: 'credits', sourceId: 'source', institutionUnits: 0, alerts: [] };
+    kdQuotaRoster_ = () => ({ a: { name: 'A', ids: new Set(['123456789']) }, c: { name: 'C', ids: new Set(['111111111']) } });
+    kdQuotaShareId_ = () => 'shared';
+    kdStoredQuotaConfig_ = () => ({});
+    kdStudentQuotaLimit_ = () => 10000;
+    kdArchiveQuotaHistory_ = () => {};
+    kdMonthLabel_ = (value) => value;
+    kdImportQuotaUsage_ = () => ({ detail: new Map([[month, [['A', 18160], ['B', 1501]]]]) });
+    kdWriteQuotaOverview_ = (book, rows) => { output[book.getId() + ':overview'] = rows; };
+    kdWriteUsageReport_ = (book, name, rows) => {
+      output[book.getId() + ':' + name] = rows;
+      return { getRange: () => ({ setNote() {} }) };
+    };
+    kdSyncUsage_({ getProperty: () => null, setProperty() {} }, master, settings, month, new Map());
+    return {
+      detail: output['master:' + KD_CREDIT_DETAIL],
+      monthly: output['master:' + KD_CREDIT_MONTHLY],
+      sharedDetail: output['shared:' + KD_CREDIT_DETAIL],
+      sharedMonthly: output['shared:' + KD_CREDIT_MONTHLY],
+      overview: output['shared:overview'],
+    };
+  })()
+`, {
+  Utilities: {
+    DigestAlgorithm: { SHA_256: 1 }, computeDigest: () => [], base64Encode: () => "",
+    formatDate: () => "2026-12",
+  },
+  DriveApp: { getFileById: () => ({
+    getMimeType: () => "google", getLastUpdated: () => new Date("2026-12-20T12:00:00Z"),
+  }) },
+  MimeType: { GOOGLE_SHEETS: "google" },
+  SpreadsheetApp: { openById: (id) => ({getId: () => id, getSheetByName: () => null}), flush() {} },
+});
+assert.equal(reportRows.detail[1][3], 12.107);
+assert.equal(reportRows.detail[1][12], "משויך");
+assert.equal(reportRows.detail[1][13], 18.16);
+assert.equal(reportRows.detail[2][12], "טרם שויך");
+assert.equal(reportRows.detail[2][13], 1.501);
+assert.equal(reportRows.detail[3][13], 0);
+assert.equal(reportRows.monthly[1][14], 19.661);
+assert.equal(reportRows.sharedDetail[0].includes("שיוך"), false);
+assert.equal(reportRows.sharedDetail[1].at(-1), 18.16);
+assert.equal(reportRows.sharedMonthly[0].includes("שורות ללא שיוך"), false);
+assert.equal(reportRows.sharedMonthly[1].at(-1), 19.661);
+assert.equal(reportRows.overview[2].at(-1), 19.661);
+assert.equal(reportRows.overview[4].at(-1), 18.16);
+console.log("Monthly unit and dual-column report checks passed");
