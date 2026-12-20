@@ -9,11 +9,11 @@ export function TorahLogo({ size, title = "כתבי דעת" }: {
   const dimension = SIZE[size];
   const screenLogo = size === "mobile" || size === "welcome";
   return (
-    <div className="inline-flex shrink-0 select-none flex-col items-center gap-0.5">
+    <div className="inline-flex shrink-0 select-none flex-col items-center">
       <Image
         src="/kitvei-daat-original.png"
         width={dimension}
-        height={dimension}
+        height={Math.round(dimension * 333 / 420)}
         alt={title}
         priority={screenLogo}
         className={size === "welcome" ? "pearl-logo" : screenLogo ? "object-contain" : "logo-float object-contain"}

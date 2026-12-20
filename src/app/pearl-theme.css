@@ -161,7 +161,7 @@
 
 .pearl-theme .pearl-logo {
   width: clamp(124px, 17vh, 178px);
-  height: clamp(124px, 17vh, 178px);
+  height: auto;
   object-fit: contain;
 }
 
