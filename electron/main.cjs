@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, net: electronNet } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, net: electronNet } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
@@ -8,6 +8,7 @@ const { randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const execFileAsync = promisify(execFile);
 const { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady } = require("./portable-update.cjs");
+const { isNedarimPaymentUrl, openNedarimPayment } = require("./nedarim-payment.cjs");
 const portableUpdateReadyFile = process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 
@@ -517,13 +518,10 @@ function createWindow(url) {
   // Firebase Auth פותח תחילה about:blank ואז מנווט לחלון ההזדהות.
   // חסימת about:blank משאירה חלון לבן או מונעת מהחלון להתחלף למסך Google.
   mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
-    const destination = URL.canParse(target) ? new URL(target) : null;
-    if (destination?.origin === "https://www.matara.pro" &&
-        destination.pathname === "/nedarimplus/online/" &&
-        destination.searchParams.get("mosad") === "7001004") {
-      void shell.openExternal(destination.href).catch((error) => {
-        writeDiagnosticLog("warn", "unit-topup.open.failed", { error });
-        dialog.showErrorBox("הטענת יחידות", "לא ניתן לפתוח את נדרים פלוס בדפדפן.");
+    if (isNedarimPaymentUrl(target)) {
+      void openNedarimPayment(mainWindow, target).catch(() => {
+        writeDiagnosticLog("warn", "unit-topup.open.failed", {});
+        dialog.showErrorBox("הטענת יחידות", "לא ניתן לטעון את נדרים פלוס בחלון התשלום.");
       });
       return { action: "deny" };
     }
