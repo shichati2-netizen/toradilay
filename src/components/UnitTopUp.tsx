@@ -18,7 +18,12 @@ export function UnitTopUp({ onClose }: { onClose: () => void }) {
 
   return (
     <ScanModal title="הטענת יחידות נוספות" onClose={onClose}>
-      <form className="mt-5 space-y-4" onSubmit={(event) => {
+      <ul className="mt-4 list-disc space-y-1.5 rounded-xl border border-white/15 px-4 py-3 ps-7 text-sm leading-relaxed">
+        <li>אפשר להטעין <strong>יחידות שלמות בלבד</strong>.</li>
+        <li>היתרה תתעדכן כעבור זמן מה, לאחר קליטת התשלום.</li>
+        <li><strong>תשלום במזומן</strong> אפשרי בתיבת אוצר החכמה. הכניסו את הכסף יחד עם פתק ובו שם הבחור.</li>
+      </ul>
+      <form className="mt-4 space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (!valid) return;
         const url = new URL("https://www.matara.pro/nedarimplus/online/");
