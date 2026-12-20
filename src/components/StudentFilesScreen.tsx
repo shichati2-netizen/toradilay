@@ -158,6 +158,7 @@ export function StudentFilesScreen({
 }) {
   const [proofreadPrint, setProofreadPrint] = useState<TranscriptionDriveFile | null>(null);
   const [characterCounts, setCharacterCounts] = useState<Record<string, number>>({});
+  const [quotaRefreshRevision, setQuotaRefreshRevision] = useState(0);
   const [timeLeft, setTimeLeft] = useState(autoLogoutSeconds);
   const [actionMenu, setActionMenu] = useState<
     { kind: "scan"; anchor: HTMLButtonElement } |
@@ -268,7 +269,7 @@ export function StudentFilesScreen({
                   : "מסמכי Word וקובצי PDF של כתב היד · " + handwritingDocuments.length + " מסמכים"}
               {source === "local" && <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200"><Database className="h-3 w-3" /> מכונן מקומי</span>}
             </p>
-            <StudentUsageQuota studentId={studentId} submitting={submittingScan} />
+            <StudentUsageQuota studentId={studentId} submitting={submittingScan} refreshRevision={quotaRefreshRevision} />
           </div>
         </div>
 
@@ -283,7 +284,10 @@ export function StudentFilesScreen({
               <Mic className="h-4 w-4" /><span>העלה לתמלול טלפוני</span>
             </FxButton>
           )}
-          <FxButton variant="ghost" onClick={onRefresh} disabled={busy} aria-busy={refreshing} className="h-12 px-4 text-sm">
+          <FxButton variant="ghost" onClick={() => {
+            onRefresh();
+            setQuotaRefreshRevision((revision) => revision + 1);
+          }} disabled={busy} aria-busy={refreshing} className="h-12 px-4 text-sm">
             <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
             <span>{refreshing ? "מרענן מסמכים…" : "רענן מסמכים"}</span>
           </FxButton>

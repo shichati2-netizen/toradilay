@@ -13,7 +13,7 @@ const percentLabel = (percent: number | null) => percent === null
   ? "—"
   : numbers.format(Math.floor(percent * 100) / 100) + "%";
 
-export function StudentUsageQuota({ studentId, submitting }: { studentId: string; submitting: boolean }) {
+export function StudentUsageQuota({ studentId, submitting, refreshRevision }: { studentId: string; submitting: boolean; refreshRevision: number }) {
   const [quota, setQuota] = useState<StudentQuota | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [dismissedSummary, setDismissedSummary] = useState(false);
@@ -51,7 +51,7 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
       if (!controller.signal.aborted) setUnavailable(true);
     });
     return () => controller.abort();
-  }, [studentId, submitting]);
+  }, [studentId, submitting, refreshRevision]);
 
   function dismiss() {
     setDismissedSummary(true);
