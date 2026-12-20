@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { scanPreviewBounds } from "@/lib/client/scan-preview-edge";
-import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Maximize2, Minus, Plus, RotateCcw, RotateCw, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, Loader2, Maximize2, Minus, Plus, RotateCcw, RotateCw, X } from "lucide-react";
 import type { ScanPageSelection, TranscriptionDriveFile } from "@/lib/types";
 import { ScanModal } from "./ScanModal";
 
@@ -172,6 +172,18 @@ export function ScannerPageReview({
     return () => { cancelled = true; };
   }, [files, studentId]);
 
+  const rotatePage = (key: string, degrees: -90 | 90) => {
+    setPages((current) => current.map((page) => page.key === key
+      ? { ...page, rotation: ((page.rotation ?? 0) + degrees + 360) % 360 }
+      : page));
+  };
+
+  const openPreview = (key: string) => {
+    setZoom(100);
+    setPreviewKey(key);
+    zoomViewport.current?.scrollTo(0, 0);
+  };
+
   const move = (index: number, delta: -1 | 1) => {
     setPages((current) => {
       const target = index + delta;
@@ -217,7 +229,7 @@ export function ScannerPageReview({
                     <span className="text-sm font-bold text-white">עמוד {index + 1}</span>
                     <span className="max-w-[65%] truncate text-xs text-slate-400" title={page.fileName}>{page.fileName} · מקור {page.pageNumber}</span>
                   </div>
-                  <button type="button" onClick={() => { setZoom(100); setPreviewKey(page.key); }} aria-label={"פתח עמוד " + (index + 1) + " בגדול"} aria-haspopup="dialog"
+                  <button type="button" onClick={() => openPreview(page.key)} aria-label={"פתח עמוד " + (index + 1) + " בגדול"} aria-haspopup="dialog"
                     className="relative block w-full overflow-hidden bg-slate-950">
                     <ScanPageImage page={page} label={"תצוגת עמוד " + (index + 1)} />
                     <span className="absolute bottom-2 left-2 rounded-lg bg-slate-900/80 p-2 text-white"><Maximize2 className="h-4 w-4" /></span>
@@ -228,7 +240,7 @@ export function ScannerPageReview({
                       <button type="button" onClick={() => move(index, 1)} disabled={index === pages.length - 1} aria-label="הזז למטה" className="rounded-lg bg-white/10 p-2 text-white disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <button type="button" title="סובב 90 מעלות ימינה" aria-label="סובב עמוד ימינה" onClick={() => setPages((current) => current.map((item) => item.key === page.key ? { ...item, rotation: ((item.rotation ?? 0) + 90) % 360 } : item))} className="rounded-lg bg-white/10 p-2 text-white"><RotateCw className="h-4 w-4" /></button>
+                      <button type="button" title="סובב 90 מעלות ימינה" aria-label="סובב עמוד ימינה" onClick={() => rotatePage(page.key, 90)} className="rounded-lg bg-white/10 p-2 text-white"><RotateCw className="h-4 w-4" /></button>
                       <button type="button" onClick={() => setPages((current) => current.filter((item) => item.key !== page.key))} className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"><X className="h-4 w-4" /> הסר</button>
                     </div>
                   </div>
@@ -272,15 +284,29 @@ export function ScannerPageReview({
         </footer>
       </section>
       {previewPage && (
-        <ScanModal title={"עמוד " + (previewIndex + 1)} fullScreen onClose={() => setPreviewKey(null)} actions={
-          <div dir="ltr" role="group" aria-label="גודל התצוגה" className="flex items-center gap-1 rounded-lg bg-white/10 p-1">
-            <button type="button" className="rounded p-1.5 hover:bg-white/15 disabled:opacity-30" aria-label="הקטן" disabled={zoom <= 100} onClick={() => changeZoom(-25)}><Minus className="h-4 w-4" /></button>
-            <button type="button" className="rounded p-1.5 hover:bg-white/15" aria-label="אפס לתצוגה הרגילה" onClick={() => setZoom(100)}><RotateCcw className="h-4 w-4" /></button>
-            <button type="button" className="rounded p-1.5 hover:bg-white/15 disabled:opacity-30" aria-label="הגדל" disabled={zoom >= 300} onClick={() => changeZoom(25)}><Plus className="h-4 w-4" /></button>
-          </div>
+        <ScanModal title={`עמוד ${previewIndex + 1} מתוך ${pages.length}`} announceTitle fullScreen onClose={() => setPreviewKey(null)} actions={
+          <>
+            <div dir="ltr" role="group" aria-label="סיבוב עמוד" className="flex items-center gap-1 rounded-lg bg-white/10 p-1">
+              <button type="button" className="rounded p-1.5 hover:bg-white/15" aria-label="סובב עמוד שמאלה" title="סובב עמוד שמאלה" onClick={() => rotatePage(previewPage.key, -90)}><RotateCcw className="h-4 w-4" /></button>
+              <button type="button" className="rounded p-1.5 hover:bg-white/15" aria-label="סובב עמוד ימינה" title="סובב עמוד ימינה" onClick={() => rotatePage(previewPage.key, 90)}><RotateCw className="h-4 w-4" /></button>
+            </div>
+            <div dir="ltr" role="group" aria-label="גודל התצוגה" className="flex items-center gap-1 rounded-lg bg-white/10 p-1">
+              <button type="button" className="rounded p-1.5 hover:bg-white/15 disabled:opacity-30" aria-label="הקטן" disabled={zoom <= 100} onClick={() => changeZoom(-25)}><Minus className="h-4 w-4" /></button>
+              <button type="button" className="rounded p-1.5 hover:bg-white/15" aria-label="אפס לתצוגה הרגילה" onClick={() => setZoom(100)}><RotateCcw className="h-4 w-4" /></button>
+              <button type="button" className="rounded p-1.5 hover:bg-white/15 disabled:opacity-30" aria-label="הגדל" disabled={zoom >= 300} onClick={() => changeZoom(25)}><Plus className="h-4 w-4" /></button>
+            </div>
+          </>
         }>
-          <div ref={zoomViewport} className="mt-3 flex min-h-0 flex-1 overflow-auto [container-type:size]">
-            <ScanPageImage key={previewPage.key} page={previewPage} enlarged zoom={zoom} label={"תצוגה מוגדלת של עמוד " + (previewIndex + 1)} />
+          <div className="mt-3 grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+            <button type="button" aria-label="לעמוד הקודם" title="לעמוד הקודם" disabled={previewIndex === 0}
+              onClick={() => openPreview(pages[previewIndex - 1].key)}
+              className="rounded-xl bg-white/10 p-2 hover:bg-white/20 disabled:opacity-30 sm:p-3"><ArrowRight className="h-6 w-6" /></button>
+            <div ref={zoomViewport} className="flex h-full min-h-0 overflow-auto [container-type:size]">
+              <ScanPageImage key={previewPage.key} page={previewPage} enlarged zoom={zoom} label={"תצוגה מוגדלת של עמוד " + (previewIndex + 1)} />
+            </div>
+            <button type="button" aria-label="לעמוד הבא" title="לעמוד הבא" disabled={previewIndex === pages.length - 1}
+              onClick={() => openPreview(pages[previewIndex + 1].key)}
+              className="rounded-xl bg-white/10 p-2 hover:bg-white/20 disabled:opacity-30 sm:p-3"><ArrowLeft className="h-6 w-6" /></button>
           </div>
         </ScanModal>
       )}

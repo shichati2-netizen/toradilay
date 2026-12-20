@@ -73,6 +73,7 @@ export interface KioskConfig {
   scannerDisplayNames: Record<string, string>;
   scannerNewEnabled: boolean;
   scannerProofreadEnabled: boolean;
+  scannerFastMode: boolean;
   /** רישום תלמידים חדשים לגיליון Google Sheets מתוך העמדה */
   studentLoginRestricted: boolean;
   /** מזהה גיליון Google Sheets לרישום תלמידים */

@@ -373,6 +373,8 @@ export function AdminPanel({
                         displayNames={draft.scannerDisplayNames}
                         newScanEnabled={draft.scannerNewEnabled}
                         proofreadScanEnabled={draft.scannerProofreadEnabled}
+                        fastMode={draft.scannerFastMode}
+                        onFastModeChange={(scannerFastMode) => update({ scannerFastMode })}
                         onNewScanChange={(scannerNewEnabled) => update({ scannerNewEnabled })}
                         onProofreadScanChange={(scannerProofreadEnabled) => update({ scannerProofreadEnabled })}
                         onChange={(scannerDeviceIds) => update({ scannerDeviceIds })}

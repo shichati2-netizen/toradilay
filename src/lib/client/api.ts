@@ -28,11 +28,11 @@ export async function lookupStudentByName(firstName: string, lastName: string): 
   }
 }
 
-export async function searchStudent(studentId: string): Promise<SearchResponse> {
+export async function searchStudent(studentId: string, { fresh = false } = {}): Promise<SearchResponse> {
   const res = await fetch("/api/drive/search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ studentId }),
+    body: JSON.stringify({ studentId, fresh }),
   });
   try {
     return await json<SearchResponse>(res);

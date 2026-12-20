@@ -40,7 +40,7 @@ type DesktopBridge = {
   installPortableUpdate?: (pin: string) => Promise<{ ok: boolean; version?: string; error?: string }>;
   onPortableUpdateStatus?: (listener: (status: PortableUpdateStatus) => void) => () => void;
   listScanners: () => Promise<{ ok: boolean; devices: ScannerDevice[]; error?: string }>;
-  scanWithScanner: (payload: { deviceId: string; duplex: boolean; scale: number; compatibilityMode?: boolean }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; code?: "no-paper"; error?: string }>;
+  scanWithScanner: (payload: { deviceId: string; duplex: boolean; scale: number; compatibilityMode?: boolean; fastMode?: boolean }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; code?: "no-paper"; error?: string }>;
 };
 declare global {
   interface Window { toradeliaDesktop?: DesktopBridge }
@@ -50,6 +50,7 @@ export function ScannerHardwareDialog({
   title = "סריקה חדשה",
   preferredDeviceIds,
   displayNames,
+  fastMode,
   onClose,
   onScanned,
   onBusyChange,
@@ -57,6 +58,7 @@ export function ScannerHardwareDialog({
   title?: string;
   preferredDeviceIds: string[];
   displayNames: Record<string, string>;
+  fastMode: boolean;
   onClose: () => void;
   onScanned: (pages: DesktopScannerPage[], requestId: string) => Promise<void>;
   onBusyChange: (busy: boolean) => void;
@@ -119,7 +121,7 @@ export function ScannerHardwareDialog({
     try {
       let currentBatch = batch;
       if (!currentBatch) {
-        const result = await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale, compatibilityMode });
+        const result = await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale, compatibilityMode, fastMode });
         if (result?.code === "no-paper" || (result?.ok && !result.files.length)) {
           setNoPaper(true);
           return;

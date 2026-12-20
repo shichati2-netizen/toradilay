@@ -14,8 +14,10 @@ export const maxDuration = 60;
 
 export async function POST(req: Request) {
   let studentId = "";
+  let fresh = false;
   try {
-    const body = (await req.json()) as { studentId?: string };
+    const body = (await req.json()) as { studentId?: string; fresh?: boolean };
+    fresh = body.fresh === true;
     studentId = String(body.studentId ?? "").replace(/\D/g, "");
   } catch {
     /* handled below */
@@ -78,11 +80,17 @@ export async function POST(req: Request) {
   }
 
   // 1. חיפוש ב-Google Drive: קודם ת.ז., ואז השם שנשמר בקובץ המקומי.
-  const root = await scrapeFolder(cfg.rootFolderId);
+  const root = await scrapeFolder(cfg.rootFolderId, { fresh });
   const match = matchStudentFolder(root.folders, studentId, studentName);
 
   if (match) {
-    const sub = await scrapeFolder(match.id);
+    const sub = await scrapeFolder(match.id, { fresh });
+    if (!sub.ok) {
+      return Response.json({
+        found: false, error: "DRIVE_UNREACHABLE",
+        message: sub.authError || "לא ניתן לטעון את הקבצים מתיקיית הדרייב.",
+      } satisfies SearchResponse, { status: 502 });
+    }
     const files = sub.files.map(toKioskFile);
     await logActivity({
       type: "search",

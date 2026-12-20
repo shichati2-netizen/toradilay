@@ -6,13 +6,15 @@ import type { ScannerDevice } from "../ScannerHardwareDialog";
 import { SectionCard } from "./ui";
 
 export function ScannerTab({
-  selectedIds, displayNames, newScanEnabled, proofreadScanEnabled,
+  selectedIds, displayNames, newScanEnabled, proofreadScanEnabled, fastMode, onFastModeChange,
   onChange, onDisplayNamesChange, onNewScanChange, onProofreadScanChange,
 }: {
   selectedIds: string[];
   displayNames: Record<string, string>;
   newScanEnabled: boolean;
   proofreadScanEnabled: boolean;
+  fastMode: boolean;
+  onFastModeChange: (enabled: boolean) => void;
   onNewScanChange: (enabled: boolean) => void;
   onProofreadScanChange: (enabled: boolean) => void;
   onChange: (ids: string[]) => void;
@@ -63,6 +65,15 @@ export function ScannerTab({
           </label>
           <p className="text-xs text-slate-400">אפשרות מושבתת נשארת גלויה בתפריט הסריקה של התלמיד.</p>
         </fieldset>
+        <label className="block space-y-1 rounded-lg border border-white/10 px-3 py-2 text-sm text-white">
+          <span className="flex items-center gap-2">
+            <input type="checkbox" checked={fastMode} onChange={(event) => onFastModeChange(event.target.checked)} className="accent-amber-400" />
+            סריקה מהירה — תמונות קלות יותר
+          </span>
+          <span className="block text-xs text-slate-400">
+            מקטין תמונות גדולות כדי לקצר את העיבוד והטעינה למסך. מומלץ להשאיר כבוי כשנדרשת חדות מרבית.
+          </span>
+        </label>
         <button type="button" disabled={loading} onClick={() => setRefresh((revision) => revision + 1)}
           className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm text-white disabled:opacity-50">
           <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} /> {loading ? "מאתר סורקים…" : "רענן סורקים"}

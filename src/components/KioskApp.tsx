@@ -7,7 +7,7 @@ import type { CSSProperties } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CheckCircle2, Loader2, RotateCcw } from "lucide-react";
-import type { KioskConfig, KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
+import type { KioskConfig, KioskFile, KioskFolder, SearchResponse, TranscriptionDriveFile } from "@/lib/types";
 import { FxProvider, effectClasses, fireConfetti } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
 import { applyLiquidGlassRefraction } from "@/lib/client/liquid-glass";
@@ -172,6 +172,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const [source, setSource] = useState<"drive" | "local" | undefined>();
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
+  const [refreshingDocuments, setRefreshingDocuments] = useState(false);
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
   const [scanBlocked, setScanBlocked] = useState(false);
   const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
@@ -509,6 +510,53 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
     }
   }, [addToast, config.scannerProofreadEnabled, studentId, scanBlocked, checkScanAccess]);
 
+  const handleRefreshDocuments = useCallback(async () => {
+    if (refreshingDocuments) return;
+    const session = scanSession.current;
+    setRefreshingDocuments(true);
+    try {
+      const [audio, handwriting, requests] = await Promise.all([
+        audioAccessAllowed ? searchStudent(studentId, { fresh: true }).catch((): SearchResponse => ({
+          found: false, error: "NETWORK", message: "לא ניתן לבדוק את תיקיית התמלול הקולי.",
+        })) : null,
+        handwritingAccessAllowed ? fetchHandwritingFolderApi(studentId, { freshMapping: true }) : null,
+        audioAccessAllowed ? fetchTranscriptionStatus(studentId) : [],
+      ]);
+      if (session !== scanSession.current) return;
+
+      if (audio?.found && audio.folder) {
+        setFolder(audio.folder);
+        setFiles(audio.files ?? []);
+        setSource(audio.source);
+      } else if (audio?.error === "FOLDER_NOT_FOUND") {
+        setFolder({ id: "student:" + studentId, name: studentName });
+        setFiles([]);
+        setSource(undefined);
+      }
+      setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
+
+      if (handwriting) {
+        if (handwriting.needsAssociation) setHandwritingAssociationOpen(true);
+        if (!handwriting.error && !handwriting.quotaExceeded) {
+          setHandwritingFiles(handwriting.files ?? []);
+          if (handwriting.studentName) setStudentName(handwriting.studentName);
+        }
+        if (!handwriting.quotaExceeded) {
+          setHandwritingError(handwriting.error || (handwriting.folderMissing
+            ? handwriting.message || "תיקיית כתב היד של התלמיד עדיין לא נמצאה."
+            : null));
+        }
+      }
+
+      const error = audio && !audio.found && audio.error !== "FOLDER_NOT_FOUND"
+        ? audio.message || "לא ניתן לבדוק את תיקיית התמלול הקולי."
+        : handwriting?.error;
+      if (error) addToast({ type: "error", title: "רענון המסמכים לא הושלם", message: error });
+    } finally {
+      if (session === scanSession.current) setRefreshingDocuments(false);
+    }
+  }, [addToast, audioAccessAllowed, handwritingAccessAllowed, refreshingDocuments, studentId, studentName]);
+
   const handleOpenHandwriting = useCallback(async () => {
     setHandwritingLoading(true);
     setHandwritingError(null);
@@ -553,6 +601,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const handleBack = useCallback(() => {
     const wasSending = activeScanSend.current === scanSession.current;
     scanSession.current++;
+    setRefreshingDocuments(false);
     setSubmittingScan(false);
     setScanSubmitError(null);
     setScanSendingInBackground(false);
@@ -832,7 +881,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const glassRadius = 5 + (effects.glassShape / 100) * 19;
   const gel = effects.glassGel / 100;
   const busy =
-    printingWritingInstructions || printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
+    refreshingDocuments || printingWritingInstructions || printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
 
   return (
     <FxProvider effects={effects}>
@@ -878,6 +927,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
             onClose={() => setScannerDialogOpen(false)}
             preferredDeviceIds={config.scannerDeviceIds}
             displayNames={config.scannerDisplayNames}
+            fastMode={config.scannerFastMode}
             onScanned={handleScannedPages}
             onBusyChange={setScannerBusy}
           />
@@ -953,6 +1003,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                     isCopyingAll={isCopyingAll}
                     onBack={handleBack}
                     onPrint={handlePrint}
+                    onRefresh={handleRefreshDocuments}
+                    refreshing={refreshingDocuments}
                     onPrintWritingInstructions={handlePrintWritingInstructions}
                     printingWritingInstructions={printingWritingInstructions}
                     onCopy={handleCopy}

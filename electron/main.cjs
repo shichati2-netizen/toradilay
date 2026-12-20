@@ -326,6 +326,7 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
     const deviceId = String(payload?.deviceId || "").slice(0, 512);
     const duplex = payload?.duplex === true;
     const compatibilityMode = payload?.compatibilityMode === true;
+    const fastMode = payload?.fastMode === true;
     const scale = Number(payload?.scale);
     if (!deviceId) throw new Error("יש לבחור סורק.");
     if (!Number.isInteger(scale) || scale < 50 || scale > 200) throw new Error("אחוז ההגדלה חייב להיות בין 50 ל-200.");
@@ -334,7 +335,7 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
     const result = await runWiaScript([
       "-Action", "scan", "-DeviceId", deviceId, "-OutputDirectory", outputDirectory,
       "-Duplex", duplex ? "true" : "false", "-Scale", String(scale),
-      "-CompatibilityMode", compatibilityMode ? "true" : "false"
+      "-CompatibilityMode", compatibilityMode ? "true" : "false", "-FastMode", fastMode ? "true" : "false"
     ], 15 * 60 * 1000);
     const files = [];
     let totalBytes = 0;
@@ -347,7 +348,7 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
       files.push({ name: path.basename(filePath), mimeType: "image/jpeg", base64: fs.readFileSync(filePath).toString("base64") });
     }
     if (!files.length) throw new Error("לא ניתן לקרוא את העמודים שהתקבלו מהסורק.");
-    writeDiagnosticLog("info", "scanner.scan.completed", { pageCount: files.length, totalBytes, duplex, scale, compatibilityMode });
+    writeDiagnosticLog("info", "scanner.scan.completed", { pageCount: files.length, totalBytes, duplex, scale, compatibilityMode, fastMode });
     return { ok: true, files, pageCount: files.length };
   } catch (error) {
     if (error?.code === "no-paper") return { ok: false, files: [], code: "no-paper", error: error.message };

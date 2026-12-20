@@ -4,7 +4,8 @@
   [string]$OutputDirectory = "",
   [string]$Duplex = "false",
   [int]$Scale = 100,
-  [ValidateSet("true","false")][string]$CompatibilityMode = "false"
+  [ValidateSet("true","false")][string]$CompatibilityMode = "false",
+  [ValidateSet("true","false")][string]$FastMode = "false"
 )
 $ErrorActionPreference = "Stop"
 # The Electron process reads the scanner JSON as UTF-8.
@@ -36,7 +37,10 @@ function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 10
     if ($ScalePercent -eq 100 -and $angle -ne 0 -and -not [ScanDeskew]::CanRotateAtFullSize($bitmap, $angle)) {
       $angle = 0
     }
-    if ($ScalePercent -eq 100 -and $angle -eq 0) {
+    $resize = if ($FastMode -eq "true") {
+      [Math]::Min(1.0, 1800.0 / [Math]::Max($bitmap.Width, $bitmap.Height))
+    } else { 1.0 }
+    if ($ScalePercent -eq 100 -and $angle -eq 0 -and $resize -eq 1) {
       if ($bitmap.RawFormat.Guid -eq [System.Drawing.Imaging.ImageFormat]::Jpeg.Guid) {
         Copy-Item -LiteralPath $Source -Destination $Target
       } else {
@@ -44,19 +48,21 @@ function Save-ScanJpeg([string]$Source, [string]$Target, [int]$ScalePercent = 10
       }
       return
     }
-    $canvas = [System.Drawing.Bitmap]::new($bitmap.Width, $bitmap.Height)
+    $canvasWidth = [Math]::Max(1, [int][Math]::Round($bitmap.Width * $resize))
+    $canvasHeight = [Math]::Max(1, [int][Math]::Round($bitmap.Height * $resize))
+    $canvas = [System.Drawing.Bitmap]::new($canvasWidth, $canvasHeight)
     try {
       if ($bitmap.HorizontalResolution -gt 0 -and $bitmap.VerticalResolution -gt 0) {
-        $canvas.SetResolution($bitmap.HorizontalResolution, $bitmap.VerticalResolution)
+        $canvas.SetResolution($bitmap.HorizontalResolution * $resize, $bitmap.VerticalResolution * $resize)
       }
       $graphics = [System.Drawing.Graphics]::FromImage($canvas)
       try {
         $graphics.Clear([System.Drawing.Color]::White)
         $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
         $factor = $ScalePercent / 100.0
-        $width = [single]($bitmap.Width * $factor)
-        $height = [single]($bitmap.Height * $factor)
-        $graphics.TranslateTransform($bitmap.Width / 2.0, $bitmap.Height / 2.0)
+        $width = [single]($canvasWidth * $factor)
+        $height = [single]($canvasHeight * $factor)
+        $graphics.TranslateTransform($canvasWidth / 2.0, $canvasHeight / 2.0)
         $graphics.RotateTransform(-$angle)
         $graphics.DrawImage($bitmap, [System.Drawing.RectangleF]::new(-$width / 2, -$height / 2, $width, $height))
       } finally { $graphics.Dispose() }

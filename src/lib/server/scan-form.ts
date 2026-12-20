@@ -72,20 +72,20 @@ export async function appendScanFormPage(pdf: PDFDocument, fields: ScanFormField
   const font = await pdf.embedFont(fontBytes, { subset: true });
 
   // Coordinates measured from the supplied A4 scan form (595 × 842 pt).
-  drawRtlFit(coverPage, font, fields.studentName, 540, 620, 475, 17);
-  drawRtlFit(coverPage, font, fields.documentName, 540, 458, 220, 15);
+  drawRtlFit(coverPage, font, fields.studentName, 542, 620, 480, 17);
+  drawRtlFit(coverPage, font, fields.documentName, 542, 461, 225, 15);
 
   const id = fields.studentId.replace(/\D/g, "");
   if (!/^\d{9}$/.test(id)) throw new Error("מספר הזהות בטופס הסריקה אינו תקין.");
-  const rightmostCellCenter = 535;
-  const cellSpacing = 35.2;
+  const rightmostCellCenter = 535.2;
+  const cellSpacing = 35.4;
   const digitSize = 16;
   for (let index = 0; index < id.length; index += 1) {
     const digit = id[index];
     const width = font.widthOfTextAtSize(digit, digitSize);
     coverPage.drawText(digit, {
       x: rightmostCellCenter - (id.length - 1 - index) * cellSpacing - width / 2,
-      y: 535,
+      y: 538,
       size: digitSize,
       font,
       color: rgb(0.08, 0.08, 0.08),

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, CheckCircle2, Clock, Download, FileText, Folder, FolderOpen, Loader2,
-  LogOut, Mic, PenLine, Timer, Usb, Database, Printer
+  LogOut, Mic, PenLine, Timer, Usb, Database, Printer, RefreshCw
 } from "lucide-react";
 import type { KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
 import { groupHandwritingDocuments, isHandwritingPdf } from "@/lib/handwriting-documents";
@@ -94,6 +94,8 @@ export function StudentFilesScreen({
   onBack,
   onPrint,
   onPrintWritingInstructions,
+  onRefresh,
+  refreshing,
   printingWritingInstructions,
   onCopy,
   onCopyAll,
@@ -143,6 +145,8 @@ export function StudentFilesScreen({
   onBack: () => void;
   onPrint: (f: KioskFile) => void;
   onPrintWritingInstructions: () => void;
+  onRefresh: () => void;
+  refreshing: boolean;
   printingWritingInstructions: boolean;
   onCopy: (f: KioskFile) => void;
   onCopyAll: () => void;
@@ -279,6 +283,10 @@ export function StudentFilesScreen({
               <Mic className="h-4 w-4" /><span>העלה לתמלול טלפוני</span>
             </FxButton>
           )}
+          <FxButton variant="ghost" onClick={onRefresh} disabled={busy} aria-busy={refreshing} className="h-12 px-4 text-sm">
+            <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+            <span>{refreshing ? "מרענן מסמכים…" : "רענן מסמכים"}</span>
+          </FxButton>
           <FxButton variant="gold" onClick={onPrintWritingInstructions} disabled={busy} className="h-12 px-4 text-sm">
             {printingWritingInstructions ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
             <span>הדפס הוראות כתיבה</span>
@@ -287,7 +295,7 @@ export function StudentFilesScreen({
             <FxButton variant="emerald" onClick={(event) => {
               const anchor = event.currentTarget;
               setActionMenu((current) => current?.anchor === anchor ? null : { kind: "scan", anchor });
-            }} className="h-12 px-4 text-sm" disabled={scanBlocked || submittingScan} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
+            }} className="h-12 px-4 text-sm" disabled={scanBlocked || submittingScan || refreshing} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
               {scanBlocked ? (
                 <span className="flex flex-col items-center leading-tight">
                   <span>חשבונך נחסם</span>
@@ -336,7 +344,7 @@ export function StudentFilesScreen({
             <ArrowLeft className="h-5 w-5 shrink-0 text-slate-500 transition group-hover:-translate-x-1 group-hover:text-sky-200" />
           </button>
 
-          {handwritingAccessAllowed && <button type="button" onClick={openHandwriting} className="panel group flex min-h-48 items-center gap-5 rounded-3xl p-6 text-right transition hover:-translate-y-1 hover:border-rose-300/40 hover:bg-rose-300/[0.06]">
+          {handwritingAccessAllowed && <button type="button" onClick={openHandwriting} disabled={refreshing} className="panel group flex min-h-48 items-center gap-5 rounded-3xl p-6 text-right transition hover:-translate-y-1 hover:border-rose-300/40 hover:bg-rose-300/[0.06]">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-rose-300/20 bg-rose-400/10 text-rose-300"><Folder className="h-10 w-10 transition group-hover:scale-110" /></div>
             <div className="min-w-0 flex-1">
               <h3 className="text-xl font-black text-white">תמלול כתבי יד</h3>
