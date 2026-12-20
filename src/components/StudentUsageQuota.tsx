@@ -92,7 +92,6 @@ export function StudentUsageQuota({ studentId, submitting }: { studentId: string
             <p>נוצלו {units(used)} מתוך {units(limit)} {unit}</p>
             <p>נותרו {units(remaining)} {unit}</p>
             <p>אחוז ניצול <b dir="ltr">{label}</b></p>
-            {quota.usageNote && <p className="text-xs text-slate-300">{quota.usageNote}</p>}
             {reached && <p role="alert" className="font-bold text-red-300">אפשר להמשיך לשלוח. מנהל המערכת יקבל התראה על החריגה אם הוגדרו נמענים.</p>}
             {topUpButton}
           </div>
