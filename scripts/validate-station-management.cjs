@@ -11,6 +11,7 @@ async function validate() {
     getProperty: key => properties[key],
     setProperty: (key, value) => { properties[key] = value; },
     setProperties: values => Object.assign(properties, values),
+    deleteProperty: key => delete properties[key],
   };
   const context = vm.createContext({
     PropertiesService: { getScriptProperties: () => props },
@@ -40,6 +41,21 @@ async function validate() {
   assert.equal(summary.stations[0].version, "1.0.657-1");
   assert.ok(summary.stations[0].lastSeen);
   assert.equal(send("stations-status", { token: "bad" }).ok, false);
+  const id = summary.stations[0].id;
+  const heartbeat = { id, name: "Station A", version: "1.0.657-1", state: "available", revision: first.revision };
+  assert.equal(send("stations-rename", { id, name: "עמדת ספרייה" }).ok, false);
+  assert.equal(send("stations-rename", { key, id, name: "עמדת ספרייה" }).ok, true);
+  send("stations-heartbeat", heartbeat);
+  assert.equal(send("stations-status").stations[0].name, "עמדת ספרייה");
+  assert.equal(send("stations-rename", { key, id, name: "" }).ok, true);
+  assert.equal(send("stations-status").stations[0].name, "Station A");
+  assert.equal(send("stations-delete", { id }).ok, false);
+  assert.equal(send("stations-delete", { key, id }).ok, true);
+  assert.equal(send("stations-delete", { key, id }).ok, true);
+  assert.equal(send("stations-heartbeat", heartbeat).targetVersion, "");
+  assert.equal(send("stations-status").stations.length, 0);
+  assert.equal(send("stations-rename", { key, id, name: "עמדה" }).ok, false);
+
 
   const name = `Kinyan-Daat-Windows-v${targetVersion}.zip`;
   const tag = `portable-windows-v${targetVersion}`;

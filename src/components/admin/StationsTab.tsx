@@ -14,6 +14,9 @@ export function StationsTab({ pin }: { pin: string }) {
   const [summary, setSummary] = useState<StationsSummary>();
   const [latest, setLatest] = useState<string | null>(null);
   const [key, setKey] = useState("");
+  const [change, setChange] = useState<{ action: "rename" | "delete"; id: string; currentName: string }>();
+  const [name, setName] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -82,6 +85,31 @@ export function StationsTab({ pin }: { pin: string }) {
     }
   }
 
+  async function saveStationChange() {
+    if (!change || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const details = change.action === "rename" ? { name: name.trim() } : { confirmPin };
+      const response = await fetch("/api/stations", {
+        method: "PUT",
+        headers: { ...managementHeaders(pin), "Content-Type": "application/json" },
+        body: JSON.stringify({ action: change.action, id: change.id, ...details }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "עדכון העמדה נכשל.");
+      setChange(undefined);
+      setNotice(change.action === "rename" ? "שם העמדה עודכן לכל העמדות." : "העמדה הוסרה מהניהול המרכזי.");
+      setRefresh(value => value + 1);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "עדכון העמדה נכשל.");
+    } finally {
+      setConfirmPin("");
+      setBusy(false);
+    }
+  }
+
   async function checkRelease() {
     setBusy(true);
     setError("");
@@ -132,11 +160,37 @@ export function StationsTab({ pin }: { pin: string }) {
           </div>
         )}
         <p className="text-sm">גרסה שאושרה להפצה: {summary.targetVersion || "טרם אושרה גרסה"}</p>
+        {change && (
+          <form className="space-y-2 rounded-xl border border-white/15 p-3"
+            onSubmit={event => { event.preventDefault(); void saveStationChange(); }}>
+            <p className="font-bold">{change.action === "rename" ? "שינוי שם לעמדה" : "מחיקת עמדה מהניהול המרכזי"} · {change.currentName}</p>
+            {change.action === "rename" ? (
+              <label className="grid gap-1 text-sm">
+                שם העמדה
+                <input className={inputClass} maxLength={80} value={name}
+                  onChange={event => setName(event.target.value)} placeholder="השאר ריק לשימוש בשם המחשב" />
+              </label>
+            ) : (
+              <label className="grid gap-1 text-sm">
+                הזן שוב את קוד הניהול
+                <input className={inputClass} type="password" inputMode="numeric" autoComplete="off"
+                  required value={confirmPin} onChange={event => setConfirmPin(event.target.value)} />
+              </label>
+            )}
+            <div className="flex gap-2">
+              <button type="submit" className={button} disabled={busy}>{change.action === "rename" ? "שמור שם" : "אשר מחיקה"}</button>
+              <button type="button" className={button} disabled={busy} onClick={() => {
+                setChange(undefined);
+                setConfirmPin("");
+              }}>ביטול</button>
+            </div>
+          </form>
+        )}
         {stations.length ? (
           <div className="overflow-x-auto rounded-xl border border-white/15">
             <table className="w-full min-w-[32rem] text-right text-sm">
               <thead className="bg-white/10">
-                <tr>{["עמדה", "גרסה מותקנת", "מצב", "סנכרון הגדרות", "דיווח אחרון"].map(title => (
+                <tr>{["עמדה", "גרסה מותקנת", "מצב", "סנכרון הגדרות", "דיווח אחרון", ...(summary.canPublish ? ["פעולות"] : [])].map(title => (
                   <th key={title} scope="col" className="px-3 py-2">{title}</th>
                 ))}</tr>
               </thead>
@@ -150,6 +204,23 @@ export function StationsTab({ pin }: { pin: string }) {
                     <td className="px-3 py-2">{stale ? "אין דיווח עדכני" : labels[station.state]}</td>
                     <td className="px-3 py-2">{station.revision === summary.revision ? "מעודכן" : "ממתין לסנכרון"}</td>
                     <td className="whitespace-nowrap px-3 py-2">{format.format(lastSeen)}</td>
+                    {summary.canPublish && <td className="px-3 py-2">
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className={button} disabled={busy} onClick={() => {
+                          setError("");
+                          setNotice("");
+                          setName(station.name);
+                          setConfirmPin("");
+                          setChange({ action: "rename", id: station.id, currentName: station.name || "עמדה" });
+                        }}>שנה שם</button>
+                        <button type="button" className={button} disabled={busy} onClick={() => {
+                          setError("");
+                          setNotice("");
+                          setConfirmPin("");
+                          setChange({ action: "delete", id: station.id, currentName: station.name || "עמדה" });
+                        }}>מחק עמדה</button>
+                      </div>
+                    </td>}
                   </tr>;
                 })}
               </tbody>

@@ -328,7 +328,7 @@ export function AdminPanel({
                 )}
                 <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                   {/* תפריט צד */}
-                  <nav className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-2.5 md:w-56 md:flex-col md:overflow-visible md:border-b-0 md:border-l md:p-3">
+                  <nav aria-label="לשוניות הגדרות" className="flex min-h-0 shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-2.5 md:w-56 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:overscroll-y-contain md:border-b-0 md:border-l md:p-3">
                     {(station ? STATION_TABS : TABS).map((t) => (
                       <button
                         key={t.id}
@@ -345,7 +345,7 @@ export function AdminPanel({
                         }`}
                       >
                         <t.icon className={`h-[18px] w-[18px] ${tab === t.id ? "text-gold-400" : "text-slate-400"}`} />
-                        <span className="whitespace-nowrap">{station && t.id === "stats" ? "נתוני שימוש" : t.label}</span>
+                        <span className="whitespace-nowrap md:whitespace-normal">{station && t.id === "stats" ? "נתוני שימוש" : t.label}</span>
                         {t.id === "google" && googleEmail && (
                           <span className="ms-auto h-2 w-2 rounded-full bg-emerald-400" title={`מחובר: ${googleEmail}`} />
                         )}

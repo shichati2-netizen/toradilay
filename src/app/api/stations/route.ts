@@ -34,6 +34,25 @@ export async function PUT(req: Request) {
     }
     const key = getStationPublisherKey();
     if (!key) return Response.json({ error: "יש לחבר את העמדה לניהול המרכזי." }, { status: 403 });
+    if (body?.action === "delete") {
+      if (typeof body.confirmPin !== "string" || !body.confirmPin.trim() ||
+          typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id)) {
+        return Response.json({ error: "יש לבחור עמדה ולהזין את קוד הניהול." }, { status: 400 });
+      }
+      const confirmation = await checkAdmin(body.confirmPin);
+      if (!confirmation.ok) return Response.json({ error: confirmation.error }, { status: confirmation.status });
+      await stationRequest("stations-delete", { key, id: body.id });
+      return Response.json({ ok: true });
+    }
+    if (body?.action === "rename") {
+      const name = typeof body.name === "string" ? body.name.trim() : null;
+      if (typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id) ||
+          name === null || name.length > 80 || /[\p{Cc}\p{Cf}]/u.test(name)) {
+        return Response.json({ error: "שם העמדה אינו תקין. אפשר להזין עד 80 תווים." }, { status: 400 });
+      }
+      await stationRequest("stations-rename", { key, id: body.id, name });
+      return Response.json({ ok: true });
+    }
     if (body?.action === "publish-settings") {
       await stationRequest("stations-publish", { key, settings: await currentSharedSettings() });
       return Response.json({ ok: true });

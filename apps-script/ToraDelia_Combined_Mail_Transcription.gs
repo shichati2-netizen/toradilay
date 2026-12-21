@@ -739,7 +739,7 @@ function doPost(e) {
     }
   }
 
-  if (body && ['stations-heartbeat', 'stations-status', 'stations-verify', 'stations-publish'].includes(body.action)) {
+  if (body && ['stations-heartbeat', 'stations-status', 'stations-verify', 'stations-publish', 'stations-rename', 'stations-delete'].includes(body.action)) {
     return kdStationManagement_(body);
   }
   if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients',
@@ -1512,6 +1512,8 @@ function handleDirectScannerUpload_(body) {
 }
 
 const KD_STATION_STATUS_PREFIX = 'KD_STATION_STATUS:';
+const KD_STATION_NAME_PREFIX = 'KD_STATION_NAME:';
+const KD_STATION_REMOVED_PREFIX = 'KD_STATION_REMOVED:';
 const KD_STATION_SETTING_PREFIX = 'KD_STATION_SETTING:';
 const KD_STATION_TARGET = 'KD_STATION_TARGET_VERSION';
 const KD_STATION_REVISION = 'KD_STATION_SETTINGS_REVISION';
@@ -1525,7 +1527,7 @@ function kdStationManagement_(body) {
   const props = PropertiesService.getScriptProperties();
   try {
     if (!isAuthorizedTranscriptionToken_(body.token)) throw new Error('מפתח החיבור אינו תקין.');
-    if (body.action === 'stations-verify' || body.action === 'stations-publish') {
+    if (body.action === 'stations-verify' || body.action === 'stations-publish' || body.action === 'stations-rename' || body.action === 'stations-delete') {
       const key = props.getProperty(KD_STATION_PUBLISH_KEY);
       if (!key || key.length < 32 || key === body.token || key !== body.key) {
         throw new Error('מפתח ניהול העמדות אינו תקין. יש להגדיר מפתח נפרד ב־Apps Script.');
@@ -1539,15 +1541,47 @@ function kdStationManagement_(body) {
       const target = values[KD_STATION_TARGET] || '';
       const revision = Number(values[KD_STATION_REVISION]) || 0;
       if (body.action === 'stations-status') {
-        const stations = Object.entries(values).filter(([key]) => key.startsWith(KD_STATION_STATUS_PREFIX))
-          .map(([, value]) => JSON.parse(value));
+        const stations = Object.entries(values).filter(([key]) => key.startsWith(KD_STATION_STATUS_PREFIX) &&
+            !values[KD_STATION_REMOVED_PREFIX + key.slice(KD_STATION_STATUS_PREFIX.length)])
+          .map(([, value]) => {
+            const station = JSON.parse(value);
+            const name = values[KD_STATION_NAME_PREFIX + station.id];
+            return { ...station, name: name || station.name };
+          });
         return respond({ targetVersion: target, revision: revision, stations: stations });
+      }
+      if (body.action === 'stations-delete') {
+        const id = typeof body.id === 'string' ? body.id : '';
+        if (!/^[a-f0-9-]{36}$/.test(id) ||
+            !(values[KD_STATION_STATUS_PREFIX + id] || values[KD_STATION_REMOVED_PREFIX + id])) {
+          throw new Error('העמדה לא נמצאה. רענן את הרשימה ונסה שוב.');
+        }
+        props.setProperty(KD_STATION_REMOVED_PREFIX + id, new Date().toISOString());
+        props.deleteProperty(KD_STATION_STATUS_PREFIX + id);
+        props.deleteProperty(KD_STATION_NAME_PREFIX + id);
+        return respond({});
+      }
+      if (body.action === 'stations-rename') {
+        const id = typeof body.id === 'string' ? body.id : '';
+        const name = typeof body.name === 'string' ? body.name.trim() : null;
+        if (!/^[a-f0-9-]{36}$/.test(id) || !values[KD_STATION_STATUS_PREFIX + id] || values[KD_STATION_REMOVED_PREFIX + id]) {
+          throw new Error('העמדה לא נמצאה. רענן את הרשימה ונסה שוב.');
+        }
+        if (name === null || name.length > 80 || /[\p{Cc}\p{Cf}]/u.test(name)) {
+          throw new Error('שם העמדה אינו תקין. אפשר להזין עד 80 תווים.');
+        }
+        if (name) props.setProperty(KD_STATION_NAME_PREFIX + id, name);
+        else props.deleteProperty(KD_STATION_NAME_PREFIX + id);
+        return respond({});
       }
       if (body.action === 'stations-heartbeat') {
         const id = String(body.id || '');
         if (!/^[a-f0-9-]{36}$/.test(id) || !KD_STATION_VERSION.test(body.version) ||
             !['available', 'busy', 'updating', 'failed'].includes(body.state)) {
           throw new Error('דיווח העמדה אינו תקין.');
+        }
+        if (values[KD_STATION_REMOVED_PREFIX + id]) {
+          return respond({ targetVersion: '', revision: 0, settings: {} });
         }
         props.setProperty(KD_STATION_STATUS_PREFIX + id, JSON.stringify({
           id: id, name: String(body.name || '').slice(0, 80), version: body.version,
