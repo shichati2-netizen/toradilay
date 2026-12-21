@@ -20,6 +20,8 @@ const KD_QUOTA_MAIL = 'יומן התראות מכסה';
 const KD_QUOTA_OVERRIDES = 'מכסות אישיות לפי חודש';
 const KD_QUOTA_EDIT = 'KD_QUOTA_EDIT_';
 const KD_QUOTA_FORM_CONFIG = 'KD_QUOTA_FORM_CONFIG';
+const KD_QUOTA_REPLACEMENT_FORM = 'KD_QUOTA_REPLACEMENT_FORM';
+const KD_QUOTA_PREVIOUS_FORM = 'KD_QUOTA_PREVIOUS_FORM:';
 const KD_QUOTA_FORM_EDIT = 'KD_QUOTA_FORM_EDIT_';
 const KD_QUOTA_PENDING = 'KD_QUOTA_ACCEPTED_';
 const KD_CHARACTERS_PER_UNIT = 1000;
@@ -1480,39 +1482,25 @@ function kdTryQuotaMail_(props, master, settings) {
 }
 
 function installKitveiDaatQuotaForm() {
+  return kdPrepareQuotaForm_(KD_QUOTA_FORM_CONFIG, 'כתבי דעת – עדכון מכסה אישית');
+}
+
+function prepareKitveiDaatReplacementQuotaForm() {
+  return kdPrepareQuotaForm_(KD_QUOTA_REPLACEMENT_FORM, 'כתבי דעת – עדכון מכסה אישית (טופס חדש)');
+}
+
+function kdPrepareQuotaForm_(property, title) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const props = PropertiesService.getScriptProperties();
-    const config = JSON.parse(props.getProperty(KD_QUOTA_FORM_CONFIG) || '{}');
-    const form = config.id ? FormApp.openById(config.id) : FormApp.create('כתבי דעת – עדכון מכסה אישית', false);
+    const config = JSON.parse(props.getProperty(property) || '{}');
+    const form = config.id ? FormApp.openById(config.id) : FormApp.create(title, false);
     config.id = form.getId();
-    props.setProperty(KD_QUOTA_FORM_CONFIG, JSON.stringify(config));
-
-    form.setDescription('פתחו את הטופס מהקישור במייל החריגה. קוד העדכון ממולא מראש ותקף לשמירה אחת בחודש הנוכחי.')
-      .setAllowResponseEdits(false).setCollectEmail(false).setPublishingSummary(false)
-      .setConfirmationMessage('הבקשה נקלטה לבדיקה. המכסה תעודכן אם הקוד תקף והמכסה טרם השתנתה.');
-    const fields = [
-      { key: 'codeId', title: 'קוד עדכון', pattern: '^[a-fA-F0-9]{64}$', help: 'יש להשתמש בקוד שמולא מראש מהקישור במייל.' },
-      { key: 'unitsId', title: 'מכסה חודשית חדשה ביחידות', pattern: '^\\d+(?:\\.\\d{1,3})?$', help: 'הזינו מכסה כוללת ביחידות, למשל 10.5. יחידה אחת היא 1,000 תווים.' }
-    ];
-    const items = form.getItems(FormApp.ItemType.TEXT);
-    fields.forEach(function(field) {
-      const existing = items.find(function(item) {
-        return item.getId() === config[field.key] || item.getTitle() === field.title;
-      });
-      const item = existing ? existing.asTextItem() : form.addTextItem();
-      item.setTitle(field.title).setHelpText(field.help).setRequired(true)
-        .setValidation(FormApp.createTextValidation().setHelpText(field.help).requireTextMatchesPattern(field.pattern).build());
-      config[field.key] = item.getId();
-    });
-    const handler = 'applyKitveiDaatQuotaFormResponse';
-    if (!ScriptApp.getProjectTriggers().some(function(trigger) {
-      return trigger.getHandlerFunction() === handler && trigger.getTriggerSourceId() === config.id;
-    })) {
-      ScriptApp.newTrigger(handler).forForm(form).onFormSubmit().create();
-    }
-    props.setProperty(KD_QUOTA_FORM_CONFIG, JSON.stringify(config));
+    // Save the ID first so a retry reuses the draft if a later step fails.
+    props.setProperty(property, JSON.stringify(config));
+    kdConfigureQuotaForm_(form, config);
+    props.setProperty(property, JSON.stringify(config));
     Logger.log('פתח את הטופס לעריכה ופרסם אותו לנמעני ההתראות: ' + form.getEditUrl());
     return form.getEditUrl();
   } finally {
@@ -1520,13 +1508,72 @@ function installKitveiDaatQuotaForm() {
   }
 }
 
+function kdConfigureQuotaForm_(form, config) {
+  form.setDescription('פתחו את הטופס מהקישור במייל החריגה. קוד העדכון ממולא מראש ותקף לשמירה אחת בחודש הנוכחי.')
+    .setAllowResponseEdits(false).setCollectEmail(false).setPublishingSummary(false)
+    .setConfirmationMessage('הבקשה נקלטה לבדיקה. המכסה תעודכן אם הקוד תקף והמכסה טרם השתנתה.');
+  const fields = [
+    { key: 'codeId', title: 'קוד עדכון', pattern: '^[a-fA-F0-9]{64}$', help: 'יש להשתמש בקוד שמולא מראש מהקישור במייל.' },
+    { key: 'unitsId', title: 'מכסה חודשית חדשה ביחידות', pattern: '^\\d+(?:\\.\\d{1,3})?$', help: 'הזינו מכסה כוללת ביחידות, למשל 10.5. יחידה אחת היא 1,000 תווים.' }
+  ];
+  const items = form.getItems(FormApp.ItemType.TEXT);
+  fields.forEach(function(field) {
+    const existing = items.find(function(item) {
+      return item.getId() === config[field.key] || item.getTitle() === field.title;
+    });
+    const item = existing ? existing.asTextItem() : form.addTextItem();
+    item.setTitle(field.title).setHelpText(field.help).setRequired(true)
+      .setValidation(FormApp.createTextValidation().setHelpText(field.help).requireTextMatchesPattern(field.pattern).build());
+    config[field.key] = item.getId();
+  });
+  const handler = 'applyKitveiDaatQuotaFormResponse';
+  if (!ScriptApp.getProjectTriggers().some(function(trigger) {
+    return trigger.getHandlerFunction() === handler && trigger.getTriggerSourceId() === config.id;
+  })) {
+    ScriptApp.newTrigger(handler).forForm(form).onFormSubmit().create();
+  }
+}
+
+function activateKitveiDaatReplacementQuotaForm() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const config = JSON.parse(props.getProperty(KD_QUOTA_REPLACEMENT_FORM) || '{}');
+    if (!config.id) throw new Error('יש להריץ קודם את prepareKitveiDaatReplacementQuotaForm.');
+    const replacement = kdOpenPublishedQuotaForm_(config);
+    if (!replacement) throw new Error('פרסם את הטופס החדש וודא שהוא מקבל תשובות, ואז הרץ שוב.');
+    if (!ScriptApp.getProjectTriggers().some(trigger =>
+      trigger.getHandlerFunction() === 'applyKitveiDaatQuotaFormResponse' && trigger.getTriggerSourceId() === config.id)) {
+      throw new Error('טריגר הטופס חסר. הרץ את פונקציית ההכנה מחשבון מנהל הטופס.');
+    }
+
+    const active = JSON.parse(props.getProperty(KD_QUOTA_FORM_CONFIG) || '{}');
+    const updates = { [KD_QUOTA_FORM_CONFIG]: JSON.stringify(config) };
+    if (active.id && active.id !== config.id) {
+      updates[KD_QUOTA_PREVIOUS_FORM + active.id] = JSON.stringify(active);
+    }
+    props.setProperties(updates);
+    props.deleteProperty(KD_QUOTA_REPLACEMENT_FORM);
+    Logger.log('הטופס החדש חובר למיילים חדשים: ' + replacement.form.getPublishedUrl());
+    return replacement.form.getPublishedUrl();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function kdOpenPublishedQuotaForm_(config) {
+  if (!config.id || !Number.isInteger(config.codeId) || !Number.isInteger(config.unitsId)) return null;
+  const form = FormApp.openById(config.id);
+  if ((form.supportsAdvancedResponderPermissions() && !form.isPublished()) || !form.isAcceptingResponses()) return null;
+  form.getItemById(config.unitsId).asTextItem();
+  return { form: form, code: form.getItemById(config.codeId).asTextItem() };
+}
+
 function kdQuotaFormForMail_(props) {
   try {
     const config = JSON.parse(props.getProperty(KD_QUOTA_FORM_CONFIG) || '{}');
-    if (!config.id || !Number.isInteger(config.codeId) || !Number.isInteger(config.unitsId)) return null;
-    const form = FormApp.openById(config.id);
-    if ((form.supportsAdvancedResponderPermissions() && !form.isPublished()) || !form.isAcceptingResponses()) return null;
-    return { form: form, code: form.getItemById(config.codeId).asTextItem() };
+    return kdOpenPublishedQuotaForm_(config);
   } catch (error) {
     console.error('Kitvei Daat quota form:', error.message);
     return null;
@@ -1539,8 +1586,10 @@ function applyKitveiDaatQuotaFormResponse(event) {
   lock.waitLock(30000);
   try {
     const props = PropertiesService.getScriptProperties();
-    const config = JSON.parse(props.getProperty(KD_QUOTA_FORM_CONFIG) || '{}');
-    if (event.source.getId() !== config.id) return;
+    const formId = event.source.getId();
+    const active = JSON.parse(props.getProperty(KD_QUOTA_FORM_CONFIG) || '{}');
+    const config = active.id === formId ? active : JSON.parse(props.getProperty(KD_QUOTA_PREVIOUS_FORM + formId) || '{}');
+    if (config.id !== formId) return;
     const responses = new Map(event.response.getItemResponses().map(function(answer) {
       return [answer.getItem().getId(), String(answer.getResponse()).trim()];
     }));
