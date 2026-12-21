@@ -9,7 +9,7 @@ type AdminData = { settings?: QuotaSettings; reportId?: string | null; settingsU
 
 async function adminRequest(req: Request, action: string, payload: Record<string, unknown> = {}) {
   const station = req.headers.has("x-station-pin");
-  const stationAllowed = ["quota-config", "quota-search", "quota-set-student", "quota-alerts", "quota-link-student"].includes(action);
+  const stationAllowed = ["quota-config", "quota-search", "quota-set-student", "quota-alerts", "quota-link-student", "quota-accounts-journal"].includes(action);
   if (station && !stationAllowed) {
     return Response.json({ error: "פעולה זו זמינה בניהול המלא בלבד." }, { status: 403 });
   }
@@ -23,7 +23,8 @@ async function adminRequest(req: Request, action: string, payload: Record<string
       const { enabled, usageBasis, monthLabel } = settings;
       return Response.json({ settings: { enabled, usageBasis, monthLabel } });
     }
-    if ((action === "quota-alerts" && (!result || !("overages" in result))) ||
+    if ((action === "quota-accounts-journal" && (!result || !("entries" in result))) ||
+        (action === "quota-alerts" && (!result || !("overages" in result))) ||
         (["quota-link-student", "quota-reset-credits"].includes(action) && (!result || !("synced" in result)))) {
       return Response.json({ error: setupError }, { status: 503 });
     }
@@ -34,7 +35,17 @@ async function adminRequest(req: Request, action: string, payload: Record<string
 }
 
 export function GET(req: Request) {
-  return adminRequest(req, new URL(req.url).searchParams.get("view") === "alerts" ? "quota-alerts" : "quota-config");
+  const params = new URL(req.url).searchParams;
+  if (params.get("view") === "accounts-journal") {
+    const month = params.get("month") || "";
+    const offset = Number(params.get("offset") ?? 0);
+    if ((month && !/^5\d{3}-(0[1-9]|1[0-3])$/.test(month)) ||
+        !Number.isSafeInteger(offset) || offset < 0) {
+      return Response.json({ error: "פרטי תקופת היומן אינם תקינים." }, { status: 400 });
+    }
+    return adminRequest(req, "quota-accounts-journal", { month, offset });
+  }
+  return adminRequest(req, params.get("view") === "alerts" ? "quota-alerts" : "quota-config");
 }
 
 export async function PUT(req: Request) {

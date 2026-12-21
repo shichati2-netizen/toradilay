@@ -582,6 +582,7 @@ function processTranscriptionReplies() {
       ' -label:"' + TRANSCRIPTION_CONFIG.LABEL_UNSUPPORTED + '"';
 
     const threads = getAllThreads(query);
+    const journalProperties = PropertiesService.getScriptProperties();
     const parentFolder = DriveApp.getFolderById(PARENT_FOLDER_ID);
     let saved = 0;
     let missingId = 0;
@@ -614,7 +615,7 @@ function processTranscriptionReplies() {
           includeAttachments: true
         }) || [];
 
-        attachments.forEach(function(attachment) {
+        attachments.forEach(function(attachment, index) {
           const originalName = String(attachment.getName() || '').trim();
           const extensionMatch = originalName.match(/\.([^.]+)$/);
           const extension = extensionMatch ? extensionMatch[1].toLowerCase() : '';
@@ -648,6 +649,9 @@ function processTranscriptionReplies() {
             const suffix = suffixMatch && suffixMatch[1] ? suffixMatch[1] : '';
             const targetName = studentId + suffix + '.' + extension;
             saveTranscriptionResult_(destinationFolder, attachment, targetName);
+            kdQueueAccountEvent_(journalProperties, 'received-' + message.getId() + '-' + index, 'received', {
+              studentId: studentId, detail: 'קובץ תמלול נשמר בתיקיית התלמיד'
+            });
 
             if (requestId && savedNamesByRequest[requestId].indexOf(targetName) === -1) {
               savedNamesByRequest[requestId].push(targetName);
@@ -736,7 +740,7 @@ function doPost(e) {
   }
 
   if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients',
-      'quota-alerts', 'quota-link-student', 'quota-reset-credits'].includes(body.action)) {
+      'quota-alerts', 'quota-link-student', 'quota-reset-credits', 'quota-accounts-journal'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
   if (body && body.action === 'scan-check') {
@@ -1060,6 +1064,10 @@ function handleTranscriptionSend_(body, archiveScan) {
       stage = 'record-sent';
       const sentAt = new Date().toISOString();
       properties.setProperty(sentKey, archiveScan ? JSON.stringify({ recipient: recipient, sentAt: sentAt }) : sentAt);
+      kdQueueAccountEvent_(properties, 'sent-' + requestId, 'sent', {
+        studentId: studentId,
+        detail: kind === 'audio' ? 'תמלול קולי' : purpose === 'proofread' ? 'סריקת הגהה' : 'סריקה לתמלול'
+      }, sentAt);
       if (kind === 'handwriting' && purpose) {
         try {
           kdQueueAcceptedSubmission_(properties, requestId, studentId);

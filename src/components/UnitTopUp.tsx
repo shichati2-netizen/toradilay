@@ -27,11 +27,12 @@ export function UnitTopUp({ onClose }: { onClose: () => void }) {
         event.preventDefault();
         if (!valid) return;
         const url = new URL("https://www.matara.pro/nedarimplus/online/");
+        // Nedarim displays plus signs literally in the payment description.
         url.search = new URLSearchParams({
           mosad: "7001004", OnlyNormal: "1", Amount: total.toFixed(2), AmountLock: "1",
           Payment: "1", PaymentLock: "1", groupelock: "1",
           groupe: "תשלום עבור סריקות - כתבי דעת (1.8 על כל 1000 תווים) התשלום בכפולות של 1.8",
-        }).toString();
+        }).toString().replaceAll("+", "%20");
         window.open(url.href, "_blank", "noopener,noreferrer");
       }}>
         <label className="block space-y-2 text-sm font-bold">

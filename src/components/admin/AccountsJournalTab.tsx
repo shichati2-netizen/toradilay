@@ -1,0 +1,153 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { managementHeaders } from "@/lib/client/api";
+import { inputClass } from "./ui";
+
+const actions = {
+  sent: "שליחה לתמלול",
+  received: "קליטת תוצאת תמלול",
+  purchase: "רישום רכישת קרדיטים",
+  quota: "עדכון מכסה אישית",
+  settings: "עדכון הגדרות מכסה",
+  reset: "איפוס שימוש",
+};
+
+type Journal = {
+  month: string;
+  months: { key: string; label: string }[];
+  summary: { sent: number; received: number; creditPurchases: number; credits: number; quotaChanges: number; unitsAdded: number; resets: number };
+  total: number;
+  entries: {
+    id: string; at: string; kind: keyof typeof actions; studentId: string; detail: string;
+    credits: number | null; units: number | null;
+  }[];
+};
+
+const pageSize = 50;
+const number = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
+const date = new Intl.DateTimeFormat("he-IL", {
+  timeZone: "Asia/Jerusalem", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+});
+const button = "rounded-lg border border-white/15 px-3 py-2 text-sm font-bold hover:bg-white/10 disabled:opacity-40";
+
+export function AccountsJournalTab({ pin, station }: { pin: string; station: boolean }) {
+  const [result, setResult] = useState<Journal | null>(null);
+  const [month, setMonth] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [version, setVersion] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({ view: "accounts-journal", month, offset: String(offset) });
+    fetch(`/api/usage-quotas?${params}`, {
+      headers: managementHeaders(pin, station), cache: "no-store", signal: controller.signal,
+    }).then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "טעינת היומן נכשלה.");
+      if (!controller.signal.aborted) setResult(data as Journal);
+    }).catch((failure: unknown) => {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "טעינת היומן נכשלה.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [pin, station, month, offset, version]);
+
+  function startLoading() {
+    setError("");
+    setLoading(true);
+  }
+
+  const summary = result?.summary;
+  const totals = summary ? [
+    ["שליחות לתמלול", summary.sent],
+    ["קובצי תמלול שהתקבלו", summary.received],
+    ["רישומי רכישה ועדכון", summary.creditPurchases],
+    ["שינוי בקרדיטים שנרכשו", summary.credits],
+    ["יחידות שנוספו למכסות", summary.unitsAdded],
+    ["שינויי מכסות", summary.quotaChanges],
+    ["איפוסי שימוש", summary.resets],
+  ] as const : [];
+
+  return (
+    <section className="space-y-4" aria-busy={loading}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-black">יומן חשבונות</h3>
+          <p className="text-sm text-slate-400">פעולות שנרשמו מאז הפעלת היומן. נתוני חיוב ויתרת קרדיטים מופיעים בדוח המכסות.</p>
+        </div>
+        <div className="flex items-end gap-2">
+          {result && (
+            <label className="grid gap-1 text-sm">
+              חודש עברי
+              <select className={inputClass} value={month || result.month} disabled={loading} onChange={(event) => {
+                startLoading();
+                setMonth(event.target.value);
+                setOffset(0);
+              }}>
+                {result.months.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+          )}
+          <button className={button} type="button" disabled={loading} onClick={() => {
+            startLoading();
+            setOffset(0);
+            setVersion((current) => current + 1);
+          }}>רענן</button>
+        </div>
+      </div>
+
+      {loading && <p role="status" className="text-sm">טוען את יומן החשבונות…</p>}
+      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+      {result && !loading && !error && <>
+        <dl className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
+          {totals.map(([label, total]) => (
+            <div key={label} className="rounded-xl border border-white/15 px-3 py-2">
+              <dt className="text-xs text-slate-400">{label}</dt>
+              <dd className="mt-1 text-lg font-black tabular-nums">{number.format(total)}</dd>
+            </div>
+          ))}
+        </dl>
+        {!result.entries.length ? <p className="text-sm">אין פעולות מתועדות בחודש זה.</p> : (
+          <div className="overflow-x-auto rounded-xl border border-white/15">
+            <table className="w-full min-w-[40rem] text-right text-sm">
+              <thead className="bg-white/10">
+                <tr>{["מועד", "פעולה", "תעודת זהות", "פירוט", "קרדיטים", "יחידות"].map((label) => (
+                  <th className="whitespace-nowrap px-3 py-2" key={label} scope="col">{label}</th>
+                ))}</tr>
+              </thead>
+              <tbody className="divide-y divide-white/10">
+                {result.entries.map((entry) => (
+                  <tr key={entry.id}>
+                    <td className="whitespace-nowrap px-3 py-2">{date.format(new Date(entry.at))}</td>
+                    <td className="px-3 py-2 font-bold">{actions[entry.kind]}</td>
+                    <td className="px-3 py-2 tabular-nums">{entry.studentId || "—"}</td>
+                    <td className="px-3 py-2">{entry.detail}</td>
+                    <td className="px-3 py-2 tabular-nums">{entry.credits === null ? "—" : number.format(entry.credits)}</td>
+                    <td className="px-3 py-2 tabular-nums">{entry.units === null ? "—" : number.format(entry.units)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {result.total > pageSize && (
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <button type="button" className={button} disabled={offset === 0} onClick={() => {
+              startLoading();
+              setOffset(offset - pageSize);
+            }}>הקודם</button>
+            <span>{offset + 1}–{offset + result.entries.length} מתוך {result.total}</span>
+            <button type="button" className={button} disabled={offset + pageSize >= result.total} onClick={() => {
+              startLoading();
+              setOffset(offset + pageSize);
+            }}>הבא</button>
+          </div>
+        )}
+      </>}
+    </section>
+  );
+}

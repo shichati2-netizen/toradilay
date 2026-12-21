@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
   Bell,
+  BookOpen,
   Check,
   Cloud,
   Delete,
@@ -26,6 +27,7 @@ import {
   fetchRegistrationStatus,
   saveSettings,
 } from "@/lib/client/api";
+import { AccountsJournalTab } from "./AccountsJournalTab";
 import { RegistrationTab } from "./RegistrationTab";
 import { useFx } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
@@ -45,7 +47,7 @@ import { UiCopyTab } from "./UiCopyTab";
 import { SettingsSaveContext, type BackgroundSettingsSave } from "./settings-save";
 import type { ToastItem } from "../Toasts";
 
-type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts" | "ui-copy";
+type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts" | "ui-copy" | "accounts-journal";
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "effects", label: "אפקטים ועיצוב", icon: Sparkles },
@@ -55,6 +57,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "transcription", label: "תמלול קולי וכתבי יד", icon: Mic },
   { id: "scanner", label: "סורקים", icon: ScanLine },
   { id: "quotas", label: "מכסות שימוש", icon: BarChart3 },
+  { id: "accounts-journal", label: "יומן חשבונות", icon: BookOpen },
   { id: "general", label: "כללי ומיתוג", icon: Settings2 },
   { id: "stats", label: "סטטיסטיקה ויומן", icon: BarChart3 },
   { id: "ui-copy", label: "נוסחי התוכנה", icon: FileSpreadsheet },
@@ -62,7 +65,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
 ];
 
 const STATION_TABS = [
-  ...TABS.filter(({ id }) => id === "registration" || id === "quotas" || id === "stats"),
+  ...TABS.filter(({ id }) => ["registration", "quotas", "accounts-journal", "stats"].includes(id)),
   { id: "alerts" as const, label: "התראות", icon: Bell },
 ];
 
@@ -382,6 +385,7 @@ export function AdminPanel({
                       />
                     )}
                     {tab === "quotas" && pin && <QuotaTab pin={pin} station={station} />}
+                    {tab === "accounts-journal" && pin && <AccountsJournalTab pin={pin} station={station} />}
                     {!station && tab === "general" && (
                       <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} newStationPin={newStationPin} setNewStationPin={setNewStationPin} />
                     )}
