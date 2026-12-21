@@ -2021,7 +2021,9 @@ function installKitveiDaatUsageQuotaTrigger() {
   }
 }
 
-const KD_ACCOUNTS_JOURNAL = 'יומן חשבונות';
+const KD_ACCOUNTS_JOURNAL = 'יומן פעולות';
+const KD_ACCOUNTS_PREVIOUS_JOURNAL = 'יומן חשבונות';
+const KD_ACCOUNTS_NAME_HEADER = 'שם תלמיד';
 const KD_ACCOUNTS_PENDING = 'KD_ACCOUNTS_EVENT:';
 
 // Queue events from both the mail sender and the quota manager. Only readers holding
@@ -2036,15 +2038,44 @@ function kdQueueAccountEvent_(props, id, kind, details, at) {
   }
 }
 
+function kdJournalStudentNames_(master) {
+  const mapping = master.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB);
+  const names = new Map();
+  if (!mapping || mapping.getLastRow() < 2) return names;
+  mapping.getRange(2, 1, mapping.getLastRow() - 1, 2).getDisplayValues().forEach(([rawId, rawName]) => {
+    const id = kdQuotaMappingId_(rawId);
+    const name = String(rawName).trim();
+    if (id && name && !names.has(id)) names.set(id, name);
+  });
+  return names;
+}
+
 function kdFlushAccountsJournal_(props, master) {
   const pending = Object.entries(props.getProperties()).filter(([key]) => key.startsWith(KD_ACCOUNTS_PENDING));
-  if (!pending.length) return;
-  const sheet = master.getSheetByName(KD_ACCOUNTS_JOURNAL) || master.insertSheet(KD_ACCOUNTS_JOURNAL);
-  if (!sheet.getLastRow()) {
+  let sheet = master.getSheetByName(KD_ACCOUNTS_JOURNAL);
+  if (!sheet) {
+    const previous = master.getSheetByName(KD_ACCOUNTS_PREVIOUS_JOURNAL);
+    if (previous) sheet = previous.setName(KD_ACCOUNTS_JOURNAL);
+    else if (pending.length) sheet = master.insertSheet(KD_ACCOUNTS_JOURNAL);
+  }
+  if (!sheet) return null;
+  if (sheet.getMaxColumns() < 8) sheet.insertColumnsAfter(sheet.getMaxColumns(), 8 - sheet.getMaxColumns());
+  const hasRows = sheet.getLastRow() > 0;
+  const needsNameColumn = hasRows && sheet.getRange('H1').getValue() !== KD_ACCOUNTS_NAME_HEADER;
+  if (!pending.length && !needsNameColumn) return sheet;
+  const names = kdJournalStudentNames_(master);
+  if (!hasRows) {
     sheet.setRightToLeft(true).setFrozenRows(1);
     sheet.getRange('A:E').setNumberFormat('@');
-    sheet.appendRow(['מזהה פעולה', 'תאריך ושעה', 'סוג פעולה', 'תעודת זהות', 'פירוט', 'קרדיטים', 'יחידות']);
+    sheet.getRange('H:H').setNumberFormat('@');
+    sheet.appendRow(['מזהה פעולה', 'תאריך ושעה', 'סוג פעולה', 'תעודת זהות', 'פירוט', 'קרדיטים', 'יחידות', KD_ACCOUNTS_NAME_HEADER]);
     sheet.hideColumns(1);
+  } else if (needsNameColumn) {
+    if (sheet.getLastColumn() >= 8) sheet.insertColumnBefore(8);
+    const existingIds = sheet.getLastRow() > 1 ? sheet.getRange(2, 4, sheet.getLastRow() - 1, 1).getDisplayValues() : [];
+    const values = [[KD_ACCOUNTS_NAME_HEADER], ...existingIds.map(([id]) => [kdSafeCell_(names.get(kdQuotaMappingId_(id)) || '')])];
+    sheet.getRange('H:H').setNumberFormat('@');
+    sheet.getRange(1, 8, values.length, 1).setValues(values);
   }
   const ids = new Set(sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().flat() : []);
   const rows = [];
@@ -2054,8 +2085,9 @@ function kdFlushAccountsJournal_(props, master) {
       const event = JSON.parse(value);
       const id = key.slice(KD_ACCOUNTS_PENDING.length);
       if (!ids.has(id)) {
-        rows.push([id, event.at, event.kind, event.studentId || '', kdSafeCell_(event.detail || ''),
-          event.credits ?? '', event.units ?? '']);
+        const studentId = kdQuotaMappingId_(event.studentId);
+        rows.push([id, event.at, event.kind, studentId, kdSafeCell_(event.detail || ''),
+          event.credits ?? '', event.units ?? '', kdSafeCell_(names.get(studentId) || '')]);
       }
       processed.push(key);
     } catch (error) {
@@ -2066,23 +2098,23 @@ function kdFlushAccountsJournal_(props, master) {
     const start = sheet.getLastRow() + 1;
     const end = start + rows.length - 1;
     if (end > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), end - sheet.getMaxRows());
-    sheet.getRange(start, 1, rows.length, 7).setValues(rows);
+    sheet.getRange(start, 1, rows.length, 8).setValues(rows);
     SpreadsheetApp.flush();
   }
   processed.forEach(key => props.deleteProperty(key));
+  return sheet;
 }
 
 function kdReadAccountsJournal_(props, master, requestedMonth, offset) {
-  kdFlushAccountsJournal_(props, master);
-  const sheet = master.getSheetByName(KD_ACCOUNTS_JOURNAL);
+  const sheet = kdFlushAccountsJournal_(props, master);
   const months = new Set([kdCurrentMonth_()]);
   const month = requestedMonth || kdCurrentMonth_();
   months.add(month);
-  const summary = { sent: 0, received: 0, creditPurchases: 0, credits: 0, quotaChanges: 0, unitsAdded: 0, resets: 0 };
+  const summary = { sent: 0, received: 0, creditPurchases: 0, credits: 0, quotaChanges: 0, unitsAdded: 0, resets: 0, providerJobs: 0, providerCredits: 0 };
   const entries = [];
   const rows = sheet && sheet.getLastRow() > 1
-    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getValues() : [];
-  rows.forEach(([id, at, kind, studentId, detail, credits, units]) => {
+    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues() : [];
+  rows.forEach(([id, at, kind, studentId, detail, credits, units, studentName]) => {
     const date = new Date(at);
     if (!Number.isFinite(date.getTime())) return;
     const eventMonth = kdHebrewMonthForDate_(Utilities.formatDate(date, 'Asia/Jerusalem', 'yyyy-MM-dd'));
@@ -2097,12 +2129,18 @@ function kdReadAccountsJournal_(props, master, requestedMonth, offset) {
     if (kind === 'quota' || kind === 'settings') summary.quotaChanges++;
     if (kind === 'quota' && units > 0) summary.unitsAdded += units;
     if (kind === 'reset') summary.resets++;
-    entries.push({ id: id, at: date.toISOString(), kind: kind, studentId: String(studentId), detail: String(detail),
+    if (kind === 'provider-charge' && typeof credits === 'number') {
+      summary.providerJobs++;
+      summary.providerCredits += credits;
+    }
+    entries.push({ id: id, at: date.toISOString(), kind: kind, studentId: String(studentId),
+      studentName: String(studentName || ''), detail: String(detail),
       credits: typeof credits === 'number' ? credits : null, units: typeof units === 'number' ? units : null });
   });
   entries.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   summary.credits = Math.round(summary.credits * 1000) / 1000;
   summary.unitsAdded = Math.round(summary.unitsAdded * 1000) / 1000;
+  summary.providerCredits = Math.round(summary.providerCredits * 1000) / 1000;
   return { month: month, months: [...months].sort().reverse().map(key => ({ key: key, label: kdMonthLabel_(key) })),
     summary: summary, total: entries.length, entries: entries.slice(offset, offset + 50) };
 }

@@ -58,7 +58,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "transcription", label: "תמלול קולי וכתבי יד", icon: Mic },
   { id: "scanner", label: "סורקים", icon: ScanLine },
   { id: "quotas", label: "מכסות שימוש", icon: BarChart3 },
-  { id: "accounts-journal", label: "יומן חשבונות", icon: BookOpen },
+  { id: "accounts-journal", label: "יומן פעולות", icon: BookOpen },
   { id: "general", label: "כללי ומיתוג", icon: Settings2 },
   { id: "stats", label: "סטטיסטיקה ויומן", icon: BarChart3 },
   { id: "ui-copy", label: "נוסחי התוכנה", icon: FileSpreadsheet },

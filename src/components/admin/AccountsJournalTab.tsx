@@ -11,15 +11,16 @@ const actions = {
   quota: "עדכון מכסה אישית",
   settings: "עדכון הגדרות מכסה",
   reset: "איפוס שימוש",
+  "provider-charge": "חיוב עבודה מספק התמלול",
 };
 
 type Journal = {
   month: string;
   months: { key: string; label: string }[];
-  summary: { sent: number; received: number; creditPurchases: number; credits: number; quotaChanges: number; unitsAdded: number; resets: number };
+  summary: { sent: number; received: number; creditPurchases: number; credits: number; quotaChanges: number; unitsAdded: number; resets: number; providerJobs?: number; providerCredits?: number };
   total: number;
   entries: {
-    id: string; at: string; kind: keyof typeof actions; studentId: string; detail: string;
+    id: string; at: string; kind: keyof typeof actions; studentId: string; studentName?: string; detail: string;
     credits: number | null; units: number | null;
   }[];
 };
@@ -70,13 +71,17 @@ export function AccountsJournalTab({ pin, station }: { pin: string; station: boo
     ["יחידות שנוספו למכסות", summary.unitsAdded],
     ["שינויי מכסות", summary.quotaChanges],
     ["איפוסי שימוש", summary.resets],
+    ...(summary.providerJobs ? [
+      ["עבודות שחויבו אצל הספק", summary.providerJobs],
+      ["קרדיטים שחויבו אצל הספק", summary.providerCredits ?? 0],
+    ] as const : []),
   ] as const : [];
 
   return (
     <section className="space-y-4" aria-busy={loading}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h3 className="text-lg font-black">יומן חשבונות</h3>
+          <h3 className="text-lg font-black">יומן פעולות</h3>
           <p className="text-sm text-slate-400">פעולות שנרשמו מאז הפעלת היומן. נתוני חיוב ויתרת קרדיטים מופיעים בדוח המכסות.</p>
         </div>
         <div className="flex items-end gap-2">
@@ -115,7 +120,7 @@ export function AccountsJournalTab({ pin, station }: { pin: string; station: boo
           <div className="overflow-x-auto rounded-xl border border-white/15">
             <table className="w-full min-w-[40rem] text-right text-sm">
               <thead className="bg-white/10">
-                <tr>{["מועד", "פעולה", "תעודת זהות", "פירוט", "קרדיטים", "יחידות"].map((label) => (
+                <tr>{["מועד", "פעולה", "שם תלמיד", "תעודת זהות", "פירוט", "קרדיטים", "יחידות"].map((label) => (
                   <th className="whitespace-nowrap px-3 py-2" key={label} scope="col">{label}</th>
                 ))}</tr>
               </thead>
@@ -124,6 +129,7 @@ export function AccountsJournalTab({ pin, station }: { pin: string; station: boo
                   <tr key={entry.id}>
                     <td className="whitespace-nowrap px-3 py-2">{date.format(new Date(entry.at))}</td>
                     <td className="px-3 py-2 font-bold">{actions[entry.kind]}</td>
+                    <td className="px-3 py-2">{entry.studentName || "—"}</td>
                     <td className="px-3 py-2 tabular-nums">{entry.studentId || "—"}</td>
                     <td className="px-3 py-2">{entry.detail}</td>
                     <td className="px-3 py-2 tabular-nums">{entry.credits === null ? "—" : number.format(entry.credits)}</td>
