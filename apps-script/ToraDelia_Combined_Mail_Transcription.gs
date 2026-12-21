@@ -739,6 +739,9 @@ function doPost(e) {
     }
   }
 
+  if (body && ['stations-heartbeat', 'stations-status', 'stations-verify', 'stations-publish'].includes(body.action)) {
+    return kdStationManagement_(body);
+  }
   if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients',
       'quota-alerts', 'quota-link-student', 'quota-reset-credits', 'quota-accounts-journal'].includes(body.action)) {
     return kdQuotaAction_(body);
@@ -1505,5 +1508,97 @@ function handleDirectScannerUpload_(body) {
     return transcriptionJsonOutput_({ ok: false, requestId: requestId, error: error && error.message ? String(error.message).slice(0, 400) : 'העלאת הסריקה נכשלה.' });
   } finally {
     lock.releaseLock();
+  }
+}
+
+const KD_STATION_STATUS_PREFIX = 'KD_STATION_STATUS:';
+const KD_STATION_SETTING_PREFIX = 'KD_STATION_SETTING:';
+const KD_STATION_TARGET = 'KD_STATION_TARGET_VERSION';
+const KD_STATION_REVISION = 'KD_STATION_SETTINGS_REVISION';
+const KD_STATION_PUBLISH_KEY = 'KD_STATION_PUBLISH_KEY';
+const KD_STATION_VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}-\d{1,5}$/;
+
+function kdStationManagement_(body) {
+  function respond(data) {
+    return transcriptionJsonOutput_(Object.assign({ ok: true, metric: 'characters' }, data));
+  }
+  const props = PropertiesService.getScriptProperties();
+  try {
+    if (!isAuthorizedTranscriptionToken_(body.token)) throw new Error('מפתח החיבור אינו תקין.');
+    if (body.action === 'stations-verify' || body.action === 'stations-publish') {
+      const key = props.getProperty(KD_STATION_PUBLISH_KEY);
+      if (!key || key.length < 32 || key === body.token || key !== body.key) {
+        throw new Error('מפתח ניהול העמדות אינו תקין. יש להגדיר מפתח נפרד ב־Apps Script.');
+      }
+      if (body.action === 'stations-verify') return respond({});
+    }
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(4000)) throw new Error('ניהול העמדות אינו זמין כרגע. נסה שוב.');
+    try {
+      const values = props.getProperties();
+      const target = values[KD_STATION_TARGET] || '';
+      const revision = Number(values[KD_STATION_REVISION]) || 0;
+      if (body.action === 'stations-status') {
+        const stations = Object.entries(values).filter(([key]) => key.startsWith(KD_STATION_STATUS_PREFIX))
+          .map(([, value]) => JSON.parse(value));
+        return respond({ targetVersion: target, revision: revision, stations: stations });
+      }
+      if (body.action === 'stations-heartbeat') {
+        const id = String(body.id || '');
+        if (!/^[a-f0-9-]{36}$/.test(id) || !KD_STATION_VERSION.test(body.version) ||
+            !['available', 'busy', 'updating', 'failed'].includes(body.state)) {
+          throw new Error('דיווח העמדה אינו תקין.');
+        }
+        props.setProperty(KD_STATION_STATUS_PREFIX + id, JSON.stringify({
+          id: id, name: String(body.name || '').slice(0, 80), version: body.version,
+          state: body.state, revision: Number(body.revision) || 0, lastSeen: new Date().toISOString()
+        }));
+        const settings = {};
+        if (Number(body.revision) !== revision) {
+          Object.entries(values).forEach(([key, value]) => {
+            if (!key.startsWith(KD_STATION_SETTING_PREFIX)) return;
+            const [section, field] = key.slice(KD_STATION_SETTING_PREFIX.length).split(':');
+            (settings[section] || (settings[section] = {}))[field] = JSON.parse(value);
+          });
+        }
+        return respond({ targetVersion: target, revision: revision, settings: settings });
+      }
+      const updates = {};
+      if (body.targetVersion !== undefined) {
+        if (typeof body.targetVersion !== 'string' || !KD_STATION_VERSION.test(body.targetVersion)) {
+          throw new Error('מספר הגרסה אינו תקין.');
+        }
+        updates[KD_STATION_TARGET] = body.targetVersion;
+      }
+      const safeKeys = {
+        kiosk: ['rootFolderId', 'rootFolderName', 'targetFolderName', 'fallbackDriveCount', 'autoDetectRemovableDrive',
+          'limitToDEOnly', 'studentLoginRestricted', 'spreadsheetId', 'personalCodeSpreadsheetId'],
+        transcription: ['enabled', 'phoneUploadEnabled', 'audioFolderHidden', 'audioAccessRestricted', 'audioAllowedStudentIds',
+          'handwritingAccessRestricted', 'handwritingAllowedStudentIds', 'allowedStudentIds', 'audioModelOneEmail',
+          'audioModelTwoEmail', 'handwritingModelOneEmail', 'handwritingModelTwoEmail', 'audioModelOneReplyEmail',
+          'audioModelTwoReplyEmail', 'handwritingModelOneReplyEmail', 'handwritingModelTwoReplyEmail', 'handwritingRootFolderId']
+      };
+      let settingsChanged = false;
+      Object.entries(safeKeys).forEach(([section, fields]) => {
+        const input = body.settings && body.settings[section];
+        if (!input || typeof input !== 'object') return;
+        fields.forEach(field => {
+          if (!Object.prototype.hasOwnProperty.call(input, field)) return;
+          const key = KD_STATION_SETTING_PREFIX + section + ':' + field;
+          const value = JSON.stringify(input[field]);
+          if (values[key] === value) return;
+          updates[key] = value;
+          settingsChanged = true;
+        });
+      });
+      const nextRevision = settingsChanged ? Math.max(Date.now(), revision + 1) : revision;
+      if (settingsChanged) updates[KD_STATION_REVISION] = String(nextRevision);
+      if (Object.keys(updates).length) props.setProperties(updates);
+      return respond({ targetVersion: updates[KD_STATION_TARGET] || target, revision: nextRevision });
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (error) {
+    return transcriptionJsonOutput_({ ok: false, error: String(error.message || error) });
   }
 }

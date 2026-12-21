@@ -41,13 +41,14 @@ import { ScannerTab } from "./ScannerTab";
 import { StationAlertsTab } from "./StationAlertsTab";
 import { QuotaTab } from "./QuotaTab";
 import { SetupTab } from "./SetupTab";
+import { StationsTab } from "./StationsTab";
 import { StatsTab } from "./StatsTab";
 import { TranscriptionTab } from "./TranscriptionTab";
 import { UiCopyTab } from "./UiCopyTab";
 import { SettingsSaveContext, type BackgroundSettingsSave } from "./settings-save";
 import type { ToastItem } from "../Toasts";
 
-type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts" | "ui-copy" | "accounts-journal";
+type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts" | "ui-copy" | "accounts-journal" | "stations";
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "effects", label: "אפקטים ועיצוב", icon: Sparkles },
@@ -61,6 +62,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "general", label: "כללי ומיתוג", icon: Settings2 },
   { id: "stats", label: "סטטיסטיקה ויומן", icon: BarChart3 },
   { id: "ui-copy", label: "נוסחי התוכנה", icon: FileSpreadsheet },
+  { id: "stations", label: "ניהול עמדות", icon: HardDrive },
   { id: "setup", label: "עמדה ויציאה", icon: Terminal },
 ];
 
@@ -235,6 +237,7 @@ export function AdminPanel({
           sheetsWebhookUrl: webhookUrl.trim(),
         });
         if (!result.ok || !result.config) throw new Error(result.error ?? "השמירה נכשלה");
+        if (result.syncWarning) setSaveError(result.syncWarning);
         return result.config;
       });
       playSound("success");
@@ -392,6 +395,7 @@ export function AdminPanel({
                     {tab === "stats" && <StatsTab pin={pin} usageOnly={station} />}
                     {station && tab === "alerts" && <StationAlertsTab pin={pin} />}
                     {!station && tab === "ui-copy" && pin && <UiCopyTab pin={pin} />}
+                    {!station && tab === "stations" && pin && <StationsTab pin={pin} />}
                     {!station && tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}
                   </fieldset>
                 </div>

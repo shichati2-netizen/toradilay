@@ -30,13 +30,13 @@ function compareVersions(first, second) {
   return 0;
 }
 
-function selectUpdate(releases, installedVersion) {
+function selectUpdate(releases, installedVersion, targetVersion) {
   if (!Array.isArray(releases) || !versionParts(installedVersion)) throw new Error("לא ניתן לקרוא את רשימת הגרסאות.");
   let latest = null;
   for (const release of releases) {
     if (!release || release.draft || release.prerelease || !release.tag_name?.startsWith(tagPrefix)) continue;
     const version = release.tag_name.slice(tagPrefix.length);
-    if (!versionParts(version) || compareVersions(version, installedVersion) <= 0 ||
+    if (!versionParts(version) || (targetVersion && version !== targetVersion) || compareVersions(version, installedVersion) <= 0 ||
         (latest && compareVersions(version, latest.version) <= 0)) continue;
     latest = { version, release };
   }
@@ -181,7 +181,7 @@ async function startInstaller(script, stage, root, version, logPath, onProgress)
   );
 }
 
-async function checkPortableUpdate(version, network) {
+async function checkPortableUpdate(version, network, targetVersion) {
   const get = async (url, single) => {
     const response = await network.fetch(url, {
       headers: { Accept: "application/vnd.github+json", "Cache-Control": "no-cache" },
@@ -197,6 +197,14 @@ async function checkPortableUpdate(version, network) {
     if (Array.isArray(data)) return data;
     throw new Error("Invalid release response.");
   };
+
+  if (targetVersion) {
+    if (compareVersions(targetVersion, version) <= 0) return null;
+    const releases = await get(`${releasesApi}/tags/${tagPrefix}${targetVersion}`, true);
+    const update = selectUpdate(releases, version, targetVersion);
+    if (!update) throw new Error("הגרסה שאושרה אינה זמינה להורדה מאומתת.");
+    return update;
+  }
 
   // GitHub's release list can lag behind the latest stable release endpoint.
   // Read both so a cached list cannot hide a newly published portable build.
@@ -225,14 +233,14 @@ async function checkPortableUpdate(version, network) {
   return selectUpdate(releases, version);
 }
 
-async function preparePortableUpdate({ executable, appPath, version, logPath, onStatus, network }) {
+async function preparePortableUpdate({ executable, appPath, version, logPath, onStatus, network, targetVersion }) {
   const root = path.dirname(executable);
   if (path.basename(executable).toLowerCase() !== exeName.toLowerCase() ||
       path.relative(root, appPath).toLowerCase() !== path.join("resources", "app").toLowerCase()) {
     throw new Error("עדכון שקט זמין בגרסת Windows הניידת.");
   }
   onStatus("checking");
-  const update = await checkPortableUpdate(version, network);
+  const update = await checkPortableUpdate(version, network, targetVersion);
   if (!update) return null;
 
   let stage;
@@ -259,4 +267,4 @@ function markPortableUpdateReady(executable, marker, version) {
   fs.writeFileSync(marker, version, { flag: "wx" });
 }
 
-module.exports = { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady, selectUpdate };
+module.exports = { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady, selectUpdate, compareVersions };

@@ -71,7 +71,7 @@ function printProofreadInstructions() {
   return printOriginalFileFromUrl("/" + encodeURIComponent(PROOFREAD_INSTRUCTIONS_FILE), PROOFREAD_INSTRUCTIONS_FILE, "application/pdf");
 }
 
-export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
+export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: KioskConfig; updateOnStartup: boolean }) {
   const [config, setConfig] = useState<KioskConfig>(initialConfig);
   const [preview, setPreview] = useState<KioskConfig | null>(null);
   const active = preview ?? config;
@@ -198,6 +198,8 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
 
   // חלונות
   const [adminOpen, setAdminOpen] = useState(false);
+  const [fleetInstalling, setFleetInstalling] = useState(updateOnStartup);
+  const [fleetProgress, setFleetProgress] = useState<{ text: string; percent?: number }>({ text: "בודק אם ממתין עדכון תוכנה…" });
   const [stationMode, setStationMode] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [isShuttingDown, setIsShuttingDown] = useState(false);
@@ -840,10 +842,10 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   }, []);
 
   const openManagement = useCallback((station: boolean) => {
-    if (adminOpen) return;
+    if (adminOpen || fleetInstalling) return;
     setStationMode(station);
     setAdminOpen(true);
-  }, [adminOpen]);
+  }, [adminOpen, fleetInstalling]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -883,9 +885,67 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
   const busy =
     refreshingDocuments || printingWritingInstructions || printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
 
+  const canSyncStation = view === "id-entry" && isIdle && !busy && !isLoading && !registerOpen &&
+    !exitOpen && !isShuttingDown && !isShutDown && !scannerDialogOpen && !scannerFiles &&
+    !scanSendingInBackground && !handwritingPrintingId && !handwritingCopyingId;
+  const canSyncStationRef = useRef(false);
+  useEffect(() => {
+    canSyncStationRef.current = canSyncStation;
+  }, [canSyncStation]);
+
+  useEffect(() => {
+    const desktop = window.toradeliaDesktop;
+    if (!desktop?.syncStation) {
+      if (updateOnStartup) window.queueMicrotask(() => setFleetInstalling(false));
+      return;
+    }
+    const unsubscribe = desktop.onPortableUpdateStatus?.(({ phase, version, percent }) => {
+      setFleetProgress({
+        text: phase === "downloading" ? `מוריד את גרסה ${version}…` :
+          phase === "preparing" ? `מכין את גרסה ${version} להתקנה…` : "בודק את חבילת העדכון…",
+        percent,
+      });
+    });
+    let active = true;
+    let timer: number | undefined;
+    const heartbeat = async (startup = false) => {
+      try {
+        const result = await desktop.syncStation?.(startup || canSyncStationRef.current, startup);
+        if (!active) return;
+        if (result?.config) setConfig(result.config);
+        if (result?.updateReady && (startup || canSyncStationRef.current) && activeScanSend.current === null) {
+          setFleetProgress({ text: "התוכנה מבצעת עדכון תוכנה…" });
+          setFleetInstalling(true);
+          if (await desktop.installStationUpdate?.()) return;
+        }
+        if (active) setFleetInstalling(false);
+      } catch {
+        if (active) setFleetInstalling(false);
+      }
+      if (active) timer = window.setTimeout(heartbeat, 60000);
+    };
+    timer = window.setTimeout(() => void heartbeat(updateOnStartup), updateOnStartup ? 0 : 10000);
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, [updateOnStartup]);
+
   return (
     <FxProvider effects={effects}>
+      {fleetInstalling && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/80 p-8 text-center text-white" role="status">
+          <div className="w-full max-w-md space-y-4 rounded-2xl bg-slate-950 p-6">
+            <h2 className="text-xl font-bold">{fleetProgress.text}</h2>
+            <progress className="w-full" aria-label="התקדמות עדכון תוכנה" max={100} value={fleetProgress.percent} />
+            {fleetProgress.percent !== undefined && <p dir="ltr">{Math.round(fleetProgress.percent)}%</p>}
+            <p className="font-semibold">נא לא לכבות את העמדה ולא לסגור את התוכנה עד לסיום.</p>
+          </div>
+        </div>
+      )}
       <div
+        inert={fleetInstalling}
         className={`kiosk-root ${isIdle ? "is-idle" : ""} ${effectClasses(effects)} ${effects.glass && effects.glassIntensity > 0 ? "liquid-glass-motion" : ""} relative flex h-dvh flex-col overflow-hidden text-slate-100`}
         style={{
           "--kiosk-background-color": active.backgroundColor,
@@ -956,7 +1016,7 @@ export function KioskApp({ initialConfig }: { initialConfig: KioskConfig }) {
                   isLoading={isLoading}
                   errorMessage={errorMessage}
                   onClearError={() => setErrorMessage(null)}
-                  keyboardEnabled={!adminOpen && !exitOpen && !registerOpen && !handwritingAssociationOpen && !isShutDown}
+                  keyboardEnabled={!fleetInstalling && !adminOpen && !exitOpen && !registerOpen && !handwritingAssociationOpen && !isShutDown}
                 />
               </ScreenFrame>
             ) : (

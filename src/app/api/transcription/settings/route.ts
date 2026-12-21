@@ -1,4 +1,6 @@
 import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
+import { publishStationSettings } from "@/lib/server/stations";
+import { selectChanged, sharedTranscriptionKeys } from "@/lib/stations";
 import { checkAdmin } from "@/lib/server/guard";
 import { getStoredConfig, getTranscriptionSettings, saveTranscriptionSettings } from "@/lib/server/settings";
 import type { TranscriptionSettingsInput } from "@/lib/types";
@@ -19,7 +21,13 @@ export async function PUT(req: Request) {
     if (!body.settings || typeof body.settings !== "object") {
       return Response.json({ error: "הגדרות התמלול חסרות." }, { status: 400 });
     }
+    const previous = await getTranscriptionSettings();
     const settings = await saveTranscriptionSettings(body.settings);
+    try {
+      await publishStationSettings({ transcription: selectChanged(previous, settings, sharedTranscriptionKeys) });
+    } catch {
+      settings.saveWarning = [settings.saveWarning, "הגדרות התמלול נשמרו בעמדה. אפשר לנסות להפיץ שוב מניהול עמדות."].filter(Boolean).join(" ");
+    }
     return Response.json({ ok: true, settings });
   } catch (error) {
     console.error("[transcription/settings] save failed:", error);

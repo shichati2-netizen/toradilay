@@ -2,12 +2,13 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, net: electronNet } = require(
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
+const os = require("node:os");
 const net = require("node:net");
 const { execFile } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const execFileAsync = promisify(execFile);
-const { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady } = require("./portable-update.cjs");
+const { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady, compareVersions } = require("./portable-update.cjs");
 const { isNedarimPaymentUrl, openNedarimPayment } = require("./nedarim-payment.cjs");
 const portableUpdateReadyFile = process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
@@ -284,6 +285,118 @@ ipcMain.handle("toradelia:update-install", async (event, pin) => {
       : "הכנת העדכון נכשלה. בדוק את החיבור ל-GitHub ואת הרשאות הכתיבה בתיקיית התוכנה.";
     return { ok: false, error: message };
   } finally {
+    if (!restarting) portableUpdateRunning = false;
+  }
+});
+
+let fleetVersion = "";
+let fleetCheckedAt = 0;
+let fleetFailedAt = 0;
+let fleetStationId;
+
+function getFleetStationId() {
+  if (fleetStationId) return fleetStationId;
+  const file = path.join(process.env.KIOSK_DATA_DIR, "station-id");
+  try {
+    const saved = fs.readFileSync(file, "utf8").trim();
+    if (/^[a-f0-9-]{36}$/.test(saved)) return fleetStationId = saved;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const id = randomUUID();
+  fs.writeFileSync(file, id, { mode: 0o600 });
+  return fleetStationId = id;
+}
+
+function fleetRetryFile() {
+  return path.join(process.env.KIOSK_DATA_DIR, "station-update-attempt.json");
+}
+
+function previousFleetAttempt() {
+  try {
+    return JSON.parse(fs.readFileSync(fleetRetryFile(), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function fleetRetryPending(targetVersion) {
+  const previous = previousFleetAttempt();
+  return previous?.targetVersion === targetVersion &&
+    compareVersions(targetVersion, app.getVersion()) > 0 &&
+    Date.now() - previous.at < 30 * 60_000;
+}
+
+async function reportFleetStatus(state, apply = false, timeout = 50000) {
+  const response = await fetch(`http://localhost:${activePort}/api/stations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-kitvei-station-bridge": process.env.KITVEI_STATION_BRIDGE },
+    body: JSON.stringify({ id: getFleetStationId(), name: os.hostname(), version: app.getVersion(), state, apply }),
+    redirect: "error",
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (!response.ok) return null;
+  return response.json();
+}
+
+ipcMain.handle("toradelia:stations-sync", async (event, idle, startup) => {
+  assertTrustedMainFrame(event);
+  if (process.platform !== "win32" || !app.isPackaged || portableUpdateRunning) return null;
+  try {
+    const safeToApply = idle === true;
+    const failedRecently = Date.now() - fleetFailedAt < 10 * 60_000 || Boolean(fleetRetryPending(fleetVersion));
+    const result = await reportFleetStatus(failedRecently ? "failed" : safeToApply ? "available" : "busy", safeToApply, startup === true ? 15000 : 50000);
+    if (!result) return null;
+    fleetVersion = /^\d{1,5}\.\d{1,5}\.\d{1,5}-\d{1,5}$/.test(result.targetVersion) ? result.targetVersion : "";
+    fleetCheckedAt = Date.now();
+    return {
+      config: result.config,
+      updateReady: safeToApply && !failedRecently && fleetVersion !== "" && !fleetRetryPending(fleetVersion) &&
+        compareVersions(fleetVersion, app.getVersion()) > 0,
+    };
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle("toradelia:stations-install", async (event) => {
+  assertTrustedMainFrame(event);
+  if (process.platform !== "win32" || !app.isPackaged || portableUpdateRunning || !fleetVersion ||
+      Date.now() - fleetCheckedAt > 60000 || Date.now() - fleetFailedAt < 10 * 60_000 ||
+      compareVersions(fleetVersion, app.getVersion()) <= 0 || fleetRetryPending(fleetVersion)) return false;
+  const targetVersion = fleetVersion;
+  portableUpdateRunning = true;
+  let restarting = false;
+  let heartbeat;
+  try {
+    const current = await reportFleetStatus("updating");
+    if (current?.targetVersion !== targetVersion) return false;
+    heartbeat = setInterval(() => { void reportFleetStatus("updating", false, 15000).catch(() => {}); }, 60000);
+    fs.writeFileSync(fleetRetryFile(), JSON.stringify({ targetVersion, at: Date.now() }), { mode: 0o600 });
+    const version = await preparePortableUpdate({
+      executable: process.execPath,
+      appPath: app.getAppPath(),
+      version: app.getVersion(),
+      targetVersion,
+      logPath: path.join(diagnosticLogDirectory, "portable-update.log"),
+      onStatus: (phase, version, percent) => {
+        if (!event.sender.isDestroyed()) event.sender.send("toradelia:update-status", { phase, version, percent });
+      },
+      network: electronNet,
+    });
+    if (!version) return false;
+    restarting = true;
+    writeDiagnosticLog("info", "stations.update.restarting", { version });
+    setTimeout(() => app.quit(), 300);
+    return true;
+  } catch (error) {
+    fleetFailedAt = Date.now();
+    writeDiagnosticLog("warn", "stations.update.failed", { error });
+    void reportFleetStatus("failed").catch(() => {});
+    return false;
+  } finally {
+    if (heartbeat) clearInterval(heartbeat);
     if (!restarting) portableUpdateRunning = false;
   }
 });
@@ -572,6 +685,7 @@ app.whenReady().then(async () => {
   if (!app.requestSingleInstanceLock()) { writeDiagnosticLog("warn", "application.second-instance-blocked", {}); app.quit(); return; }
   // app.env נשאר אופציונלי להגדרות מתקדמות בלבד. נתוני הקיוסק נשמרים מקומית.
   loadUserEnvironment();
+  process.env.KITVEI_STATION_BRIDGE = randomUUID() + randomUUID();
   process.env.KIOSK_DATA_DIR = path.join(app.getPath("userData"), "data");
   initializeDiagnosticLogging();
   // קובץ הרישומים נגיש למשתמש בתיקיית המסמכים, ונותר גם אחרי עדכון התוכנה.

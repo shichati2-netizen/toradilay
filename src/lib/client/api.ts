@@ -143,14 +143,14 @@ export async function saveSettings(
   pin: string,
   config: KioskConfig,
   extra: { newPin?: string; newStationPin?: string; sheetsWebhookUrl?: string } = {},
-): Promise<{ ok: boolean; config?: KioskConfig; error?: string }> {
+): Promise<{ ok: boolean; config?: KioskConfig; error?: string; syncWarning?: string }> {
   try {
     const res = await fetch("/api/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pin, config, ...extra }),
     });
-    return await json<{ ok: boolean; config?: KioskConfig; error?: string }>(res);
+    return await json<{ ok: boolean; config?: KioskConfig; error?: string; syncWarning?: string }>(res);
   } catch {
     return { ok: false, error: "שגיאת תקשורת" };
   }

@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, ScanLine, X } from "lucide-react";
+import type { KioskConfig } from "@/lib/types";
 import type { DesktopScannerPage } from "@/lib/client/api";
 
 const MIN_SCAN_SCALE = 50;
@@ -38,6 +39,8 @@ type DesktopBridge = {
   getPortableVersion?: () => Promise<string>;
   checkPortableUpdate?: () => Promise<string | null>;
   installPortableUpdate?: (pin: string) => Promise<{ ok: boolean; version?: string; error?: string }>;
+  syncStation?: (idle: boolean, startup?: boolean) => Promise<{ config?: KioskConfig; updateReady: boolean } | null>;
+  installStationUpdate?: () => Promise<boolean>;
   onPortableUpdateStatus?: (listener: (status: PortableUpdateStatus) => void) => () => void;
   listScanners: () => Promise<{ ok: boolean; devices: ScannerDevice[]; error?: string }>;
   scanWithScanner: (payload: { deviceId: string; duplex: boolean; scale: number; compatibilityMode?: boolean; fastMode?: boolean }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; code?: "no-paper"; error?: string }>;
