@@ -202,7 +202,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
   // חלונות
   const [adminOpen, setAdminOpen] = useState(false);
   const [fleetInstalling, setFleetInstalling] = useState(updateOnStartup);
-  const [fleetProgress, setFleetProgress] = useState<{ text: string; percent?: number }>({ text: "בודק אם ממתין עדכון תוכנה…" });
+  const [fleetProgress, setFleetProgress] = useState<number>();
   const [stationMode, setStationMode] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [isShuttingDown, setIsShuttingDown] = useState(false);
@@ -928,12 +928,16 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
       if (updateOnStartup) window.queueMicrotask(() => setFleetInstalling(false));
       return;
     }
-    const unsubscribe = desktop.onPortableUpdateStatus?.(({ phase, version, percent }) => {
-      setFleetProgress({
-        text: phase === "downloading" ? `מוריד את גרסה ${version}…` :
-          phase === "preparing" ? `מכין את גרסה ${version} להתקנה…` : "בודק את חבילת העדכון…",
-        percent,
-      });
+    const unsubscribe = desktop.onPortableUpdateStatus?.(({ phase, percent }) => {
+      if ((phase !== "downloading" && phase !== "preparing") ||
+          typeof percent !== "number" || !Number.isFinite(percent)) return;
+      // Both phases report 0–100 independently. Show their progress on one scale.
+      const phaseProgress = Math.max(0, Math.min(100, percent));
+      const downloadShare = 65;
+      const combinedProgress = phase === "downloading"
+        ? phaseProgress * downloadShare / 100
+        : downloadShare + phaseProgress * (100 - downloadShare) / 100;
+      setFleetProgress((previous) => Math.max(previous ?? 0, combinedProgress));
     });
     let active = true;
     let timer: number | undefined;
@@ -943,7 +947,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
         if (!active) return;
         if (result?.config) setConfig(result.config);
         if (result?.updateReady && (startup || canSyncStationRef.current) && activeScanSend.current === null) {
-          setFleetProgress({ text: "התוכנה מבצעת עדכון תוכנה…" });
+          setFleetProgress(undefined);
           setFleetInstalling(true);
           if (await desktop.installStationUpdate?.()) return;
         }
@@ -966,9 +970,10 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
       {fleetInstalling && (
         <div className="fixed inset-0 z-[100] grid place-items-center bg-black/80 p-8 text-center text-white" role="status">
           <div className="w-full max-w-md space-y-4 rounded-2xl bg-slate-950 p-6">
-            <h2 className="text-xl font-bold">{fleetProgress.text}</h2>
-            <progress className="w-full" aria-label="התקדמות עדכון תוכנה" max={100} value={fleetProgress.percent} />
-            {fleetProgress.percent !== undefined && <p dir="ltr">{Math.round(fleetProgress.percent)}%</p>}
+            <h2 className="text-xl font-bold">התוכנה מבצעת עידכון גירסא</h2>
+            <p>העידכון לוקח בדרך כלל 2–3 דקות.</p>
+            <progress className="w-full" aria-label="התקדמות עדכון תוכנה" max={100} value={fleetProgress} />
+            {fleetProgress !== undefined && <p dir="ltr">{Math.floor(fleetProgress)}%</p>}
             <p className="font-semibold">נא לא לכבות את העמדה ולא לסגור את התוכנה עד לסיום.</p>
           </div>
         </div>
