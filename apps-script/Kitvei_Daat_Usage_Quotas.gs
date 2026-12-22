@@ -206,13 +206,26 @@ function kdSyncScanDeclarationControls_(props, master, month) {
   }
 }
 
-function kdScanDeclarationBlockHistory_(master) {
+function kdScanDeclarationBlockHistory_(master, reviews) {
   const sheet = master.getSheetByName(KD_PAYMENT_JOURNAL);
   if (!sheet || sheet.getLastRow() < 2) return [];
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues()
-    .filter(row => row[5] === KD_SCAN_BLOCK_DETAIL)
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues();
+  const revoked = new Map();
+  function recordRevocation(studentId, at) {
+    const id = kdQuotaMappingId_(studentId);
+    const time = new Date(at).getTime();
+    if (id && Number.isFinite(time) && time > (revoked.get(id) ?? -Infinity)) revoked.set(id, time);
+  }
+  rows.forEach(([, at, kind, studentId]) => {
+    if (kind === 'ביטול הצהרת תשלום') recordRevocation(studentId, at);
+  });
+  reviews.forEach(review => {
+    if (review.revokedAt) recordRevocation(review.studentId, review.revokedAt);
+  });
+  return rows.filter(([, at, , studentId, , detail]) => detail === KD_SCAN_BLOCK_DETAIL &&
+      new Date(at).getTime() > (revoked.get(kdQuotaMappingId_(studentId)) ?? -Infinity))
     .map(([id, at, kind, studentId, name]) => ({ id, at, name, studentId: kdQuotaMappingId_(studentId) }))
-    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 }
 
 const KD_SCAN_BLOCK_FORM = 'KD_SCAN_BLOCK_FORM_V1';
@@ -408,22 +421,31 @@ function kdReadQuotaNavigation_(props, body) {
   }
   if (body.action === 'quota-payment-alerts') {
     const enabled = settings.requireScanOverageDeclaration === true;
-    const pending = enabled ? kdScanOverageReviews_(props).filter(review => !review.resolved && !review.revokedAt) : [];
-    if (body.countOnly === true) return Object.assign(output, { enabled, count: pending.length });
-    const lock = LockService.getScriptLock();
-    if (lock.tryLock(1)) {
-      try {
-        kdFlushAccountsJournal_(props, master);
-      } catch (error) {
-        console.error('Kitvei Daat declaration history:', error.message);
-      } finally {
-        lock.releaseLock();
+    if (body.countOnly !== true) {
+      const lock = LockService.getScriptLock();
+      if (lock.tryLock(1)) {
+        try {
+          if (enabled) {
+            try {
+              kdSyncScanDeclarationControls_(props, master, month);
+            } catch (error) {
+              console.error('Kitvei Daat declaration controls:', error.message);
+            }
+          }
+          kdFlushAccountsJournal_(props, master);
+        } catch (error) {
+          console.error('Kitvei Daat declaration history:', error.message);
+        } finally {
+          lock.releaseLock();
+        }
       }
     }
+    const reviews = enabled ? kdScanOverageReviews_(props) : [];
+    const pending = reviews.filter(review => !review.resolved && !review.revokedAt);
     return Object.assign(output, {
       enabled, count: pending.length,
-      paymentDeclarations: pending.map(({ id, studentId, name, at }) => ({ id, studentId, name, at })),
-      declarationBlocks: kdScanDeclarationBlockHistory_(master)
+      paymentDeclarations: body.countOnly === true ? undefined : pending.map(({ id, studentId, name, at }) => ({ id, studentId, name, at })),
+      declarationBlocks: body.countOnly === true ? undefined : kdScanDeclarationBlockHistory_(master, reviews)
     });
   }
   const limits = kdQuotaOverrides_(props, master, settings, month, true);

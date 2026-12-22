@@ -317,3 +317,20 @@ assert.equal(busyNavigation.count.count, 0);
 assert.equal(busyNavigation.paymentAlerts.ok, true);
 assert.equal(busyNavigation.lockAttempts, 1, "only the optional journal flush may try the busy lock");
 console.log("Quota settings and alerts stay readable during a locked report import.");
+
+const visibleBlockHistory = vm.runInNewContext(source + `
+  (() => {
+    const rows = [
+      ['old-a', '2026-12-22T07:00:00Z', 'בדיקה', '123456789', 'A', KD_SCAN_BLOCK_DETAIL],
+      ['new-a', '2026-12-22T09:00:00Z', 'בדיקה', '123456789', 'A', KD_SCAN_BLOCK_DETAIL],
+      ['revoke-a', '2026-12-22T08:00:00Z', 'ביטול הצהרת תשלום', '123456789', 'A', 'בוטלה'],
+      ['unrelated', '2026-12-22T06:00:00Z', 'בדיקה', '123456788', 'B', KD_SCAN_BLOCK_DETAIL],
+      ['old-c', '2026-12-22T06:00:00Z', 'בדיקה', '123456787', 'C', KD_SCAN_BLOCK_DETAIL],
+    ];
+    const sheet = { getLastRow: () => rows.length + 1, getRange: () => ({getValues: () => rows}) };
+    return kdScanDeclarationBlockHistory_({getSheetByName: () => sheet},
+      [{studentId: '123456787', revokedAt: '2026-12-22T08:00:00Z'}]).map(row => row.id);
+  })()
+`, {});
+assert.deepEqual(Array.from(visibleBlockHistory), ["new-a", "unrelated"]);
+console.log("Revoked declaration alerts are hidden and newer blocks remain visible.");
