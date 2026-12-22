@@ -189,3 +189,59 @@ assert.equal(paymentReview.before, 0, "opening an email link must not block a st
 assert.match(paymentReview.blocked, /נחסמה/);
 assert.match(paymentReview.duplicate, /כבר טופלה/);
 assert.deepEqual(JSON.parse(JSON.stringify(paymentReview.updates)), [[2, 3, "חסום"]]);
+
+const blockForm = vm.runInNewContext(source + `
+  (() => {
+    const code = 'f'.repeat(64);
+    const expiredCode = 'e'.repeat(64);
+    const state = new Map([
+      [KD_SCAN_BLOCK_FORM, JSON.stringify({ id: 'block-form', codeId: 1, confirmId: 2 })],
+      [KD_SCAN_OVERAGE + 'current', JSON.stringify({ code, at: new Date().toISOString() })],
+      [KD_SCAN_OVERAGE + 'expired', JSON.stringify({ code: expiredCode, at: '2000-01-01T00:00:00Z' })],
+    ]);
+    const props = {
+      getProperty: key => state.get(key),
+      getProperties: () => Object.fromEntries(state),
+    };
+    PropertiesService.getScriptProperties = () => props;
+    kdQuotaConfig_ = () => ({requireScanOverageDeclaration: true});
+    kdQuotaMaster_ = () => ({});
+    const blocked = [];
+    kdResolveScanOverage_ = (props, master, review, block) => {
+      blocked.push([review.id, block]);
+      state.set(KD_SCAN_OVERAGE + review.id, JSON.stringify({...review, resolved: 'blocked'}));
+    };
+    const prefill = [];
+    FormApp.openById = () => ({
+      supportsAdvancedResponderPermissions: () => true, isPublished: () => true, isAcceptingResponses: () => true,
+      getItemById: id => ({asTextItem: () => ({createResponse: value => [id, value]})}),
+      createResponse: () => ({
+        withItemResponse(response) { prefill.push(response); return this; },
+        toPrefilledUrl: () => 'https://docs.google.com/forms/d/e/example/viewform',
+      }),
+    });
+    const link = kdScanBlockFormLink_(props, code);
+    function submit(formId, text, choice) {
+      const answer = (id, value) => ({getItem: () => ({getId: () => id}), getResponse: () => value});
+      applyKitveiDaatScanBlockFormResponse({
+        source: {getId: () => formId},
+        response: {getItemResponses: () => [answer(1, text), answer(2, choice)]},
+      });
+    }
+    submit('other-form', code, 'אשר');
+    submit('block-form', code, '');
+    submit('block-form', expiredCode, 'אשר');
+    const before = blocked.length;
+    submit('block-form', code, 'אשר');
+    submit('block-form', code, 'אשר');
+    return { link, prefill, before, blocked };
+  })()
+`, {
+  PropertiesService: {}, FormApp: {},
+  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+});
+assert.match(blockForm.link, /^https:\/\/docs\.google\.com\/forms\//);
+assert.deepEqual(JSON.parse(JSON.stringify(blockForm.prefill)), [[1, "f".repeat(64)]]);
+assert.equal(blockForm.before, 0);
+assert.deepEqual(JSON.parse(JSON.stringify(blockForm.blocked)), [["current", true]]);
+console.log("Scan block form prefill, confirmation, expiry and replay checks passed.");

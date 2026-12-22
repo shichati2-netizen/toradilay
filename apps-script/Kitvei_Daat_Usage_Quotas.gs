@@ -149,24 +149,102 @@ function kdScanOverageReviews_(props) {
     .map(([key, value]) => Object.assign({ id: key.slice(KD_SCAN_OVERAGE.length) }, JSON.parse(value)));
 }
 
+const KD_SCAN_BLOCK_FORM = 'KD_SCAN_BLOCK_FORM_V1';
+const KD_SCAN_BLOCK_FORM_HANDLER = 'applyKitveiDaatScanBlockFormResponse';
+const KD_SCAN_BLOCK_CONFIRM = 'אשר';
+
+function prepareKitveiDaatScanBlockForm() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const config = JSON.parse(props.getProperty(KD_SCAN_BLOCK_FORM) || '{}');
+    const form = config.id ? FormApp.openById(config.id) : FormApp.create('כתבי דעת – אישור חסימת שליחה', false);
+    config.id = form.getId();
+    props.setProperty(KD_SCAN_BLOCK_FORM, JSON.stringify(config));
+    form.setDescription('פתחו את הטופס מקישור ההצהרה במייל. כדי לחסום שליחת סריקות והגהות, בחרו ״אשר״ ולחצו ״שלח״.')
+      .setAllowResponseEdits(false).setPublishingSummary(false)
+      .setConfirmationMessage('הבקשה התקבלה. אם הקוד תקף וההתראה עדיין פתוחה, שליחת סריקות והגהות תיחסם.');
+    const code = config.codeId ? form.getItemById(config.codeId).asTextItem() :
+      (form.getItems(FormApp.ItemType.TEXT).find(item => item.getTitle() === 'קוד חסימה')?.asTextItem() || form.addTextItem());
+    code.setTitle('קוד חסימה').setRequired(true)
+      .setValidation(FormApp.createTextValidation().requireTextMatchesPattern('^[a-f0-9]{64}$').build());
+    config.codeId = code.getId();
+    props.setProperty(KD_SCAN_BLOCK_FORM, JSON.stringify(config));
+    const choice = config.confirmId ? form.getItemById(config.confirmId).asMultipleChoiceItem() :
+      (form.getItems(FormApp.ItemType.MULTIPLE_CHOICE).find(item => item.getTitle() === 'אישור חסימת שליחה')?.asMultipleChoiceItem() || form.addMultipleChoiceItem());
+    choice.setTitle('אישור חסימת שליחה').setChoiceValues([KD_SCAN_BLOCK_CONFIRM]).setRequired(true);
+    config.confirmId = choice.getId();
+    props.setProperty(KD_SCAN_BLOCK_FORM, JSON.stringify(config));
+    if (!ScriptApp.getProjectTriggers().some(trigger =>
+      trigger.getHandlerFunction() === KD_SCAN_BLOCK_FORM_HANDLER && trigger.getTriggerSourceId() === config.id)) {
+      ScriptApp.newTrigger(KD_SCAN_BLOCK_FORM_HANDLER).forForm(form).onFormSubmit().create();
+    }
+    Logger.log('פתח את הטופס ופרסם אותו לנמעני ההתראות: ' + form.getEditUrl());
+    return form.getEditUrl();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function kdScanBlockFormLink_(props, token) {
+  const config = JSON.parse(props.getProperty(KD_SCAN_BLOCK_FORM) || '{}');
+  if (!config.id || !Number.isInteger(config.codeId) || !Number.isInteger(config.confirmId)) return '';
+  try {
+    const form = FormApp.openById(config.id);
+    if ((form.supportsAdvancedResponderPermissions() && !form.isPublished()) || !form.isAcceptingResponses()) return '';
+    const code = form.getItemById(config.codeId).asTextItem();
+    return form.createResponse().withItemResponse(code.createResponse(token)).toPrefilledUrl();
+  } catch (error) {
+    console.error('Kitvei Daat scan block form:', error.message);
+    return '';
+  }
+}
+
+function applyKitveiDaatScanBlockFormResponse(event) {
+  if (!event?.source || !event.response) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const config = JSON.parse(props.getProperty(KD_SCAN_BLOCK_FORM) || '{}');
+    if (event.source.getId() !== config.id) return;
+    const responses = new Map(event.response.getItemResponses().map(answer =>
+      [answer.getItem().getId(), String(answer.getResponse()).trim()]));
+    const code = responses.get(config.codeId);
+    if (!/^[a-f0-9]{64}$/.test(code || '') || responses.get(config.confirmId) !== KD_SCAN_BLOCK_CONFIRM) return;
+    const review = kdActiveScanBlockReview_(props, code);
+    if (review && !review.resolved) kdResolveScanOverage_(props, kdQuotaMaster_(props), review, true);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function kdActiveScanBlockReview_(props, code) {
+  if (!kdQuotaConfig_(props).requireScanOverageDeclaration) return null;
+  const review = kdScanOverageReviews_(props).find(item => item.code === code);
+  const issued = Date.parse(review?.at || '');
+  return Number.isFinite(issued) && Date.now() - issued <= 30 * 86400000 ? review : null;
+}
+
 function kdNotifyScanOverage_(props, master, review) {
   if (review.mailSent || review.resolved) return;
   try {
     const recipients = kdReadQuotaRecipients_(kdQuotaSettingsSheet_(master));
     kdValidateQuotaRecipients_(recipients);
     if (!recipients.length) return;
-    const url = ScriptApp.getService().getUrl();
-    if (!url) return;
-    const blockUrl = url + '?action=quota-overage-block&code=' + encodeURIComponent(review.code);
+    const blockUrl = kdScanBlockFormLink_(props, review.code);
     const subject = 'כתבי דעת — הצהרה על רכישת יחידות';
     const message = review.name + ' (' + review.studentId + ') הצהיר על רכישת יחידות בנדרים פלוס. הסריקה שוחררה לחודש ' +
       kdMonthLabel_(review.month) + '. יש לבדוק את התשלום מול נדרים פלוס.';
+    const fallback = 'אפשר לחסום שליחה גם בתוכנה דרך ניהול מלא → התראות.';
     MailApp.sendEmail({
       to: recipients.join(','), subject: subject,
-      body: message + '\n\nלחסימת שליחת סריקות והגהות: ' + blockUrl,
-      htmlBody: '<div dir="rtl"><p>' + kdQuotaHtml_(message) +
-        '</p><p><a style="display:inline-block;background:#174c81;color:white;padding:9px 14px;border-radius:6px" href="' +
-        kdQuotaHtml_(blockUrl) + '">חסום שליחת סריקות והגהות</a></p></div>'
+      body: message + (blockUrl ? '\n\nלאישור החסימה: ' + blockUrl : '') + '\n\n' + fallback,
+      htmlBody: '<div dir="rtl"><p>' + kdQuotaHtml_(message) + '</p>' +
+        (blockUrl ? '<p><a style="display:inline-block;background:#174c81;color:white;padding:9px 14px;border-radius:6px" href="' +
+          kdQuotaHtml_(blockUrl) + '">חסום שליחת סריקות והגהות</a></p>' : '') +
+        '<p>' + kdQuotaHtml_(fallback) + '</p></div>'
     });
     review.mailSent = true;
     props.setProperty(KD_SCAN_OVERAGE + review.id, JSON.stringify(review));
@@ -207,8 +285,8 @@ function kdScanOverageBlockPage_(params, save) {
   try {
     if (!lock.tryLock(4000)) throw new Error('המערכת עסוקה. נסה שוב בעוד מספר רגעים.');
     try {
-      const review = kdScanOverageReviews_(props).find(item => item.code === code);
-      if (!review || Date.now() - Date.parse(review.at) > 30 * 86400000 || !kdQuotaConfig_(props).requireScanOverageDeclaration) {
+      const review = kdActiveScanBlockReview_(props, code);
+      if (!review) {
         throw new Error('קישור החסימה אינו תקף. אפשר לבדוק את ההתראה דרך התוכנה.');
       }
       if (review.resolved) return kdQuotaPage_('<p>ההתראה כבר טופלה.</p>', 'בדיקת הצהרת תשלום');
