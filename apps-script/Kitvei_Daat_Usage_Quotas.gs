@@ -2187,6 +2187,11 @@ const KD_ACCOUNTS_JOURNAL = 'יומן פעולות';
 const KD_ACCOUNTS_PREVIOUS_JOURNAL = 'יומן חשבונות';
 const KD_ACCOUNTS_NAME_HEADER = 'שם תלמיד';
 const KD_ACCOUNTS_PENDING = 'KD_ACCOUNTS_EVENT:';
+const KD_PAYMENT_JOURNAL = 'יומן הצהרות תשלום';
+
+function kdIsPaymentJournalEvent_(kind) {
+  return kind === 'scan-overage-declaration' || kind === 'scan-overage-review';
+}
 
 // Queue events from both the mail sender and the quota manager. Only readers holding
 // the script lock write to Sheets, so concurrent sends cannot race with journal writes.
@@ -2212,13 +2217,71 @@ function kdJournalStudentNames_(master) {
   return names;
 }
 
+function kdFlushPaymentJournal_(props, master, accounts, pending) {
+  const migrationKey = accounts ? 'KD_PAYMENT_JOURNAL_MIGRATED:' + master.getId() + ':' + accounts.getSheetId() : '';
+  const migrate = migrationKey && props.getProperty(migrationKey) !== 'true';
+  const oldRows = migrate && accounts.getLastRow() > 1
+    ? accounts.getRange(2, 1, accounts.getLastRow() - 1, 8).getValues() : [];
+  const migrated = oldRows.flatMap(([id, at, kind, studentId, detail, credits, units, name], index) =>
+    id && kdIsPaymentJournalEvent_(kind)
+      ? [{ id, at, kind, studentId, detail, name, row: index + 2 }] : []);
+  if (pending.length || migrated.length) {
+    const sheet = master.getSheetByName(KD_PAYMENT_JOURNAL) || master.insertSheet(KD_PAYMENT_JOURNAL);
+    if (!sheet.getLastRow()) {
+      sheet.setRightToLeft(true).setFrozenRows(1);
+      sheet.getRange('A:F').setNumberFormat('@');
+      sheet.appendRow(['מזהה פעולה', 'תאריך ושעה', 'סוג פעולה', 'תעודת זהות', KD_ACCOUNTS_NAME_HEADER, 'פירוט']);
+      sheet.hideColumns(1);
+    }
+    const ids = new Set(sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().flat() : []);
+    const names = kdJournalStudentNames_(master);
+    const rows = [];
+    for (const event of [...migrated, ...pending]) {
+      if (ids.has(event.id)) continue;
+      const studentId = kdQuotaMappingId_(event.studentId);
+      const label = event.kind === 'scan-overage-declaration' ? 'הצהרה על רכישת יחידות' : 'בדיקת הצהרת תשלום';
+      rows.push([event.id, event.at, label, studentId, kdSafeCell_(event.name || names.get(studentId) || ''),
+        kdSafeCell_(event.detail || '')]);
+      ids.add(event.id);
+    }
+    if (rows.length) {
+      const start = sheet.getLastRow() + 1;
+      const end = start + rows.length - 1;
+      if (end > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), end - sheet.getMaxRows());
+      sheet.getRange(start, 1, rows.length, 6).setValues(rows);
+      SpreadsheetApp.flush();
+    }
+    // Keep the old records until the separate journal contains them.
+    for (const event of migrated.reverse()) accounts.deleteRow(event.row);
+    if (migrated.length) SpreadsheetApp.flush();
+    pending.forEach(event => props.deleteProperty(event.key));
+  }
+  if (migrate) props.setProperty(migrationKey, 'true');
+}
+
 function kdFlushAccountsJournal_(props, master) {
-  const pending = Object.entries(props.getProperties()).filter(([key]) => key.startsWith(KD_ACCOUNTS_PENDING));
+  const pending = [];
+  const payment = [];
+  for (const [key, value] of Object.entries(props.getProperties())) {
+    if (!key.startsWith(KD_ACCOUNTS_PENDING)) continue;
+    try {
+      const event = JSON.parse(value);
+      const destination = kdIsPaymentJournalEvent_(event.kind) ? payment : pending;
+      destination.push({ ...event, key, id: key.slice(KD_ACCOUNTS_PENDING.length) });
+    } catch (error) {
+      console.error('Kitvei Daat accounts journal: invalid event ' + key + ' ' + error.message);
+    }
+  }
   let sheet = master.getSheetByName(KD_ACCOUNTS_JOURNAL);
   if (!sheet) {
     const previous = master.getSheetByName(KD_ACCOUNTS_PREVIOUS_JOURNAL);
     if (previous) sheet = previous.setName(KD_ACCOUNTS_JOURNAL);
     else if (pending.length) sheet = master.insertSheet(KD_ACCOUNTS_JOURNAL);
+  }
+  try {
+    kdFlushPaymentJournal_(props, master, sheet, payment);
+  } catch (error) {
+    console.error('Kitvei Daat payment journal:', error.message);
   }
   if (!sheet) return null;
   if (sheet.getMaxColumns() < 8) sheet.insertColumnsAfter(sheet.getMaxColumns(), 8 - sheet.getMaxColumns());
@@ -2242,20 +2305,14 @@ function kdFlushAccountsJournal_(props, master) {
   const ids = new Set(sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().flat() : []);
   const rows = [];
   const processed = [];
-  pending.forEach(([key, value]) => {
-    try {
-      const event = JSON.parse(value);
-      const id = key.slice(KD_ACCOUNTS_PENDING.length);
-      if (!ids.has(id)) {
-        const studentId = kdQuotaMappingId_(event.studentId);
-        rows.push([id, event.at, event.kind, studentId, kdSafeCell_(event.detail || ''),
-          event.credits ?? '', event.units ?? '', kdSafeCell_(names.get(studentId) || '')]);
-      }
-      processed.push(key);
-    } catch (error) {
-      console.error('Kitvei Daat accounts journal: invalid event ' + key + ' ' + error.message);
+  for (const event of pending) {
+    if (!ids.has(event.id)) {
+      const studentId = kdQuotaMappingId_(event.studentId);
+      rows.push([event.id, event.at, event.kind, studentId, kdSafeCell_(event.detail || ''),
+        event.credits ?? '', event.units ?? '', kdSafeCell_(names.get(studentId) || '')]);
     }
-  });
+    processed.push(event.key);
+  }
   if (rows.length) {
     const start = sheet.getLastRow() + 1;
     const end = start + rows.length - 1;
@@ -2277,6 +2334,7 @@ function kdReadAccountsJournal_(props, master, requestedMonth, offset) {
   const rows = sheet && sheet.getLastRow() > 1
     ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues() : [];
   rows.forEach(([id, at, kind, studentId, detail, credits, units, studentName]) => {
+    if (kdIsPaymentJournalEvent_(kind)) return;
     const date = new Date(at);
     if (!Number.isFinite(date.getTime())) return;
     const eventMonth = kdHebrewMonthForDate_(Utilities.formatDate(date, 'Asia/Jerusalem', 'yyyy-MM-dd'));
