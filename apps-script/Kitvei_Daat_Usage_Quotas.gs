@@ -143,10 +143,76 @@ function repairKitveiDaatSharedQuotaReport() {
 }
 
 const KD_SCAN_OVERAGE = 'KD_SCAN_OVERAGE:';
+const KD_SCAN_DECLARATION_CONTROL = 'ניהול הצהרות תשלום';
+const KD_SCAN_BLOCK_DETAIL = 'שליחת סריקות והגהות נחסמה לאחר בדיקת הצהרת תשלום';
 
 function kdScanOverageReviews_(props) {
   return Object.entries(props.getProperties()).filter(([key]) => key.startsWith(KD_SCAN_OVERAGE))
     .map(([key, value]) => Object.assign({ id: key.slice(KD_SCAN_OVERAGE.length) }, JSON.parse(value)));
+}
+
+// Sheet editors can revoke a declaration, but this operation never changes a manual block.
+function kdSyncScanDeclarationControls_(props, master, month) {
+  const reviews = kdScanOverageReviews_(props).filter(review => review.month === month);
+  let sheet = master.getSheetByName(KD_SCAN_DECLARATION_CONTROL);
+  if (!sheet && !reviews.length) return;
+  if (!sheet) sheet = master.insertSheet(KD_SCAN_DECLARATION_CONTROL);
+  if (!sheet.getLastRow()) {
+    sheet.setRightToLeft(true).setFrozenRows(1);
+    sheet.getRange('A:E').setNumberFormat('@');
+    sheet.appendRow(['מזהה הצהרה', 'מועד הצהרה', 'שם תלמיד', 'תעודת זהות', 'חודש', 'בטל הצהרה', 'מצב']);
+    sheet.hideColumns(1);
+  } else if (sheet.getRange('F1').getValue() !== 'בטל הצהרה' || sheet.getRange('G1').getValue() !== 'מצב') {
+    throw new Error('כותרות גיליון ניהול הצהרות התשלום אינן תקינות.');
+  }
+  const rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getValues() : [];
+  const byId = new Map();
+  reviews.forEach(review => {
+    if (!review.controlId) {
+      review.controlId = Utilities.getUuid();
+      props.setProperty(KD_SCAN_OVERAGE + review.id, JSON.stringify(review));
+    }
+    byId.set(review.controlId, review);
+  });
+
+  const existing = new Set();
+  rows.forEach(([id, at, name, studentId, period, requested, status], index) => {
+    if (!id) return;
+    existing.add(id);
+    const review = byId.get(id);
+    if (review && requested === true && !review.revokedAt) {
+      review.revokedAt = new Date().toISOString();
+      props.setProperty(KD_SCAN_OVERAGE + review.id, JSON.stringify(review));
+      kdQueueAccountEvent_(props, 'revoke:' + review.controlId, 'scan-overage-revoked', {
+        studentId: review.studentId, detail: 'הצהרת התשלום בוטלה מגיליון הניהול'
+      }, review.revokedAt);
+    }
+    const nextStatus = review?.revokedAt ? 'בוטלה' :
+      review ? 'פעילה' : status === 'בוטלה' ? status : 'אינה פעילה';
+    if (requested === true || nextStatus !== status) {
+      sheet.getRange(index + 2, 6, 1, 2).setValues([[false, nextStatus]]);
+    }
+  });
+  const missing = reviews.filter(review => !existing.has(review.controlId));
+  if (missing.length) {
+    const start = sheet.getLastRow() + 1;
+    const end = start + missing.length - 1;
+    if (end > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), end - sheet.getMaxRows());
+    sheet.getRange(start, 1, missing.length, 7).setValues(missing.map(review => [
+      review.controlId, review.at, kdSafeCell_(review.name), review.studentId, kdMonthLabel_(review.month),
+      false, review.revokedAt ? 'בוטלה' : 'פעילה'
+    ]));
+    sheet.getRange(start, 6, missing.length, 1).insertCheckboxes();
+  }
+}
+
+function kdScanDeclarationBlockHistory_(master) {
+  const sheet = master.getSheetByName(KD_PAYMENT_JOURNAL);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues()
+    .filter(row => row[5] === KD_SCAN_BLOCK_DETAIL)
+    .map(([id, at, kind, studentId, name]) => ({ id, at, name, studentId: kdQuotaMappingId_(studentId) }))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 
 const KD_SCAN_BLOCK_FORM = 'KD_SCAN_BLOCK_FORM_V1';
@@ -224,11 +290,11 @@ function kdActiveScanBlockReview_(props, code) {
   if (!kdQuotaConfig_(props).requireScanOverageDeclaration) return null;
   const review = kdScanOverageReviews_(props).find(item => item.code === code);
   const issued = Date.parse(review?.at || '');
-  return Number.isFinite(issued) && Date.now() - issued <= 30 * 86400000 ? review : null;
+  return !review?.revokedAt && Number.isFinite(issued) && Date.now() - issued <= 30 * 86400000 ? review : null;
 }
 
 function kdNotifyScanOverage_(props, master, review) {
-  if (review.mailSent || review.resolved) return;
+  if (review.mailSent || review.resolved || review.revokedAt) return;
   try {
     const recipients = kdReadQuotaRecipients_(kdQuotaSettingsSheet_(master));
     kdValidateQuotaRecipients_(recipients);
@@ -273,7 +339,7 @@ function kdResolveScanOverage_(props, master, review, block) {
   props.setProperty(KD_SCAN_OVERAGE + review.id, JSON.stringify(review));
   kdQueueAccountEvent_(props, Utilities.getUuid(), 'scan-overage-review', {
     studentId: review.studentId,
-    detail: block ? 'שליחת סריקות והגהות נחסמה לאחר בדיקת הצהרת תשלום' : 'הצהרת תשלום סומנה כנבדקה'
+    detail: block ? KD_SCAN_BLOCK_DETAIL : 'הצהרת תשלום סומנה כנבדקה'
   });
 }
 
@@ -310,7 +376,8 @@ function kdScanOverageBlockPage_(params, save) {
 
 function kdScanQuotaMonth_(props, settings, month, studentId, usage) {
   if (!settings.enabled || settings.requireScanOverageDeclaration !== true || !usage?.balance.reached) return null;
-  return props.getProperty(KD_SCAN_OVERAGE + month + ':' + studentId) ? null : month;
+  const saved = props.getProperty(KD_SCAN_OVERAGE + month + ':' + studentId);
+  return saved && !JSON.parse(saved).revokedAt ? null : month;
 }
 
 function kdScanQuotaCheck_(props, studentId) {
@@ -364,15 +431,17 @@ function kdQuotaAction_(body) {
       if (body.action === 'quota-payment-alerts' || body.action === 'quota-review-payment') {
         const reviews = settings.requireScanOverageDeclaration ? kdScanOverageReviews_(props) : [];
         if (body.action === 'quota-payment-alerts') {
-          const pending = reviews.filter(review => !review.resolved);
+          const pending = reviews.filter(review => !review.resolved && !review.revokedAt);
+          if (body.countOnly !== true) kdFlushAccountsJournal_(props, master);
           return transcriptionJsonOutput_(Object.assign(output, {
             enabled: settings.requireScanOverageDeclaration === true,
             count: pending.length,
-            paymentDeclarations: body.countOnly === true ? undefined : pending.map(({ id, studentId, name, at }) => ({ id, studentId, name, at }))
+            paymentDeclarations: body.countOnly === true ? undefined : pending.map(({ id, studentId, name, at }) => ({ id, studentId, name, at })),
+            declarationBlocks: body.countOnly === true ? undefined : kdScanDeclarationBlockHistory_(master)
           }));
         }
         const review = reviews.find(item => item.id === body.id);
-        if (!review) throw new Error('ההתראה לא נמצאה.');
+        if (!review || review.revokedAt) throw new Error('ההתראה לא נמצאה או שההצהרה בוטלה.');
         kdResolveScanOverage_(props, master, review, body.block === true);
         return transcriptionJsonOutput_(Object.assign(output, { resolved: review.resolved }));
       }
@@ -388,6 +457,7 @@ function kdQuotaAction_(body) {
         return transcriptionJsonOutput_(Object.assign(output, { recipients: recipients }));
       }
       const month = kdCurrentMonth_();
+      if (body.action === 'quota-sync') kdSyncScanDeclarationControls_(props, master, month);
       let limits = kdQuotaOverrides_(props, master, settings, month);
       const editingStudent = body.action === 'quota-search' || body.action === 'quota-set-student';
       if (body.action === 'quota-reset-credits') {
@@ -502,13 +572,18 @@ function kdQuotaAction_(body) {
         if (scanOverageMonth) {
           const review = {
             id: month + ':' + studentId, studentId: studentId, name: usage.name, month: month,
-            at: new Date().toISOString(), code: (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '')
+            at: new Date().toISOString(), controlId: Utilities.getUuid(), code: (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '')
           };
           props.setProperty(KD_SCAN_OVERAGE + review.id, JSON.stringify(review));
           kdQueueAccountEvent_(props, Utilities.getUuid(), 'scan-overage-declaration', {
             studentId: studentId,
             detail: 'התלמיד הצהיר שקנה יחידות נוספות בנדרים פלוס לחודש ' + kdMonthLabel_(month)
           });
+          try {
+            kdSyncScanDeclarationControls_(props, master, month);
+          } catch (error) {
+            console.error('Kitvei Daat declaration controls:', error.message);
+          }
           kdNotifyScanOverage_(props, master, review);
           scanOverageMonth = null;
         }
@@ -2170,9 +2245,14 @@ function syncKitveiDaatUsageQuotas() {
       }
       if (!settings.enabled) return;
       const month = kdCurrentMonth_();
+      try {
+        kdSyncScanDeclarationControls_(props, master, month);
+      } catch (error) {
+        console.error('Kitvei Daat declaration controls:', error.message);
+      }
       if (settings.requireScanOverageDeclaration) {
         kdScanOverageReviews_(props).forEach(review => {
-          if (review.resolved && review.month !== month) props.deleteProperty(KD_SCAN_OVERAGE + review.id);
+          if ((review.resolved || review.revokedAt) && review.month !== month) props.deleteProperty(KD_SCAN_OVERAGE + review.id);
           else kdNotifyScanOverage_(props, master, review);
         });
       }
@@ -2268,7 +2348,7 @@ const KD_ACCOUNTS_PENDING = 'KD_ACCOUNTS_EVENT:';
 const KD_PAYMENT_JOURNAL = 'יומן הצהרות תשלום';
 
 function kdIsPaymentJournalEvent_(kind) {
-  return kind === 'scan-overage-declaration' || kind === 'scan-overage-review';
+  return kind === 'scan-overage-declaration' || kind === 'scan-overage-review' || kind === 'scan-overage-revoked';
 }
 
 // Queue events from both the mail sender and the quota manager. Only readers holding
@@ -2317,7 +2397,8 @@ function kdFlushPaymentJournal_(props, master, accounts, pending) {
     for (const event of [...migrated, ...pending]) {
       if (ids.has(event.id)) continue;
       const studentId = kdQuotaMappingId_(event.studentId);
-      const label = event.kind === 'scan-overage-declaration' ? 'הצהרה על רכישת יחידות' : 'בדיקת הצהרת תשלום';
+      const label = event.kind === 'scan-overage-declaration' ? 'הצהרה על רכישת יחידות' :
+        event.kind === 'scan-overage-revoked' ? 'ביטול הצהרת תשלום' : 'בדיקת הצהרת תשלום';
       rows.push([event.id, event.at, label, studentId, kdSafeCell_(event.name || names.get(studentId) || ''),
         kdSafeCell_(event.detail || '')]);
       ids.add(event.id);

@@ -43,10 +43,12 @@ const declarationProps = { getProperty: key => declarations.get(key) ?? null };
 assert.equal(q.scanOverageMonth(declarationProps, { ...defaults, enabled: true }, "5787-04", "123456789", reachedQuota), null);
 assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-04", "123456789", { balance: b }), null);
 assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-04", "123456789", reachedQuota), "5787-04");
-declarations.set("KD_SCAN_OVERAGE:5787-04:123456789", "approved");
+declarations.set("KD_SCAN_OVERAGE:5787-04:123456789", "{}");
 assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-04", "123456789", reachedQuota), null);
 assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-04", "987654321", reachedQuota), "5787-04");
 assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-05", "123456789", reachedQuota), "5787-05");
+declarations.set("KD_SCAN_OVERAGE:5787-04:123456789", '{"revokedAt":"2026-12-22T12:00:00Z"}');
+assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-04", "123456789", reachedQuota), "5787-04");
 const usage = new Map([["5787-04", [["student", 5400]]], ["5787-05", [["student", 1200]]]]);
 const adjusted = q.afterReset(usage, {month:"5787-04"}, [["student", 5100]]);
 assert.equal(adjusted.get("5787-04")[0][1], 300);
@@ -245,3 +247,45 @@ assert.deepEqual(JSON.parse(JSON.stringify(blockForm.prefill)), [[1, "f".repeat(
 assert.equal(blockForm.before, 0);
 assert.deepEqual(JSON.parse(JSON.stringify(blockForm.blocked)), [["current", true]]);
 console.log("Scan block form prefill, confirmation, expiry and replay checks passed.");
+
+const revocation = vm.runInNewContext(source + `
+  (() => {
+    const month = '5787-04';
+    const id = '123456789';
+    const key = KD_SCAN_OVERAGE + month + ':' + id;
+    const at = new Date().toISOString();
+    const state = new Map([[key, JSON.stringify({
+      studentId: id, month, at, code: 'a'.repeat(64), name: 'תלמיד', controlId: 'current-declaration', resolved: 'blocked'
+    })]]);
+    const props = {
+      getProperty: key => state.get(key),
+      getProperties: () => Object.fromEntries(state),
+      setProperty: (key, value) => state.set(key, value)
+    };
+    const data = [
+      ['מזהה הצהרה', 'מועד הצהרה', 'שם תלמיד', 'תעודת זהות', 'חודש', 'בטל הצהרה', 'מצב'],
+      ['current-declaration', at, 'תלמיד', id, month, true, 'פעילה'],
+      ['stale-declaration', at, 'תלמיד', id, month, true, 'פעילה']
+    ];
+    const sheet = {
+      getLastRow: () => data.length,
+      getRange: (row, col, height) => ({
+        getValue: () => data[0][row === 'F1' ? 5 : 6],
+        getValues: () => data.slice(row - 1, row - 1 + height),
+        setValues: ([values]) => values.forEach((value, index) => { data[row - 1][col + index - 1] = value; })
+      })
+    };
+    const master = {getSheetByName: () => sheet};
+    kdSyncScanDeclarationControls_(props, master, month);
+    kdSyncScanDeclarationControls_(props, master, month);
+    const review = JSON.parse(state.get(key));
+    const journal = [...state.entries()].filter(([key]) => key.startsWith(KD_ACCOUNTS_PENDING));
+    return { review, status: data.slice(1).map(row => row.slice(5)), journal };
+  })()
+`, {});
+assert.equal(revocation.review.resolved, "blocked", "revocation does not undo a prior block");
+assert.ok(revocation.review.revokedAt);
+assert.deepEqual(JSON.parse(JSON.stringify(revocation.status)), [[false, "בוטלה"], [false, "אינה פעילה"]]);
+assert.equal(revocation.journal.length, 1);
+assert.equal(JSON.parse(revocation.journal[0][1]).kind, "scan-overage-revoked");
+console.log("Sheet revocation preserves existing blocks, ignores stale rows and records the change once.");

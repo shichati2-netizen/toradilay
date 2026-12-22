@@ -23,6 +23,7 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
   const runSave = useBackgroundSettingsSave();
   const [alerts, setAlerts] = useState<QuotaAlerts | null>(null);
   const [payments, setPayments] = useState<PaymentDeclaration[] | null>(null);
+  const [declarationBlocks, setDeclarationBlocks] = useState<PaymentDeclaration[]>([]);
   const [handlingPayment, setHandlingPayment] = useState("");
   const [students, setStudents] = useState<RegisteredStudent[]>([]);
   const [error, setError] = useState("");
@@ -42,6 +43,7 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
       if (!response.ok) throw new Error(data.error || "טעינת הצהרות התשלום נכשלה.");
       if (!controller.signal.aborted) {
         setPayments(data.paymentDeclarations ?? []);
+        setDeclarationBlocks(data.declarationBlocks ?? []);
         onPaymentCount(data.count ?? 0);
       }
     }).catch((error) => { if (!controller.signal.aborted) setError(error.message); });
@@ -159,6 +161,21 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
                   <button type="button" className={buttonClass} disabled={Boolean(handlingPayment)}
                     onClick={() => void reviewPayment(payment, true)}>חסום שליחה</button>
                 </div>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
+      {declarationBlocks.length > 0 && (
+        <SectionCard title="חסימות בעקבות הצהרות תשלום" icon={<Bell className="h-4 w-4 text-red-400" />}>
+          <ul className="divide-y divide-white/10">
+            {declarationBlocks.map((payment) => (
+              <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div>
+                  <p className="font-bold">{payment.name || "תלמיד"} <bdi>{payment.studentId}</bdi></p>
+                  <time dateTime={payment.at}>{new Date(payment.at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</time>
+                </div>
+                <span className="text-amber-300">השליחה נחסמה בעקבות הצהרת תשלום</span>
               </li>
             ))}
           </ul>
