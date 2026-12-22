@@ -162,6 +162,15 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
               onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} />
             הפעל מעקב מכסה והתראות
           </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={settings.requireScanOverageDeclaration === true}
+              disabled={settings.requireScanOverageDeclaration === undefined}
+              onChange={(event) => setSettings({ ...settings, requireScanOverageDeclaration: event.target.checked })} />
+            <span>חסום סריקה בהגעה למכסה ואפשר להמשיך לאחר הצהרה על רכישת יחידות
+              <small className="block">הצהרות יופיעו בלשונית התראות ויישלחו לכתובות המייל שהוגדרו להתראות מכסה.</small>
+              {settings.requireScanOverageDeclaration === undefined && <small className="block">להפעלת האפשרות יש לעדכן את פריסת Apps Script.</small>}
+            </span>
+          </label>
           <label className="block">
             קישור לדוח השימוש ב־Google Sheets או ב־Excel ב־Drive
             <input dir="ltr" className={inputClass} value={settings.sourceId}

@@ -142,6 +142,116 @@ function repairKitveiDaatSharedQuotaReport() {
   }
 }
 
+const KD_SCAN_OVERAGE = 'KD_SCAN_OVERAGE:';
+
+function kdScanOverageReviews_(props) {
+  return Object.entries(props.getProperties()).filter(([key]) => key.startsWith(KD_SCAN_OVERAGE))
+    .map(([key, value]) => Object.assign({ id: key.slice(KD_SCAN_OVERAGE.length) }, JSON.parse(value)));
+}
+
+function kdNotifyScanOverage_(props, master, review) {
+  if (review.mailSent || review.resolved) return;
+  try {
+    const recipients = kdReadQuotaRecipients_(kdQuotaSettingsSheet_(master));
+    kdValidateQuotaRecipients_(recipients);
+    if (!recipients.length) return;
+    const url = ScriptApp.getService().getUrl();
+    if (!url) return;
+    const blockUrl = url + '?action=quota-overage-block&code=' + encodeURIComponent(review.code);
+    const subject = 'כתבי דעת — הצהרה על רכישת יחידות';
+    const message = review.name + ' (' + review.studentId + ') הצהיר על רכישת יחידות בנדרים פלוס. הסריקה שוחררה לחודש ' +
+      kdMonthLabel_(review.month) + '. יש לבדוק את התשלום מול נדרים פלוס.';
+    MailApp.sendEmail({
+      to: recipients.join(','), subject: subject,
+      body: message + '\n\nלחסימת שליחת סריקות והגהות: ' + blockUrl,
+      htmlBody: '<div dir="rtl"><p>' + kdQuotaHtml_(message) +
+        '</p><p><a style="display:inline-block;background:#174c81;color:white;padding:9px 14px;border-radius:6px" href="' +
+        kdQuotaHtml_(blockUrl) + '">חסום שליחת סריקות והגהות</a></p></div>'
+    });
+    review.mailSent = true;
+    props.setProperty(KD_SCAN_OVERAGE + review.id, JSON.stringify(review));
+  } catch (error) {
+    console.error('Kitvei Daat payment declaration notification:', error.message);
+  }
+}
+
+function kdResolveScanOverage_(props, master, review, block) {
+  if (review.resolved) return;
+  if (block) {
+    const mapping = master.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB);
+    const rows = mapping.getDataRange().getDisplayValues();
+    const matching = rows.flatMap((row, index) => index > 0 && kdQuotaMappingId_(row[0]) === review.studentId ? [index + 1] : []);
+    if (matching.length !== 1) throw new Error('לא נמצא שיוך יחיד לתלמיד. יש לבדוק את רשימת התלמידים.');
+    const header = String(rows[0]?.[2] || '').trim();
+    if (header && header !== 'חסימת כניסה') throw new Error('עמודת החסימה בגיליון אינה מזוהה.');
+    if (!header) {
+      if (rows.some(row => String(row[2] || '').trim())) throw new Error('העמודה המיועדת לחסימה כבר בשימוש.');
+      mapping.getRange('C1').setValue('חסימת כניסה');
+    }
+    mapping.getRange(matching[0], 3).setValue('חסום');
+    SpreadsheetApp.flush();
+  }
+  review.resolved = block ? 'blocked' : 'reviewed';
+  props.setProperty(KD_SCAN_OVERAGE + review.id, JSON.stringify(review));
+  kdQueueAccountEvent_(props, Utilities.getUuid(), 'scan-overage-review', {
+    studentId: review.studentId,
+    detail: block ? 'שליחת סריקות והגהות נחסמה לאחר בדיקת הצהרת תשלום' : 'הצהרת תשלום סומנה כנבדקה'
+  });
+}
+
+function kdScanOverageBlockPage_(params, save) {
+  const code = String(params?.code || '');
+  if (!/^[0-9a-f]{64}$/.test(code)) return kdQuotaPage_('<p>קישור החסימה אינו תקין.</p>', 'בדיקת הצהרת תשלום');
+  const props = PropertiesService.getScriptProperties();
+  const lock = LockService.getScriptLock();
+  try {
+    if (!lock.tryLock(4000)) throw new Error('המערכת עסוקה. נסה שוב בעוד מספר רגעים.');
+    try {
+      const review = kdScanOverageReviews_(props).find(item => item.code === code);
+      if (!review || Date.now() - Date.parse(review.at) > 30 * 86400000 || !kdQuotaConfig_(props).requireScanOverageDeclaration) {
+        throw new Error('קישור החסימה אינו תקף. אפשר לבדוק את ההתראה דרך התוכנה.');
+      }
+      if (review.resolved) return kdQuotaPage_('<p>ההתראה כבר טופלה.</p>', 'בדיקת הצהרת תשלום');
+      if (save) {
+        kdResolveScanOverage_(props, kdQuotaMaster_(props), review, true);
+        return kdQuotaPage_('<p>שליחת סריקות והגהות נחסמה לתלמיד.</p>', 'בדיקת הצהרת תשלום');
+      }
+      return kdQuotaPage_('<p>לחסום שליחת סריקות והגהות עבור ' + kdQuotaHtml_(review.name) +
+        ' (' + kdQuotaHtml_(review.studentId) + ')?</p>' +
+        '<form method="post" target="_top" action="' + kdQuotaHtml_(ScriptApp.getService().getUrl()) + '">' +
+        '<input type="hidden" name="action" value="quota-overage-block-save">' +
+        '<input type="hidden" name="code" value="' + code + '"><button type="submit">אשר חסימה</button></form>',
+        'בדיקת הצהרת תשלום');
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (error) {
+    return kdQuotaPage_('<p role="alert">' + kdQuotaHtml_(error.message) + '</p>', 'בדיקת הצהרת תשלום');
+  }
+}
+
+function kdScanQuotaMonth_(props, settings, month, studentId, usage) {
+  if (!settings.enabled || settings.requireScanOverageDeclaration !== true || !usage?.balance.reached) return null;
+  return props.getProperty(KD_SCAN_OVERAGE + month + ':' + studentId) ? null : month;
+}
+
+function kdScanQuotaCheck_(props, studentId) {
+  const settings = kdQuotaConfig_(props);
+  if (!settings.enabled || settings.requireScanOverageDeclaration !== true) return null;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(4000)) throw new Error('דוח השימוש מתעדכן. נסה שוב בעוד מספר רגעים.');
+  try {
+    const current = kdQuotaConfig_(props);
+    if (!current.enabled || current.requireScanOverageDeclaration !== true) return null;
+    const month = kdCurrentMonth_();
+    const master = kdQuotaMaster_(props);
+    const usage = kdQuotaUsageIndex_(master, current).get(month + ':' + studentId);
+    return kdScanQuotaMonth_(props, current, month, studentId, usage);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function kdQuotaAction_(body) {
   if (!isAuthorizedTranscriptionToken_(body.token)) {
     return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
@@ -151,6 +261,15 @@ function kdQuotaAction_(body) {
       { ok: false, error: 'יש לעדכן את התוכנה לגרסת מכסות התווים.' });
   }
   const props = PropertiesService.getScriptProperties();
+  if (body.action === 'quota-student' && body.scanCheck === true) {
+    const studentId = String(body.studentId || '');
+    try {
+      if (!/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
+      return transcriptionJsonOutput_({ ok: true, metric: 'characters', scanOverageMonth: kdScanQuotaCheck_(props, studentId) });
+    } catch (error) {
+      return transcriptionJsonOutput_({ ok: false, error: error.message });
+    }
+  }
   const lock = LockService.getScriptLock();
   try {
     if (!lock.tryLock(4000)) throw new Error('דוח השימוש מתעדכן. נסה שוב בעוד מספר רגעים.');
@@ -164,6 +283,21 @@ function kdQuotaAction_(body) {
         return transcriptionJsonOutput_(Object.assign(output, { enabled: false }));
       }
       const master = kdQuotaMaster_(props);
+      if (body.action === 'quota-payment-alerts' || body.action === 'quota-review-payment') {
+        const reviews = settings.requireScanOverageDeclaration ? kdScanOverageReviews_(props) : [];
+        if (body.action === 'quota-payment-alerts') {
+          const pending = reviews.filter(review => !review.resolved);
+          return transcriptionJsonOutput_(Object.assign(output, {
+            enabled: settings.requireScanOverageDeclaration === true,
+            count: pending.length,
+            paymentDeclarations: body.countOnly === true ? undefined : pending.map(({ id, studentId, name, at }) => ({ id, studentId, name, at }))
+          }));
+        }
+        const review = reviews.find(item => item.id === body.id);
+        if (!review) throw new Error('ההתראה לא נמצאה.');
+        kdResolveScanOverage_(props, master, review, body.block === true);
+        return transcriptionJsonOutput_(Object.assign(output, { resolved: review.resolved }));
+      }
       if (body.action === 'quota-accounts-journal') {
         const month = typeof body.month === 'string' && /^5\d{3}-(0[1-9]|1[0-3])$/.test(body.month) ? body.month : '';
         const offset = Number.isSafeInteger(body.offset) && body.offset >= 0 ? body.offset : 0;
@@ -213,7 +347,9 @@ function kdQuotaAction_(body) {
         }
         const next = kdQuotaValidate_(Object.assign({
           charactersPerCredit: settings.charactersPerCredit
-        }, body.settings));
+        }, body.settings, {
+          requireScanOverageDeclaration: body.settings?.requireScanOverageDeclaration ?? settings.requireScanOverageDeclaration
+        }));
         if (kdCreditMode_(settings) !== kdCreditMode_(next)) limits = kdQuotaOverrides_(props, master, next, month);
         const changedSettings = JSON.stringify(kdStoredQuotaConfig_(settings)) !== JSON.stringify(kdStoredQuotaConfig_(next));
         settings = next;
@@ -281,8 +417,26 @@ function kdQuotaAction_(body) {
       const studentId = String(body.studentId || '');
       if (!/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
       const usage = kdQuotaUsageIndex_(master, settings).get(month + ':' + studentId);
-      return transcriptionJsonOutput_(Object.assign(output, usage ? {
-        enabled: true, month: month, usageBasis: kdCreditMode_(settings) ? 'credits' : 'characters', balance: usage.balance,
+      let scanOverageMonth = kdScanQuotaMonth_(props, settings, month, studentId, usage);
+      const confirming = typeof body.confirmOverageMonth === 'string';
+      if (confirming) {
+        if (month !== body.confirmOverageMonth) throw new Error('התחיל חודש חדש. יש לבדוק שוב את יתרת המכסה.');
+        if (scanOverageMonth) {
+          const review = {
+            id: month + ':' + studentId, studentId: studentId, name: usage.name, month: month,
+            at: new Date().toISOString(), code: (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '')
+          };
+          props.setProperty(KD_SCAN_OVERAGE + review.id, JSON.stringify(review));
+          kdQueueAccountEvent_(props, Utilities.getUuid(), 'scan-overage-declaration', {
+            studentId: studentId,
+            detail: 'התלמיד הצהיר שקנה יחידות נוספות בנדרים פלוס לחודש ' + kdMonthLabel_(month)
+          });
+          kdNotifyScanOverage_(props, master, review);
+          scanOverageMonth = null;
+        }
+      }
+      return transcriptionJsonOutput_(Object.assign(output, { overageDeclarationAccepted: confirming }, usage ? {
+        enabled: true, month: month, scanOverageMonth: scanOverageMonth, usageBasis: kdCreditMode_(settings) ? 'credits' : 'characters', balance: usage.balance,
         charactersPerCredit: kdCreditMode_(settings) ? settings.charactersPerCredit ?? null : undefined,
         usageNote: kdCreditMode_(settings) ? master.getSheetByName(KD_CREDIT_DETAIL)?.getRange('A1').getNote() : undefined
       } : { enabled: true, pendingAssociation: true }));
@@ -415,6 +569,7 @@ function kdQuotaValidate_(raw) {
     throw new Error('סוג המכסה אינו תקין.');
   }
   const settings = { metric: 'characters', usageBasis: raw.usageBasis || 'characters', enabled: raw.enabled === true, sourceId: sourceId,
+    requireScanOverageDeclaration: raw.requireScanOverageDeclaration === true,
     institutionUnits: kdValidateQuotaUnits_(raw.institutionUnits), personalUnits: kdValidateQuotaUnits_(raw.personalUnits),
     alerts: [...new Set(raw.alerts)].sort(function(a, b) { return a - b; }), overrides: overrides };
   settings.charactersPerCredit = KD_CHARACTERS_PER_UNIT / KD_CREDITS_PER_UNIT;
@@ -560,6 +715,7 @@ function kdQuotaRevision_(settings, month, monthlyCreditPurchase) {
 function kdPublicQuotaConfig_(settings, limits, month, monthlyCreditPurchase) {
   const output = kdStoredQuotaConfig_(settings);
   output.usageBasis = kdCreditMode_(settings) ? 'credits' : 'characters';
+  output.requireScanOverageDeclaration = settings.requireScanOverageDeclaration === true;
   output.charactersPerCredit = settings.charactersPerCredit ?? null;
   limits.forEach(function(units, key) {
     if (!key.startsWith(month + ':')) return;
@@ -1909,15 +2065,15 @@ function kdQuotaEditForm_(token, usage, month, error) {
     '"><button type="submit">שמור מכסה</button></form>');
 }
 
-function kdQuotaPage_(body) {
+function kdQuotaPage_(body, title = 'עדכון יחידות') {
   return HtmlService.createHtmlOutput('<!doctype html><html lang="he" dir="rtl"><head><style>' +
     'body{font:16px system-ui,sans-serif;background:#edf3f9;color:#13304f;margin:0;padding:24px}' +
     'main{max-width:580px;margin:24px auto;background:#fff;border:1px solid #d4e0ec;padding:24px;border-radius:12px}' +
     'h1,h2{margin:0 0 12px}dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}dd{margin:0;font-weight:700}' +
     'form{display:grid;gap:8px;margin-top:20px}input,button{font:inherit;padding:9px;border-radius:6px}' +
     'input{border:1px solid #71879c}button{border:0;background:#174c81;color:white;cursor:pointer}' +
-    '[role=alert]{color:#991b1b}</style></head><body><main><h1>עדכון יחידות</h1>' + body +
-    '</main></body></html>').setTitle('עדכון יחידות · כתבי דעת')
+    '[role=alert]{color:#991b1b}</style></head><body><main><h1>' + kdQuotaHtml_(title) + '</h1>' + body +
+    '</main></body></html>').setTitle(title + ' · כתבי דעת')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -1936,6 +2092,12 @@ function syncKitveiDaatUsageQuotas() {
       }
       if (!settings.enabled) return;
       const month = kdCurrentMonth_();
+      if (settings.requireScanOverageDeclaration) {
+        kdScanOverageReviews_(props).forEach(review => {
+          if (review.resolved && review.month !== month) props.deleteProperty(KD_SCAN_OVERAGE + review.id);
+          else kdNotifyScanOverage_(props, master, review);
+        });
+      }
       const limits = kdQuotaOverrides_(props, master, settings, month);
       try {
         kdSyncUsage_(props, master, settings, month, limits);

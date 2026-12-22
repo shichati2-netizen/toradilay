@@ -1,5 +1,6 @@
 import { checkAdmin, checkManagementRequest } from "@/lib/server/guard";
 import { quotaScript } from "@/lib/server/usage-quotas";
+import { getStudentMappingForLogin } from "@/lib/server/sheets";
 import type { QuotaSettings, StudentQuota } from "@/lib/usage-quotas";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ type AdminData = { settings?: QuotaSettings; reportId?: string | null; settingsU
 
 async function adminRequest(req: Request, action: string, payload: Record<string, unknown> = {}) {
   const station = req.headers.has("x-station-pin");
-  const stationAllowed = ["quota-config", "quota-search", "quota-set-student", "quota-alerts", "quota-link-student", "quota-accounts-journal"].includes(action);
+  const stationAllowed = ["quota-config", "quota-search", "quota-set-student", "quota-alerts", "quota-link-student", "quota-accounts-journal", "quota-payment-alerts", "quota-review-payment"].includes(action);
   if (station && !stationAllowed) {
     return Response.json({ error: "פעולה זו זמינה בניהול המלא בלבד." }, { status: 403 });
   }
@@ -45,6 +46,9 @@ export function GET(req: Request) {
     }
     return adminRequest(req, "quota-accounts-journal", { month, offset });
   }
+  if (params.get("view") === "payment-alerts") {
+    return adminRequest(req, "quota-payment-alerts", { countOnly: params.get("count") === "1" });
+  }
   return adminRequest(req, params.get("view") === "alerts" ? "quota-alerts" : "quota-config");
 }
 
@@ -56,6 +60,13 @@ export async function PUT(req: Request) {
 
 export async function PATCH(req: Request) {
   const body = await req.json().catch(() => null);
+  if (body?.action === "review-payment") {
+    if (typeof body.id !== "string" || !/^5\d{3}-(0[1-9]|1[0-3]):\d{9}$/.test(body.id) ||
+        typeof body.block !== "boolean") {
+      return Response.json({ error: "פרטי בדיקת ההצהרה אינם תקינים." }, { status: 400 });
+    }
+    return adminRequest(req, "quota-review-payment", { id: body.id, block: body.block });
+  }
   if (body?.action === "link-student") {
     if (typeof body.studentId !== "string" || !/^\d{9}$/.test(body.studentId) ||
         typeof body.sourceName !== "string" || !body.sourceName.trim() || body.sourceName.length > 200 ||
@@ -91,12 +102,28 @@ export async function PATCH(req: Request) {
 
 export async function POST(req: Request) {
   if (req.headers.has("x-admin-pin") || req.headers.has("x-station-pin")) return adminRequest(req, "quota-sync");
-  const body = await req.json().catch(() => null) as { studentId?: unknown } | null;
+  const body = await req.json().catch(() => null) as { studentId?: unknown; scanCheck?: boolean; confirmOverageMonth?: unknown } | null;
   if (typeof body?.studentId !== "string" || !/^\d{9}$/.test(body.studentId)) {
     return Response.json({ error: "תעודת הזהות אינה תקינה." }, { status: 400 });
   }
   try {
-    const result = await quotaScript<StudentQuota>("quota-student", { studentId: body.studentId });
+    const confirmation = body.confirmOverageMonth;
+    if (confirmation !== undefined) {
+      if (typeof confirmation !== "string" || !/^5\d{3}-(0[1-9]|1[0-3])$/.test(confirmation)) {
+        return Response.json({ error: "פרטי האישור אינם תקינים." }, { status: 400 });
+      }
+      const mapping = await getStudentMappingForLogin(body.studentId, true);
+      if (!mapping?.fullName || mapping.blocked) {
+        return Response.json({ error: "אין הרשאה לאשר המשך סריקה. אנא פנה לאחראי." }, { status: 403 });
+      }
+      const result = await quotaScript<{ overageDeclarationAccepted?: boolean }>("quota-student", {
+        studentId: body.studentId, confirmOverageMonth: confirmation,
+      });
+      return result?.overageDeclarationAccepted === true
+        ? Response.json({ accepted: true })
+        : Response.json({ error: "לא ניתן לאשר כרגע. נסה לבדוק את יתרת המכסה שוב." }, { status: 409 });
+    }
+    const result = await quotaScript<StudentQuota>("quota-student", { studentId: body.studentId, scanCheck: body.scanCheck === true });
     return Response.json(result ?? { enabled: false });
   } catch {
     return Response.json({ error: "לא היה ניתן לעדכן יתרות מהדוח. נסה שוב." }, { status: 503 });

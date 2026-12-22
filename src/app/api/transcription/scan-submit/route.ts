@@ -24,12 +24,12 @@ export async function POST(req: Request) {
   let phase = "validation";
   let httpStatus: number | undefined;
 
-  function rejectSubmission(message: string, status: number) {
+  function rejectSubmission(message: string, status: number, scanOverageMonth?: string) {
     writeDiagnosticLog({
       event: "scanner.submit.failed",
       details: { phase, httpStatus, status, requestId: requestId || undefined, message },
     });
-    return Response.json({ ok: false, error: message.slice(0, 500), requestId: requestId || undefined }, { status });
+    return Response.json({ ok: false, error: message.slice(0, 500), scanOverageMonth, requestId: requestId || undefined }, { status });
   }
 
   writeDiagnosticLog({ level: "info", event: "scanner.submit.started" });
@@ -268,9 +268,18 @@ export async function POST(req: Request) {
     phase = "apps-script-response";
     httpStatus = response.status;
     const text = await response.text();
-    let result: { ok?: boolean; error?: string; requestId?: string; recipient?: string };
+    let result: { ok?: boolean; error?: string; requestId?: string; recipient?: string; scanOverageMonth?: string };
     try { result = JSON.parse(text) as typeof result; }
     catch { throw new Error("Apps Script החזיר תשובה לא תקינה. יש לבדוק את פרסום הסקריפט."); }
+    if (result.scanOverageMonth) {
+      const message = result.error || "הגעת למגבלת היחידות החודשית.";
+      try {
+        updateTranscriptionRequestStatus(requestId, "failed", { failureReason: message });
+      } catch (error) {
+        writeDiagnosticLog({ level: "warn", event: "scanner.submit.status-write-failed", details: { requestId, error } });
+      }
+      return rejectSubmission(message, 403, result.scanOverageMonth);
+    }
     if (!response.ok || result.ok !== true) throw new Error(result.error || "שליחת הסריקה נכשלה.");
     if (result.requestId && result.requestId !== requestId) throw new Error("מזהה הבקשה שחזר אינו תואם.");
     try {

@@ -722,6 +722,10 @@ function processTranscriptionReplies() {
  * - action=emails/transcriptions/all/ping: תאימות לממשק ה-Web App הישן.
  */
 function doPost(e) {
+  if (e?.parameter?.action === 'quota-overage-block-save' &&
+      /^application\/x-www-form-urlencoded(?:;|$)/i.test(e.postData?.type || '')) {
+    return kdScanOverageBlockPage_(e.parameter, true);
+  }
   if (e?.parameter?.action === 'quota-edit-save' &&
       /^application\/x-www-form-urlencoded(?:;|$)/i.test(e.postData?.type || '')) {
     return kdQuotaEditPage_(e.parameter, true);
@@ -743,7 +747,8 @@ function doPost(e) {
     return kdStationManagement_(body);
   }
   if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients',
-      'quota-alerts', 'quota-link-student', 'quota-reset-credits', 'quota-accounts-journal'].includes(body.action)) {
+      'quota-alerts', 'quota-link-student', 'quota-reset-credits', 'quota-accounts-journal',
+      'quota-payment-alerts', 'quota-review-payment'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
   if (body && body.action === 'scan-check') {
@@ -921,14 +926,14 @@ function handleTranscriptionSend_(body, archiveScan) {
       // Diagnostics must not interrupt submission if the cache is unavailable.
     }
   }
-  function failure(message) {
+  function failure(message, scanOverageMonth) {
     const error = String(message).slice(0, 500);
     const safeError = error
       .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL]')
       .replace(/\b\d{9,12}\b/g, '[ID]');
     Logger.log('ToraDelia submit failed: request=' + logId + ', stage=' + stage + ', error=' + safeError);
     trace('failed', safeError);
-    return transcriptionJsonOutput_({ ok: false, requestId: validRequestId ? requestId : undefined, error: error });
+    return transcriptionJsonOutput_({ ok: false, requestId: validRequestId ? requestId : undefined, error: error, scanOverageMonth: scanOverageMonth });
   }
   if (!isAuthorizedTranscriptionToken_(body.token)) return failure('מפתח החיבור אינו תקין.');
   traceScan = archiveScan || (body.kind === 'handwriting' && (body.purpose === 'initial' || body.purpose === 'proofread'));
@@ -1011,6 +1016,12 @@ function handleTranscriptionSend_(body, archiveScan) {
         status: 'pending',
         recipient: sentRecipient
       });
+    }
+
+    if (!existing && kind === 'handwriting' && purpose) {
+      stage = 'scan-quota';
+      const scanOverageMonth = kdScanQuotaCheck_(properties, studentId);
+      if (scanOverageMonth) return failure('הגעת למגבלת היחידות החודשית.', scanOverageMonth);
     }
 
     stage = 'attachments';
@@ -1196,6 +1207,7 @@ function handleLegacyWebAppAction_(actionValue) {
 /** Web App endpoint שבו ToraDelia בודקת אם בקשת תמלול הסתיימה. */
 function doGet(e) {
   const action = e && e.parameter ? String(e.parameter.action || '') : '';
+  if (action === 'quota-overage-block') return kdScanOverageBlockPage_(e.parameter, false);
   if (action === 'quota-edit') return kdQuotaEditPage_(e.parameter, false);
   if (action !== 'status') {
     return handleLegacyWebAppAction_(action || 'ping');

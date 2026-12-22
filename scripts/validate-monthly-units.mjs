@@ -5,7 +5,7 @@ import vm from "node:vm";
 const source = readFileSync("apps-script/Kitvei_Daat_Usage_Quotas.gs", "utf8");
 const q = vm.runInNewContext(source + `
   ({config: kdQuotaConfig_, count: kdCreditCount_, limit: kdStudentQuotaLimit_,
-    cells: kdQuotaReportCells_, balance: kdQuotaBalance_, validate: kdQuotaValidate_,
+    cells: kdQuotaReportCells_, scanOverageMonth: kdScanQuotaMonth_, balance: kdQuotaBalance_, validate: kdQuotaValidate_,
     afterReset: kdCreditsAfterReset_, store: kdStoreQuotaConfig_, raw: kdQuotaToStorage_, read: kdQuotaFromStorage_, convert: kdConvertedUsage_, rows: kdSourceUsageRows_, month: kdMonth_, label: kdMonthLabel_, yearLabel: kdHebrewYearLabel_})
 `, { td_normalizeHeader_: value => String(value).replace(/[\s"'״׳]/g, ""), Utilities: { newBlob: (s) => ({ getBytes: () => Buffer.from(s) }) } });
 const props = (config) => ({ getProperty: key => key.endsWith("V3") ? JSON.stringify(config) : null });
@@ -36,6 +36,17 @@ assert.deepEqual([...q.cells(b,true)],[10.5,2.375,8.125,0]);
 assert.deepEqual([...q.cells(b,false)],[10500,2375,8125,0]);
 assert.equal(q.balance(9999,10000,[]).reached,false);
 assert.equal(q.balance(10000,10000,[]).reached,true);
+const overageSettings = { enabled: true, requireScanOverageDeclaration: true };
+const reachedQuota = { balance: q.balance(10000, 10000, []) };
+const declarations = new Map();
+const declarationProps = { getProperty: key => declarations.get(key) ?? null };
+assert.equal(q.scanOverageMonth(declarationProps, { ...defaults, enabled: true }, "5787-04", "123456789", reachedQuota), null);
+assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-04", "123456789", { balance: b }), null);
+assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-04", "123456789", reachedQuota), "5787-04");
+declarations.set("KD_SCAN_OVERAGE:5787-04:123456789", "approved");
+assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-04", "123456789", reachedQuota), null);
+assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-04", "987654321", reachedQuota), "5787-04");
+assert.equal(q.scanOverageMonth(declarationProps, overageSettings, "5787-05", "123456789", reachedQuota), "5787-05");
 const usage = new Map([["5787-04", [["student", 5400]]], ["5787-05", [["student", 1200]]]]);
 const adjusted = q.afterReset(usage, {month:"5787-04"}, [["student", 5100]]);
 assert.equal(adjusted.get("5787-04")[0][1], 300);
@@ -133,3 +144,48 @@ const laterMonth = buildReport([["5787-03", "", 4]]);
 assert.equal(laterMonth.overview[2][1], 1000);
 assert.equal(laterMonth.overview[2].at(-1), 1480.339);
 console.log("Monthly units, credit purchases and report checks passed");
+
+const paymentReview = vm.runInNewContext(source + `
+  (() => {
+    const current = '5787-04:123456789';
+    const code = 'a'.repeat(64);
+    const property = KD_SCAN_OVERAGE + current;
+    const store = new Map([[property, JSON.stringify({
+      code, month: '5787-04', studentId: '123456789', name: 'תלמיד', at: new Date().toISOString()
+    })]]);
+    const props = {
+      getProperties: () => Object.fromEntries(store),
+      setProperty: (key, value) => store.set(key, value),
+    };
+    const updates = [];
+    const rows = [['תעודת זהות', 'שם מלא', 'חסימת כניסה'], ['123456789', 'תלמיד', '']];
+    const mapping = {
+      getDataRange: () => ({ getDisplayValues: () => rows }),
+      getRange: (row, col) => ({ setValue: value => updates.push([row, col, value]) }),
+    };
+    PropertiesService.getScriptProperties = () => props;
+    kdQuotaConfig_ = () => ({ requireScanOverageDeclaration: true });
+    kdQuotaMaster_ = () => ({ getSheetByName: () => mapping });
+    kdQuotaPage_ = body => body;
+    kdQueueAccountEvent_ = () => {};
+    const invalid = kdScanOverageBlockPage_({ code: 'b'.repeat(64) }, true);
+    const confirmation = kdScanOverageBlockPage_({ code }, false);
+    const before = updates.length;
+    const blocked = kdScanOverageBlockPage_({ code }, true);
+    const duplicate = kdScanOverageBlockPage_({ code }, true);
+    return { invalid, confirmation, before, blocked, duplicate, updates };
+  })()
+`, {
+  PropertiesService: {},
+  LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+  ScriptApp: { getService: () => ({ getUrl: () => 'https://example.invalid/exec' }) },
+  SpreadsheetApp: { flush() {} },
+  Utilities: { getUuid: () => 'audit-id' },
+  TORADELIA_HANDWRITING_MAPPING_TAB: 'מיפוי תמלול כתב יד',
+});
+assert.match(paymentReview.invalid, /אינו תקף/);
+assert.match(paymentReview.confirmation, /אשר חסימה/);
+assert.equal(paymentReview.before, 0, "opening an email link must not block a student");
+assert.match(paymentReview.blocked, /נחסמה/);
+assert.match(paymentReview.duplicate, /כבר טופלה/);
+assert.deepEqual(JSON.parse(JSON.stringify(paymentReview.updates)), [[2, 3, "חסום"]]);

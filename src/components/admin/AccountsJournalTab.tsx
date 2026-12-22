@@ -11,6 +11,8 @@ const actions = {
   quota: "עדכון מכסה אישית",
   settings: "עדכון הגדרות מכסה",
   reset: "איפוס שימוש",
+  "scan-overage-declaration": "הצהרה על רכישת יחידות",
+  "scan-overage-review": "בדיקת הצהרת תשלום",
   "provider-charge": "חיוב עבודה מספק התמלול",
 };
 

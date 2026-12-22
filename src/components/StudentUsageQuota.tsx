@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CHARACTERS_PER_UNIT, type StudentQuota } from "@/lib/usage-quotas";
 import { FxButton } from "./FxButton";
 import { UnitTopUp } from "./UnitTopUp";
@@ -13,12 +13,18 @@ const percentLabel = (percent: number | null) => percent === null
   ? "—"
   : numbers.format(Math.floor(percent * 100) / 100) + "%";
 
-export function StudentUsageQuota({ studentId, submitting, refreshRevision }: { studentId: string; submitting: boolean; refreshRevision: number }) {
+export function StudentUsageQuota({ studentId, submitting, refreshRevision, onScanOverage }: {
+  studentId: string;
+  submitting: boolean;
+  refreshRevision: number;
+  onScanOverage?: (month: string) => void;
+}) {
   const [quota, setQuota] = useState<StudentQuota | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [dismissedSummary, setDismissedSummary] = useState(false);
   const [showTopUp, setShowTopUp] = useState(false);
   const [details, setDetails] = useState(false);
+  const shownOverage = useRef<string | null>(null);
   const [notice, setNotice] = useState<{ key: string; thresholds: number[] } | null>(null);
 
   useEffect(() => {
@@ -37,6 +43,15 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision }: { 
         setNotice(null);
         return;
       }
+      if (current.scanOverageMonth && onScanOverage) {
+        setNotice(null);
+        setDismissedSummary(true);
+        if (shownOverage.current !== current.scanOverageMonth) {
+          shownOverage.current = current.scanOverageMonth;
+          onScanOverage(current.scanOverageMonth);
+        }
+        return;
+      }
       const { alerts, percent, reached } = current.balance;
       const key = ["kitvei-daat-character-alerts", current.usageBasis ?? "characters", current.month, studentId].join(":");
       let seen: number[] = [];
@@ -51,7 +66,7 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision }: { 
       if (!controller.signal.aborted) setUnavailable(true);
     });
     return () => controller.abort();
-  }, [studentId, submitting, refreshRevision]);
+  }, [studentId, submitting, refreshRevision, onScanOverage]);
 
   function dismiss() {
     setDismissedSummary(true);
@@ -92,7 +107,7 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision }: { 
             <p>נוצלו {units(used)} מתוך {units(limit)} {unit}</p>
             <p>נותרו {units(remaining)} {unit}</p>
             <p>אחוז ניצול <b dir="ltr">{label}</b></p>
-            {reached && <p role="alert" className="font-bold text-red-300">אפשר להמשיך לשלוח. מנהל המערכת יקבל התראה על החריגה אם הוגדרו נמענים.</p>}
+            {reached && !quota.scanOverageMonth && <p role="alert" className="font-bold text-red-300">אפשר להמשיך לשלוח. מנהל המערכת יקבל התראה על החריגה אם הוגדרו נמענים.</p>}
             {topUpButton}
           </div>
         </ScanModal>

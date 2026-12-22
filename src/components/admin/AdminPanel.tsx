@@ -25,6 +25,7 @@ import {
   adminLogin,
   fetchGoogleAuthStatus,
   fetchRegistrationStatus,
+  managementHeaders,
   saveSettings,
 } from "@/lib/client/api";
 import { AccountsJournalTab } from "./AccountsJournalTab";
@@ -63,6 +64,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "stats", label: "סטטיסטיקה ויומן", icon: BarChart3 },
   { id: "ui-copy", label: "נוסחי התוכנה", icon: FileSpreadsheet },
   { id: "stations", label: "ניהול עמדות", icon: HardDrive },
+  { id: "alerts", label: "התראות", icon: Bell },
   { id: "setup", label: "עמדה ויציאה", icon: Terminal },
 ];
 
@@ -98,6 +100,8 @@ export function AdminPanel({
   const [pinError, setPinError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [pin, setPin] = useState<string | null>(null);
+  const [paymentAlertCount, setPaymentAlertCount] = useState(0);
+  const [paymentAlertsEnabled, setPaymentAlertsEnabled] = useState(false);
   const portableUpdate = usePortableUpdate(open && !station, station ? null : pin);
 
   const [tab, setTab] = useState<TabId>("effects");
@@ -163,6 +167,31 @@ export function AdminPanel({
     setSaveError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !pin) return;
+    const controller = new AbortController();
+    async function refreshPaymentAlerts() {
+      if (!pin) return;
+      try {
+        const response = await fetch("/api/usage-quotas?view=payment-alerts&count=1", {
+          headers: managementHeaders(pin, station), cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted) {
+          setPaymentAlertsEnabled(data.enabled === true);
+          setPaymentAlertCount(data.count ?? 0);
+        }
+      } catch { /* The alerts tab can show connection errors when opened. */ }
+    }
+    void refreshPaymentAlerts();
+    const timer = window.setInterval(() => void refreshPaymentAlerts(), 30000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [open, pin, station]);
 
   // אחרי אימות: טעינת כתובת ה-Apps Script השמורה
   useEffect(() => {
@@ -329,7 +358,7 @@ export function AdminPanel({
                 <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                   {/* תפריט צד */}
                   <nav aria-label="לשוניות הגדרות" className="flex min-h-0 shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-2.5 md:w-56 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:overscroll-y-contain md:border-b-0 md:border-l md:p-3">
-                    {(station ? STATION_TABS : TABS).map((t) => (
+                    {(station ? STATION_TABS : TABS.filter(({ id }) => id !== "alerts" || paymentAlertsEnabled)).map((t) => (
                       <button
                         key={t.id}
                         type="button"
@@ -346,6 +375,10 @@ export function AdminPanel({
                       >
                         <t.icon className={`h-[18px] w-[18px] ${tab === t.id ? "text-gold-400" : "text-slate-400"}`} />
                         <span className="whitespace-nowrap md:whitespace-normal">{station && t.id === "stats" ? "נתוני שימוש" : t.label}</span>
+                        {t.id === "alerts" && paymentAlertCount > 0 && (
+                          <span role="img" aria-label="הצהרות תשלום שממתינות לבדיקה"
+                            className="ms-auto h-2.5 w-2.5 shrink-0 rounded-full bg-red-500" />
+                        )}
                         {t.id === "google" && googleEmail && (
                           <span className="ms-auto h-2 w-2 rounded-full bg-emerald-400" title={`מחובר: ${googleEmail}`} />
                         )}
@@ -393,7 +426,7 @@ export function AdminPanel({
                       <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} newStationPin={newStationPin} setNewStationPin={setNewStationPin} />
                     )}
                     {tab === "stats" && <StatsTab pin={pin} usageOnly={station} />}
-                    {station && tab === "alerts" && <StationAlertsTab pin={pin} />}
+                    {tab === "alerts" && <StationAlertsTab pin={pin} station={station} onPaymentCount={setPaymentAlertCount} />}
                     {!station && tab === "ui-copy" && pin && <UiCopyTab pin={pin} />}
                     {!station && tab === "stations" && pin && <StationsTab pin={pin} />}
                     {!station && tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}

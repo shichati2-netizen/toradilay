@@ -34,6 +34,7 @@ import { PathLabel } from "./PathLabel";
 import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
+import { ScanOverageDialog } from "./ScanOverageDialog";
 import { ScanModal } from "./ScanModal";
 import { ScannerHardwareDialog } from "./ScannerHardwareDialog";
 import { TranscriptionDialog } from "./TranscriptionDialog";
@@ -175,6 +176,8 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
   const [refreshingDocuments, setRefreshingDocuments] = useState(false);
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
   const [scanBlocked, setScanBlocked] = useState(false);
+  const [scanOverageMonth, setScanOverageMonth] = useState<string | null>(null);
+  const showScanOverage = useCallback((month: string) => setScanOverageMonth(month), []);
   const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
@@ -392,7 +395,28 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
       return false;
     }
     setScanBlocked(access.scanBlocked === true);
-    return !access.scanBlocked;
+    if (access.scanBlocked) return false;
+    if (quiet) return true;
+    try {
+      const response = await fetch("/api/usage-quotas", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId, scanCheck: true }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (session !== scanSession.current) return false;
+      if (response.ok) {
+        const result = await response.json() as { scanOverageMonth?: string | null };
+        if (session !== scanSession.current) return false;
+        if (result.scanOverageMonth) {
+          setScanOverageMonth(result.scanOverageMonth);
+          return false;
+        }
+      }
+    } catch {
+      if (session !== scanSession.current) return false;
+    }
+    // The submission remains subject to the check in Apps Script if the preflight is unavailable.
+    return true;
   }, [studentId, addToast]);
 
   const previousAdminOpen = useRef(false);
@@ -443,6 +467,10 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
     try {
       const result = await submitScannerFilesApi(studentId, pages, documentName, targetFileId);
       if (!result.ok) {
+        if (scanSession.current === session && result.scanOverageMonth) {
+          setScanOverageMonth(result.scanOverageMonth);
+          return;
+        }
         if (scanSession.current === session && result.error === "חשבונך נחסם. לשחרור אנא פנה לאחראי.") setScanBlocked(true);
         const message = result.error || "לא ניתן לשלוח את הסריקה.";
         throw new Error(result.requestId ? message + " (מזהה בקשה: " + result.requestId + ")" : message);
@@ -603,6 +631,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
   const handleBack = useCallback(() => {
     const wasSending = activeScanSend.current === scanSession.current;
     scanSession.current++;
+    setScanOverageMonth(null);
     setRefreshingDocuments(false);
     setSubmittingScan(false);
     setScanSubmitError(null);
@@ -1041,6 +1070,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
                     onScanNew={handleStartScannerIntake}
                     onScanProofread={handleProofreadScan}
                     scanBlocked={scanBlocked}
+                    onScanOverage={showScanOverage}
                     newScanEnabled={!scanBlocked && config.scannerNewEnabled}
                     proofreadScanEnabled={!scanBlocked && config.scannerProofreadEnabled}
                     scannerFiles={scannerFiles}
@@ -1162,6 +1192,15 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
               </button>
             )}
           </ScanModal>
+        )}
+
+        {scanOverageMonth && (
+          <ScanOverageDialog
+            key={studentId + ":" + scanOverageMonth}
+            studentId={studentId}
+            month={scanOverageMonth}
+            onClose={() => setScanOverageMonth(null)}
+          />
         )}
 
         <Toasts toasts={toasts} onDismiss={removeToast} />

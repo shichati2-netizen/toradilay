@@ -71,6 +71,7 @@ export function StudentFilesScreen({
   onScanNew,
   onScanProofread,
   scanBlocked,
+  onScanOverage,
   newScanEnabled,
   proofreadScanEnabled,
   scannerFiles,
@@ -122,6 +123,7 @@ export function StudentFilesScreen({
   onScanNew: () => void;
   onScanProofread: () => void;
   scanBlocked: boolean;
+  onScanOverage: (month: string) => void;
   newScanEnabled: boolean;
   proofreadScanEnabled: boolean;
   scannerFiles: TranscriptionDriveFile[] | null;
@@ -269,7 +271,8 @@ export function StudentFilesScreen({
                   : "מסמכי Word וקובצי PDF של כתב היד · " + handwritingDocuments.length + " מסמכים"}
               {source === "local" && <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200"><Database className="h-3 w-3" /> מכונן מקומי</span>}
             </p>
-            <StudentUsageQuota studentId={studentId} submitting={submittingScan} refreshRevision={quotaRefreshRevision} />
+            <StudentUsageQuota studentId={studentId} submitting={submittingScan} refreshRevision={quotaRefreshRevision}
+              onScanOverage={handwritingAccessAllowed && !scanBlocked && (newScanEnabled || proofreadScanEnabled) ? onScanOverage : undefined} />
           </div>
         </div>
 

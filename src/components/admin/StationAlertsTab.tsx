@@ -13,9 +13,17 @@ const format = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 type Unlinked = QuotaAlerts["unlinked"][number];
 const alertKey = (row: Unlinked) => row.month + ":" + row.name;
 
-export function StationAlertsTab({ pin }: { pin: string }) {
+type PaymentDeclaration = { id: string; studentId: string; name: string; at: string };
+
+export function StationAlertsTab({ pin, station, onPaymentCount }: {
+  pin: string;
+  station: boolean;
+  onPaymentCount: (count: number) => void;
+}) {
   const runSave = useBackgroundSettingsSave();
   const [alerts, setAlerts] = useState<QuotaAlerts | null>(null);
+  const [payments, setPayments] = useState<PaymentDeclaration[] | null>(null);
+  const [handlingPayment, setHandlingPayment] = useState("");
   const [students, setStudents] = useState<RegisteredStudent[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -26,6 +34,18 @@ export function StationAlertsTab({ pin }: { pin: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    const headers = managementHeaders(pin, station);
+    fetch("/api/usage-quotas?view=payment-alerts", {
+      headers, cache: "no-store", signal: controller.signal,
+    }).then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "טעינת הצהרות התשלום נכשלה.");
+      if (!controller.signal.aborted) {
+        setPayments(data.paymentDeclarations ?? []);
+        onPaymentCount(data.count ?? 0);
+      }
+    }).catch((error) => { if (!controller.signal.aborted) setError(error.message); });
+    if (!station) return () => controller.abort();
     Promise.all([
       fetch("/api/usage-quotas?view=alerts", {
         headers: managementHeaders(pin, true), cache: "no-store", signal: controller.signal,
@@ -42,12 +62,34 @@ export function StationAlertsTab({ pin }: { pin: string }) {
       setStudents(roster.students);
     }).catch((error) => { if (!controller.signal.aborted) setError(error.message); });
     return () => controller.abort();
-  }, [pin, version]);
+  }, [pin, version, station, onPaymentCount]);
 
   function refresh() {
     setAlerts(null);
     setError("");
     setVersion((value) => value + 1);
+  }
+
+  async function reviewPayment(payment: PaymentDeclaration, block: boolean) {
+    setError("");
+    setNotice("");
+    setHandlingPayment(payment.id);
+    try {
+      const response = await fetch("/api/usage-quotas", {
+        method: "PATCH",
+        headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "review-payment", id: payment.id, block }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.resolved) throw new Error(result.error || "עדכון ההתראה נכשל.");
+      setNotice(result.resolved === "blocked" ? "שליחת סריקות והגהות נחסמה לתלמיד." : "ההצהרה סומנה כנבדקה.");
+      setPayments((current) => current?.filter((entry) => entry.id !== payment.id) ?? null);
+      refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "עדכון ההתראה נכשל.");
+    } finally {
+      setHandlingPayment("");
+    }
   }
 
   async function block(student: RegisteredStudent) {
@@ -100,7 +142,29 @@ export function StationAlertsTab({ pin }: { pin: string }) {
       </div>
       {error && <p role="alert" className="text-red-300">{error}</p>}
       {notice && <p role="status" className="text-emerald-300">{notice}</p>}
-      {!alerts && !error && <p role="status">טוען התראות…</p>}
+      {!station && !payments && !error && <p role="status">טוען הצהרות תשלום…</p>}
+      {!station && payments?.length === 0 && <p>אין הצהרות תשלום שממתינות לבדיקה.</p>}
+      {payments && payments.length > 0 && (
+        <SectionCard title="הצהרות על רכישת יחידות שממתינות לבדיקה" icon={<Bell className="h-4 w-4 text-red-400" />}>
+          <ul className="divide-y divide-white/10">
+            {payments.map((payment) => (
+              <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div>
+                  <p className="font-bold">{payment.name} <bdi>{payment.studentId}</bdi></p>
+                  <time dateTime={payment.at}>{new Date(payment.at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</time>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={buttonClass} disabled={Boolean(handlingPayment)}
+                    onClick={() => void reviewPayment(payment, false)}>סמן כנבדק</button>
+                  <button type="button" className={buttonClass} disabled={Boolean(handlingPayment)}
+                    onClick={() => void reviewPayment(payment, true)}>חסום שליחה</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
+      {station && !alerts && !error && <p role="status">טוען התראות…</p>}
       {alerts && !alerts.enabled && <p>מעקב המכסות כבוי.</p>}
       {alerts?.enabled && (
         <>

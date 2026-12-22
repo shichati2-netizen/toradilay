@@ -1,0 +1,85 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { FxButton } from "./FxButton";
+import { UnitTopUp } from "./UnitTopUp";
+import { ScanModal } from "./ScanModal";
+
+export function ScanOverageDialog({ studentId, month, onClose }: {
+  studentId: string;
+  month: string;
+  onClose: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function confirmPurchase() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/usage-quotas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId, confirmOverageMonth: month }),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+      });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok || result.accepted !== true) throw new Error(result.error || "האישור לא נשמר.");
+      setAccepted(true);
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setError(reason instanceof Error ? reason.message : "האישור לא נשמר.");
+      }
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  if (showPayment) return <UnitTopUp onClose={() => setShowPayment(false)} />;
+  if (accepted) return (
+    <ScanModal key="accepted" title="האישור התקבל בהצלחה!" onClose={onClose}>
+      <p className="mt-4">אפשר לחזור למסך המסמכים ולהמשיך בסריקה.</p>
+      <FxButton variant="gold" className="mt-4 px-4 py-2" onClick={onClose}>חזרה למסמכים</FxButton>
+    </ScanModal>
+  );
+  return (
+    <ScanModal key={confirming ? "purchase" : "limit"}
+      title={confirming ? "אישור רכישת יחידות" : "הגעת למגבלת היחידות החודשית"}
+      onClose={onClose}>
+      <div className="mt-4 space-y-4">
+        <p>{confirming
+          ? "הינך מאשר כי קנית יחידות נוספות לשימוש במערכת מעבר למכסה החודשית. שים לב כי האחריות לעקוב שלא תחרוג מכמות היחידות שקנית מוטלת עליך."
+          : "אם שילמת על תוספת יחידות בנדרים פלוס, לחץ על קניתי יחידות."}</p>
+        {confirming && (
+          <p className="text-xs leading-relaxed text-slate-300">
+            <strong>שים לב!</strong> ההצהרה תיבדק מול התשלומים שהתקבלו בנדרים פלוס. אם יתברר שאישרת תשלום בלי לשלם בפועל, תיחסם שליחת הסריקות וההגהות עד לבירור מול האחראי.
+          </p>
+        )}
+        {error && <p role="alert" className="text-red-300">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <FxButton variant="gold" shimmer={false} className="px-4 py-2" disabled={busy}
+            onClick={confirming ? () => void confirmPurchase() : () => setConfirming(true)}>
+            {confirming ? (busy ? "שומר אישור…" : "אני מאשר") : "קניתי יחידות"}
+          </FxButton>
+          {confirming && (
+            <>
+              <FxButton variant="navy" className="px-4 py-2" disabled={busy} onClick={() => setShowPayment(true)}>מעבר לתשלום</FxButton>
+              <FxButton variant="ghost" className="px-4 py-2" disabled={busy} onClick={onClose}>ביטול</FxButton>
+            </>
+          )}
+        </div>
+      </div>
+    </ScanModal>
+  );
+}
