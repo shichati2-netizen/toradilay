@@ -289,3 +289,31 @@ assert.deepEqual(JSON.parse(JSON.stringify(revocation.status)), [[false, "בוט
 assert.equal(revocation.journal.length, 1);
 assert.equal(JSON.parse(revocation.journal[0][1]).kind, "scan-overage-revoked");
 console.log("Sheet revocation preserves existing blocks, ignores stale rows and records the change once.");
+
+const busyNavigation = vm.runInNewContext(source + `
+  (() => {
+    const settings = { enabled: true, requireScanOverageDeclaration: true, usageBasis: 'characters', overrides: {} };
+    const props = { getProperty: () => null, getProperties: () => ({}) };
+    let lockAttempts = 0;
+    PropertiesService.getScriptProperties = () => props;
+    LockService.getScriptLock = () => ({tryLock() { lockAttempts++; return false; }});
+    kdQuotaConfig_ = () => settings;
+    kdQuotaMaster_ = () => ({getSheetByName: () => null});
+    kdCurrentMonth_ = () => '5787-04';
+    kdPublicQuotaConfig_ = () => settings;
+    kdStationQuotaAlerts_ = () => ({ overages: [], unlinked: [] });
+    isAuthorizedTranscriptionToken_ = () => true;
+    transcriptionJsonOutput_ = value => value;
+    const read = (action, countOnly = false) => kdQuotaAction_({ action, metric: 'characters', countOnly });
+    return {
+      settings: read('quota-config'), quotaAlerts: read('quota-alerts'), count: read('quota-payment-alerts', true),
+      paymentAlerts: read('quota-payment-alerts'), lockAttempts
+    };
+  })()
+`, {PropertiesService: {}, LockService: {}});
+assert.equal(busyNavigation.settings.ok, true);
+assert.equal(busyNavigation.quotaAlerts.ok, true);
+assert.equal(busyNavigation.count.count, 0);
+assert.equal(busyNavigation.paymentAlerts.ok, true);
+assert.equal(busyNavigation.lockAttempts, 1, "only the optional journal flush may try the busy lock");
+console.log("Quota settings and alerts stay readable during a locked report import.");

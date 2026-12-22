@@ -397,6 +397,48 @@ function kdScanQuotaCheck_(props, studentId) {
   }
 }
 
+function kdReadQuotaNavigation_(props, body) {
+  const settings = kdQuotaConfig_(props);
+  if (!body.creditsSupported && kdCreditMode_(settings)) throw new Error('יש לעדכן את התוכנה לגרסה שתומכת בתצוגת קרדיטים.');
+  const master = kdQuotaMaster_(props);
+  const month = kdCurrentMonth_();
+  const output = { ok: true, metric: 'characters' };
+  if (body.action === 'quota-alerts') {
+    return Object.assign(output, kdStationQuotaAlerts_(master, settings, month));
+  }
+  if (body.action === 'quota-payment-alerts') {
+    const enabled = settings.requireScanOverageDeclaration === true;
+    const pending = enabled ? kdScanOverageReviews_(props).filter(review => !review.resolved && !review.revokedAt) : [];
+    if (body.countOnly === true) return Object.assign(output, { enabled, count: pending.length });
+    const lock = LockService.getScriptLock();
+    if (lock.tryLock(1)) {
+      try {
+        kdFlushAccountsJournal_(props, master);
+      } catch (error) {
+        console.error('Kitvei Daat declaration history:', error.message);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+    return Object.assign(output, {
+      enabled, count: pending.length,
+      paymentDeclarations: pending.map(({ id, studentId, name, at }) => ({ id, studentId, name, at })),
+      declarationBlocks: kdScanDeclarationBlockHistory_(master)
+    });
+  }
+  const limits = kdQuotaOverrides_(props, master, settings, month, true);
+  const settingsSheet = master.getSheetByName(KD_QUOTA_SETTINGS);
+  const reset = kdCreditReset_(props);
+  return Object.assign(output, {
+    settings: Object.assign(kdPublicQuotaConfig_(settings, limits, month, kdMonthlyCreditPurchases_(master).get(month) ?? null),
+      { resetEpoch: reset?.id || '' }),
+    reportId: props.getProperty(KD_QUOTA_REPORT),
+    settingsUrl: settingsSheet ? master.getUrl() + '#gid=' + settingsSheet.getSheetId() : undefined,
+    recipients: settingsSheet ? kdReadQuotaRecipients_(settingsSheet) : [],
+    resetRequired: Boolean(settings.enabled && kdCreditMode_(settings) && reset && reset.sourceId !== settings.sourceId)
+  });
+}
+
 function kdQuotaAction_(body) {
   if (!isAuthorizedTranscriptionToken_(body.token)) {
     return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
@@ -406,6 +448,15 @@ function kdQuotaAction_(body) {
       { ok: false, error: 'יש לעדכן את התוכנה לגרסת מכסות התווים.' });
   }
   const props = PropertiesService.getScriptProperties();
+  // Opening management screens reads the last stored settings and synced report.
+  // An ongoing report import must not prevent navigation.
+  if (['quota-config', 'quota-alerts', 'quota-payment-alerts'].includes(body.action)) {
+    try {
+      return transcriptionJsonOutput_(kdReadQuotaNavigation_(props, body));
+    } catch (error) {
+      return transcriptionJsonOutput_({ ok: false, error: error.message });
+    }
+  }
   if (body.action === 'quota-student' && body.scanCheck === true) {
     const studentId = String(body.studentId || '');
     try {
@@ -428,18 +479,8 @@ function kdQuotaAction_(body) {
         return transcriptionJsonOutput_(Object.assign(output, { enabled: false }));
       }
       const master = kdQuotaMaster_(props);
-      if (body.action === 'quota-payment-alerts' || body.action === 'quota-review-payment') {
+      if (body.action === 'quota-review-payment') {
         const reviews = settings.requireScanOverageDeclaration ? kdScanOverageReviews_(props) : [];
-        if (body.action === 'quota-payment-alerts') {
-          const pending = reviews.filter(review => !review.resolved && !review.revokedAt);
-          if (body.countOnly !== true) kdFlushAccountsJournal_(props, master);
-          return transcriptionJsonOutput_(Object.assign(output, {
-            enabled: settings.requireScanOverageDeclaration === true,
-            count: pending.length,
-            paymentDeclarations: body.countOnly === true ? undefined : pending.map(({ id, studentId, name, at }) => ({ id, studentId, name, at })),
-            declarationBlocks: body.countOnly === true ? undefined : kdScanDeclarationBlockHistory_(master)
-          }));
-        }
         const review = reviews.find(item => item.id === body.id);
         if (!review || review.revokedAt) throw new Error('ההתראה לא נמצאה או שההצהרה בוטלה.');
         kdResolveScanOverage_(props, master, review, body.block === true);
@@ -475,11 +516,8 @@ function kdQuotaAction_(body) {
           throw error;
         }
       }
-      if (body.action === 'quota-alerts' || body.action === 'quota-link-student') {
+      if (body.action === 'quota-link-student') {
         if (settings.enabled) kdSyncUsage_(props, master, settings, month, limits);
-        if (body.action === 'quota-alerts') {
-          return transcriptionJsonOutput_(Object.assign(output, kdStationQuotaAlerts_(master, settings, month)));
-        }
         if (!settings.enabled) throw new Error('יש להפעיל את מעקב המכסות תחילה.');
         kdLinkStationStudent_(props, master, settings, body);
         return transcriptionJsonOutput_(Object.assign(output, {
@@ -518,7 +556,7 @@ function kdQuotaAction_(body) {
         }
         kdStoreQuotaConfig_(props, settings);
         if (changedSettings) kdQueueAccountEvent_(props, Utilities.getUuid(), 'settings', { detail: 'הגדרות המכסות עודכנו' });
-      } else if (settings.enabled && body.action !== 'quota-config') {
+      } else if (settings.enabled) {
         if (editingStudent) kdTryQuotaRefresh_(props, master, settings, month, limits);
         else kdSyncUsage_(props, master, settings, month, limits);
       }
@@ -778,7 +816,7 @@ function kdStoreQuotaConfig_(props, settings) {
   props.setProperty(KD_QUOTA_CONFIG, JSON.stringify(stored));
 }
 
-function kdQuotaOverrides_(props, master, settings, month) {
+function kdQuotaOverrides_(props, master, settings, month, readOnly = false) {
   const limits = new Map();
   const sheet = master.getSheetByName(kdCreditMode_(settings) ? KD_CREDIT_OVERRIDES : KD_QUOTA_OVERRIDES);
   if (sheet) sheet.getDataRange().getValues().slice(1).forEach(function(row) {
@@ -793,8 +831,10 @@ function kdQuotaOverrides_(props, master, settings, month) {
       const key = month + ':' + pair[0];
       if (pair[1].units !== null && !limits.has(key)) limits.set(key, pair[1].units);
     });
-    kdWritePeriodOverrides_(master, settings, previous, limits, month);
-    kdStoreQuotaConfig_(props, settings);
+    if (!readOnly) {
+      kdWritePeriodOverrides_(master, settings, previous, limits, month);
+      kdStoreQuotaConfig_(props, settings);
+    }
   }
   return limits;
 }
