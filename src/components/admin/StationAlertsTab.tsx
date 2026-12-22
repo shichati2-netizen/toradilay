@@ -25,6 +25,7 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
   const [payments, setPayments] = useState<PaymentDeclaration[] | null>(null);
   const [declarationBlocks, setDeclarationBlocks] = useState<PaymentDeclaration[]>([]);
   const [handlingPayment, setHandlingPayment] = useState("");
+  const [updatingBlock, setUpdatingBlock] = useState(false);
   const [students, setStudents] = useState<RegisteredStudent[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -47,16 +48,15 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
         onPaymentCount(data.count ?? 0);
       }
     }).catch((error) => { if (!controller.signal.aborted) setError(error.message); });
-    if (!station) return () => controller.abort();
     Promise.all([
       fetch("/api/usage-quotas?view=alerts", {
-        headers: managementHeaders(pin, true), cache: "no-store", signal: controller.signal,
+        headers: managementHeaders(pin, station), cache: "no-store", signal: controller.signal,
       }).then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "טעינת ההתראות נכשלה.");
         return result as QuotaAlerts;
       }),
-      fetchRegisteredStudents(pin, true, controller.signal),
+      fetchRegisteredStudents(pin, station, controller.signal),
     ]).then(([data, roster]) => {
       if (controller.signal.aborted) return;
       if (!roster.students) throw new Error(roster.error || "טעינת רשימת התלמידים נכשלה.");
@@ -94,18 +94,23 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
     }
   }
 
-  async function block(student: RegisteredStudent) {
+  async function setBlock(student: RegisteredStudent, blocked: boolean) {
+    const success = blocked ? "שליחת סריקות והגהות נחסמה לתלמיד." : "חסימת השליחה הוסרה.";
+    const failure = blocked ? "חסימת התלמיד נכשלה." : "ביטול החסימה נכשל.";
+    setUpdatingBlock(true);
     setError("");
     setNotice("");
     try {
-      await runSave("שליחת סריקות והגהות נחסמה לתלמיד", async () => {
-        const result = await updateRegisteredStudent(pin, true, student, { ...student, blocked: true });
-        if (!result.success) throw new Error(result.error || "חסימת התלמיד נכשלה.");
+      await runSave(success, async () => {
+        const result = await updateRegisteredStudent(pin, station, student, { ...student, blocked });
+        if (!result.success) throw new Error(result.error || failure);
       });
-      setStudents((current) => current.map((row) => row.id === student.id ? { ...row, blocked: true } : row));
-      setNotice("שליחת סריקות והגהות נחסמה לתלמיד. אפשר לבטל את החסימה ברשימת התלמידים.");
+      setStudents((current) => current.map((row) => row.id === student.id ? { ...row, blocked } : row));
+      setNotice(success);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "חסימת התלמיד נכשלה.");
+      setError(error instanceof Error ? error.message : failure);
+    } finally {
+      setUpdatingBlock(false);
     }
   }
 
@@ -116,7 +121,7 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
       const result = await runSave("השיוך לתלמיד נשמר", async () => {
         const response = await fetch("/api/usage-quotas", {
           method: "PATCH",
-          headers: { ...managementHeaders(pin, true), "Content-Type": "application/json" },
+          headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
           body: JSON.stringify({ action: "link-student", sourceName: row.name, month: row.month, studentId }),
         });
         const result = await response.json();
@@ -131,6 +136,8 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
     }
   }
 
+  const studentsById = new Map(students.map((student) => [student.id, student]));
+  const busy = updatingBlock || Boolean(handlingPayment);
   const unit = "יחידות";
   const amount = (value: number) => format.format(value / CHARACTERS_PER_UNIT);
   const term = query.trim().toLowerCase();
@@ -156,10 +163,15 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
                   <time dateTime={payment.at}>{new Date(payment.at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</time>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className={buttonClass} disabled={Boolean(handlingPayment)}
+                  <button type="button" className={buttonClass} disabled={busy}
                     onClick={() => void reviewPayment(payment, false)}>סמן כנבדק</button>
-                  <button type="button" className={buttonClass} disabled={Boolean(handlingPayment)}
-                    onClick={() => void reviewPayment(payment, true)}>חסום שליחה</button>
+                  {studentsById.get(payment.studentId)?.blocked
+                    ? <button type="button" className={buttonClass} disabled={busy} onClick={() => {
+                      const student = studentsById.get(payment.studentId);
+                      if (student?.blocked) void setBlock(student, false);
+                    }}>בטל חסימה</button>
+                    : <button type="button" className={buttonClass} disabled={busy}
+                      onClick={() => void reviewPayment(payment, true)}>חסום שליחה</button>}
                 </div>
               </li>
             ))}
@@ -175,7 +187,15 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
                   <p className="font-bold">{payment.name || "תלמיד"} <bdi>{payment.studentId}</bdi></p>
                   <time dateTime={payment.at}>{new Date(payment.at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</time>
                 </div>
-                <span className="text-amber-300">השליחה נחסמה בעקבות הצהרת תשלום</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-amber-300">השליחה נחסמה בעקבות הצהרת תשלום</span>
+                  {studentsById.get(payment.studentId)?.blocked && (
+                    <button type="button" className={buttonClass} disabled={busy} onClick={() => {
+                      const student = studentsById.get(payment.studentId);
+                      if (student?.blocked) void setBlock(student, false);
+                    }}>בטל חסימה</button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -189,17 +209,20 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
             {!alerts.overages.length && <p>אין תלמידים שחרגו מהמכסה בחודש הנוכחי.</p>}
             <ul className="divide-y divide-white/10">
               {alerts.overages.map((row) => {
-                const student = students.find(({ id }) => id === row.id);
+                const student = studentsById.get(row.id);
                 return (
                   <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <div>
                       <p className="font-bold">{student?.fullName || row.name} <bdi className="text-slate-400">{row.id}</bdi></p>
                       <p>נוצלו {amount(row.used)} מתוך {amount(row.limit)} {unit}</p>
                     </div>
-                    {student?.blocked ? <span className="text-amber-300">השליחה חסומה</span> :
-                      <button type="button" className={buttonClass} disabled={!student} onClick={() => student && void block(student)}>
-                        חסום שליחה
-                      </button>}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {student?.blocked && <span className="text-amber-300">השליחה חסומה</span>}
+                      <button type="button" className={buttonClass} disabled={busy || !student}
+                        onClick={() => student && void setBlock(student, !student.blocked)}>
+                        {student?.blocked ? "בטל חסימה" : "חסום שליחה"}
+                      </button>
+                    </div>
                   </li>
                 );
               })}

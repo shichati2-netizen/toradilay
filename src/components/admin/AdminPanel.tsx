@@ -101,7 +101,6 @@ export function AdminPanel({
   const [checking, setChecking] = useState(false);
   const [pin, setPin] = useState<string | null>(null);
   const [paymentAlertCount, setPaymentAlertCount] = useState(0);
-  const [paymentAlertsEnabled, setPaymentAlertsEnabled] = useState(false);
   const portableUpdate = usePortableUpdate(open && !station, station ? null : pin);
 
   const [tab, setTab] = useState<TabId>("effects");
@@ -180,7 +179,6 @@ export function AdminPanel({
         if (!response.ok) return;
         const data = await response.json();
         if (!controller.signal.aborted) {
-          setPaymentAlertsEnabled(data.enabled === true);
           setPaymentAlertCount(data.count ?? 0);
         }
       } catch { /* The alerts tab can show connection errors when opened. */ }
@@ -358,7 +356,7 @@ export function AdminPanel({
                 <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                   {/* תפריט צד */}
                   <nav aria-label="לשוניות הגדרות" className="flex min-h-0 shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-2.5 md:w-56 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:overscroll-y-contain md:border-b-0 md:border-l md:p-3">
-                    {(station ? STATION_TABS : TABS.filter(({ id }) => id !== "alerts" || paymentAlertsEnabled)).map((t) => (
+                    {(station ? STATION_TABS : TABS).map((t) => (
                       <button
                         key={t.id}
                         type="button"
