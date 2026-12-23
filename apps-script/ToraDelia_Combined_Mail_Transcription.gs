@@ -751,6 +751,9 @@ function doPost(e) {
       'quota-payment-alerts', 'quota-review-payment'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
+  if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-answer'].includes(body.action)) {
+    return kdStudentFeedback_(body);
+  }
   if (body && body.action === 'scan-check') {
     return isAuthorizedTranscriptionToken_(body.token)
       ? transcriptionJsonOutput_({ ok: true, localScanSubmission: true })
@@ -1618,7 +1621,7 @@ function kdStationManagement_(body) {
       }
       const safeKeys = {
         kiosk: ['rootFolderId', 'rootFolderName', 'targetFolderName', 'fallbackDriveCount', 'autoDetectRemovableDrive',
-          'limitToDEOnly', 'studentLoginRestricted', 'spreadsheetId', 'personalCodeSpreadsheetId'],
+          'limitToDEOnly', 'studentLoginRestricted', 'spreadsheetId', 'personalCodeSpreadsheetId', 'studentTourEnabled', 'studentFeedbackEnabled'],
         transcription: ['enabled', 'phoneUploadEnabled', 'audioFolderHidden', 'audioAccessRestricted', 'audioAllowedStudentIds',
           'handwritingAccessRestricted', 'handwritingAllowedStudentIds', 'allowedStudentIds', 'audioModelOneEmail',
           'audioModelTwoEmail', 'handwritingModelOneEmail', 'handwritingModelTwoEmail', 'audioModelOneReplyEmail',
@@ -1646,5 +1649,102 @@ function kdStationManagement_(body) {
     }
   } catch (error) {
     return transcriptionJsonOutput_({ ok: false, error: String(error.message || error) });
+  }
+}
+
+const KD_FEEDBACK_SHEET = 'פניות למערכת';
+const KD_FEEDBACK_COLUMNS = ['מזהה פנייה', 'תאריך ושעה', 'תעודת זהות', 'שם תלמיד', 'נושא', 'תוכן', 'מענה', 'מועד מענה', 'מועד צפייה'];
+const KD_FEEDBACK_PAGE_SIZE = 30;
+
+function kdFeedbackText_(value, limit) {
+  return typeof value === 'string' && value.trim().length <= limit ? value.trim() : '';
+}
+
+function kdFeedbackCell_(value) {
+  return /^[=+@\-]/.test(value.trimStart()) ? "'" + value : value;
+}
+
+function kdStudentFeedback_(body) {
+  if (!isAuthorizedTranscriptionToken_(body.token)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
+  }
+  const send = data => transcriptionJsonOutput_(Object.assign({ ok: true, metric: 'characters', feedbackReady: true }, data));
+  const write = !['feedback-list', 'feedback-replies'].includes(body.action);
+  const lock = write ? LockService.getScriptLock() : null;
+  try {
+    if (lock && !lock.tryLock(4000)) throw new Error('הגיליון מתעדכן. נסה שוב בעוד מספר רגעים.');
+    try {
+      const master = kdQuotaMaster_(PropertiesService.getScriptProperties());
+      let sheet = master.getSheetByName(KD_FEEDBACK_SHEET);
+      if (body.action === 'feedback-submit' && !sheet) {
+        sheet = master.insertSheet(KD_FEEDBACK_SHEET);
+      }
+      if (sheet && !sheet.getLastRow() && body.action === 'feedback-submit') {
+        sheet.setRightToLeft(true).setFrozenRows(1);
+        sheet.getRange('A:I').setNumberFormat('@');
+        sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).setValues([KD_FEEDBACK_COLUMNS]);
+        sheet.hideColumns(1);
+      }
+      const rowCount = sheet ? sheet.getLastRow() : 0;
+      if (rowCount && sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).getDisplayValues()[0]
+        .some((heading, index) => heading !== KD_FEEDBACK_COLUMNS[index])) {
+        throw new Error('כותרות הגיליון של הפניות אינן תקינות.');
+      }
+      const read = (start, length) => sheet.getRange(start, 1, length, KD_FEEDBACK_COLUMNS.length).getDisplayValues();
+      const record = ([id, at, studentId, name, subject, message, reply, replyAt, seenAt]) =>
+        ({ id, at, studentId, name, subject, message, reply, replyAt, seenAt });
+
+      if (body.action === 'feedback-list') {
+        const page = Number.isSafeInteger(body.page) && body.page >= 0 ? body.page : 0;
+        const last = rowCount - page * KD_FEEDBACK_PAGE_SIZE;
+        const first = Math.max(2, last - KD_FEEDBACK_PAGE_SIZE + 1);
+        const entries = last >= first ? read(first, last - first + 1).reverse().map(record) : [];
+        return send({ entries, hasMore: first > 2 && entries.length > 0 });
+      }
+      const studentId = String(body.studentId || '');
+      if (body.action !== 'feedback-answer' && !/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
+      if (body.action === 'feedback-replies') {
+        const replies = rowCount > 1 ? read(2, rowCount - 1).map(record)
+          .filter(row => row.studentId === studentId && row.reply && !row.seenAt)
+          .map(({ id, subject, reply, replyAt }) => ({ id, subject, reply, replyAt })) : [];
+        return send({ available: true, replies });
+      }
+      const id = String(body.id || '');
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error('מזהה הפנייה אינו תקין.');
+      const match = rowCount > 1
+        ? sheet.getRange(2, 1, rowCount - 1, 1).createTextFinder(id).matchEntireCell(true).findNext() : null;
+      const rowNumber = match?.getRow();
+      const existing = rowNumber ? record(read(rowNumber, 1)[0]) : null;
+      if (body.action === 'feedback-submit') {
+        if (existing) {
+          if (existing.studentId !== studentId) throw new Error('מזהה הפנייה כבר קיים.');
+          return send({});
+        }
+        const subject = kdFeedbackText_(body.subject, 120);
+        const message = kdFeedbackText_(body.message, 2000);
+        const name = kdFeedbackText_(body.name, 200);
+        if (!subject || !message || !name) throw new Error('יש להזין נושא ותוכן לפנייה.');
+        sheet.appendRow([id, new Date().toISOString(), studentId, kdFeedbackCell_(name),
+          kdFeedbackCell_(subject), kdFeedbackCell_(message), '', '', '']);
+      } else {
+        if (!existing || (body.action === 'feedback-seen' && existing.studentId !== studentId)) {
+          throw new Error('הפנייה לא נמצאה.');
+        }
+        if (body.action === 'feedback-answer') {
+          const reply = kdFeedbackText_(body.reply, 2000);
+          if (!reply) throw new Error('יש להזין מענה לפנייה.');
+          if (existing.reply && existing.reply !== reply) throw new Error('כבר נשלח מענה לפנייה זו.');
+          if (!existing.reply) sheet.getRange(rowNumber, 7, 1, 2).setValues([[kdFeedbackCell_(reply), new Date().toISOString()]]);
+        } else if (existing.reply && !existing.seenAt) {
+          sheet.getRange(rowNumber, 9).setValue(new Date().toISOString());
+        }
+      }
+      SpreadsheetApp.flush();
+      return send({});
+    } finally {
+      lock?.releaseLock();
+    }
+  } catch (error) {
+    return transcriptionJsonOutput_({ ok: false, error: error.message });
   }
 }

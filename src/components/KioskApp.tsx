@@ -34,6 +34,8 @@ import { PathLabel } from "./PathLabel";
 import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
+import { StudentFeedbackForm, StudentFeedbackReplies, StudentTour, type FeedbackReply } from "./StudentTools";
+import type { StudentQuota } from "@/lib/usage-quotas";
 import { ScanOverageDialog } from "./ScanOverageDialog";
 import { ScanModal } from "./ScanModal";
 import { ScannerHardwareDialog } from "./ScannerHardwareDialog";
@@ -197,6 +199,13 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
   const [handwritingLoading, setHandwritingLoading] = useState(false);
   const [handwritingError, setHandwritingError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const loginPending = useRef(false);
+  const feedbackLogout = useRef<Promise<Response> | null>(null);
+  const [initialQuota, setInitialQuota] = useState<StudentQuota | null>(null);
+  const [tour, setTour] = useState<"offer" | "start" | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackReplies, setFeedbackReplies] = useState<FeedbackReply[]>([]);
+  const [showFeedbackReplies, setShowFeedbackReplies] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // חלונות
@@ -242,10 +251,13 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
 
   const openStudentWorkspace = useCallback(
     async (id: string): Promise<boolean> => {
+      if (loginPending.current) return false;
+      loginPending.current = true;
       setIsLoading(true);
       setErrorMessage(null);
 
       try {
+        await feedbackLogout.current?.catch(() => {});
         const access = await fetchTranscriptionAccess(id);
         if (!access.enabled || !access.allowed) {
           setErrorMessage(access.error || "לא ניתן לבדוק את הרשאות החשבון. אנא נסה שוב.");
@@ -257,10 +269,18 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
           setErrorMessage("אין לחשבון זה גישה לאזורי התמלול בעמדה.");
           return false;
         }
-        const [audioResult, requests, handwritingResult] = await Promise.all([
+        const [audioResult, requests, handwritingResult, quota, feedback] = await Promise.all([
           canOpenAudio ? searchStudent(id) : null,
           canOpenAudio ? fetchTranscriptionStatus(id) : [],
           canOpenHandwriting ? fetchHandwritingFolderApi(id, { freshMapping: !access.mappingChecked }) : null,
+          fetch("/api/usage-quotas", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ studentId: id }), signal: AbortSignal.timeout(12_000),
+          }).then(async response => response.ok ? await response.json() as StudentQuota : null).catch(() => null),
+          config.studentFeedbackEnabled
+            ? fetch("/api/feedback", { cache: "no-store", signal: AbortSignal.timeout(9_000) })
+              .then(async response => response.ok ? await response.json() as { replies: FeedbackReply[] } : null).catch(() => null)
+            : null,
         ]);
 
         const audioFolderExists = Boolean(audioResult?.found && audioResult?.folder);
@@ -320,6 +340,14 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
         setSource(audioResult?.source);
         setCopiedIds(new Set());
         setPrintedIds(new Set());
+        setInitialQuota(quota);
+        setFeedbackReplies(feedback?.replies ?? []);
+        setShowFeedbackReplies(Boolean(feedback?.replies?.length));
+        if (config.studentTourEnabled) {
+          try {
+            if (!localStorage.getItem("kitvei-tour-seen:" + id)) setTour("offer");
+          } catch { /* The tour remains available from the documents screen. */ }
+        }
         setView("student-files");
         setHandwritingAssociationOpen(needsNameAssociation);
 
@@ -333,10 +361,11 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
         );
         return false;
       } finally {
+        loginPending.current = false;
         setIsLoading(false);
       }
     },
-    [],
+    [config.studentFeedbackEnabled, config.studentTourEnabled],
   );
 
   /* ------------------------------ כניסה לפי תעודת זהות ------------------------------ */
@@ -637,6 +666,12 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
     setScanSubmitError(null);
     setScanSendingInBackground(false);
     setView("id-entry");
+    setTour(null);
+    setFeedbackOpen(false);
+    setShowFeedbackReplies(false);
+    setFeedbackReplies([]);
+    setInitialQuota(null);
+    if (config.studentFeedbackEnabled) feedbackLogout.current = fetch("/api/feedback", { method: "DELETE", signal: AbortSignal.timeout(3000) }).catch(() => new Response(null));
     setFolder(null);
     setFiles([]);
     setPendingTranscriptions(0);
@@ -651,7 +686,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
     setHandwritingError(null);
     setHandwritingLoading(false);
     setErrorMessage(null);
-  }, [scannerFiles, studentId]);
+  }, [config.studentFeedbackEnabled, scannerFiles, studentId]);
 
   /* ------------------------------ הדפסה ------------------------------ */
 
@@ -871,7 +906,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
   }, []);
 
   const openManagement = useCallback((station: boolean) => {
-    if (adminOpen || fleetInstalling) return;
+    if (adminOpen || fleetInstalling || loginPending.current) return;
     setStationMode(station);
     setAdminOpen(true);
   }, [adminOpen, fleetInstalling]);
@@ -1040,7 +1075,16 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
 
         <Header config={active} onOpenRegistration={active.showPersonalCodeLookup ? openRegistration : undefined} />
 
-        <main className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+        {isLoading && view === "id-entry" && (
+          <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-6" role="status">
+            <div className="rounded-2xl bg-slate-950 p-8 text-center text-white">
+              <Loader2 className="mx-auto mb-4 h-12 w-12 animate-spin" aria-hidden="true" />
+              <h2 className="text-xl font-bold">מתחבר למערכת…</h2>
+              <p className="mt-2">טוען את המסמכים ואת פרטי החשבון</p>
+            </div>
+          </div>
+        )}
+        <main inert={isLoading && view === "id-entry"} className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
           <AnimatePresence mode="wait" initial={false}>
             {view === "id-entry" ? (
               <ScreenFrame key="entry" id="entry" animated={animated}>
@@ -1050,7 +1094,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
                   isLoading={isLoading}
                   errorMessage={errorMessage}
                   onClearError={() => setErrorMessage(null)}
-                  keyboardEnabled={!fleetInstalling && !adminOpen && !exitOpen && !registerOpen && !handwritingAssociationOpen && !isShutDown}
+                  keyboardEnabled={!isLoading && !fleetInstalling && !adminOpen && !exitOpen && !registerOpen && !handwritingAssociationOpen && !isShutDown}
                 />
               </ScreenFrame>
             ) : (
@@ -1076,6 +1120,10 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
                     onScanProofread={handleProofreadScan}
                     scanBlocked={scanBlocked}
                     onScanOverage={showScanOverage}
+                    initialQuota={initialQuota}
+                    pauseQuotaDialogs={Boolean(tour || feedbackOpen || showFeedbackReplies || handwritingAssociationOpen)}
+                    onTour={config.studentTourEnabled ? () => setTour("start") : undefined}
+                    onFeedback={config.studentFeedbackEnabled ? () => setFeedbackOpen(true) : undefined}
                     newScanEnabled={!scanBlocked && config.scannerNewEnabled}
                     proofreadScanEnabled={!scanBlocked && config.scannerProofreadEnabled}
                     scannerFiles={scannerFiles}
@@ -1199,7 +1247,23 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
           </ScanModal>
         )}
 
-        {scanOverageMonth && (
+        {view === "student-files" && !handwritingAssociationOpen && !adminOpen && (
+          showFeedbackReplies && feedbackReplies.length > 0 ? (
+            <StudentFeedbackReplies replies={feedbackReplies} onClose={() => setShowFeedbackReplies(false)}
+              onRead={id => {
+                setFeedbackReplies(current => current.filter(reply => reply.id !== id));
+                if (feedbackReplies.length <= 1) setShowFeedbackReplies(false);
+              }} />
+          ) : tour ? (
+            <StudentTour key={tour} introduction={tour === "offer"} audio={audioAccessAllowed}
+              handwriting={handwritingAccessAllowed} feedback={config.studentFeedbackEnabled} onClose={() => {
+                try { localStorage.setItem("kitvei-tour-seen:" + studentId, "1"); } catch {}
+                setTour(null);
+              }} />
+          ) : feedbackOpen ? <StudentFeedbackForm onClose={() => setFeedbackOpen(false)} /> : null
+        )}
+
+        {scanOverageMonth && !tour && !feedbackOpen && !(showFeedbackReplies && feedbackReplies.length) && !handwritingAssociationOpen && (
           <ScanOverageDialog
             key={studentId + ":" + scanOverageMonth}
             studentId={studentId}

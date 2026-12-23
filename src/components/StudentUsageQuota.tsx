@@ -13,13 +13,16 @@ const percentLabel = (percent: number | null) => percent === null
   ? "—"
   : numbers.format(Math.floor(percent * 100) / 100) + "%";
 
-export function StudentUsageQuota({ studentId, submitting, refreshRevision, onScanOverage }: {
+export function StudentUsageQuota({ studentId, submitting, refreshRevision, onScanOverage, initialQuota, pauseDialogs }: {
   studentId: string;
   submitting: boolean;
   refreshRevision: number;
   onScanOverage?: (month: string) => void;
+  initialQuota: StudentQuota | null;
+  pauseDialogs: boolean;
 }) {
-  const [quota, setQuota] = useState<StudentQuota | null>(null);
+  const [quota, setQuota] = useState<StudentQuota | null>(initialQuota);
+  const preloaded = useRef(initialQuota);
   const [unavailable, setUnavailable] = useState(false);
   const [dismissedSummary, setDismissedSummary] = useState(false);
   const [showTopUp, setShowTopUp] = useState(false);
@@ -30,13 +33,17 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, onSc
   useEffect(() => {
     if (submitting) return;
     const controller = new AbortController();
-    fetch("/api/usage-quotas", {
+    const initial = preloaded.current;
+    const load = initial ? Promise.resolve(initial) : fetch("/api/usage-quotas", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ studentId }), signal: controller.signal,
-    }).then(async (response) => {
+    }).then(async response => {
       if (!response.ok) throw new Error("Usage quota unavailable");
-      const current = await response.json() as StudentQuota;
+      return await response.json() as StudentQuota;
+    });
+    load.then(current => {
       if (controller.signal.aborted) return;
+      preloaded.current = null;
       setUnavailable(false);
       setQuota(current);
       if (!current.enabled || !("balance" in current)) {
@@ -88,7 +95,7 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, onSc
     <FxButton variant="gold" shimmer={false} className="mt-4 px-3 py-2 text-xs"
       onClick={() => setShowTopUp(true)}>הטענת יחידות נוספות</FxButton>
   );
-  if (showTopUp) return <UnitTopUp onClose={() => setShowTopUp(false)} />;
+  if (showTopUp && !pauseDialogs) return <UnitTopUp onClose={() => setShowTopUp(false)} />;
   const meterColor = reached ? "#f87171" : "#7dd3fc";
   return (
     <>
@@ -101,7 +108,7 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, onSc
           <span className="grid h-full w-full place-items-center rounded-full bg-slate-950 text-[11px] leading-none" dir="ltr">{label}</span>
         </span>
       </button>
-      {summary && (
+      {summary && !pauseDialogs && (
         <ScanModal title={reached ? "הגעת למכסה החודשית" : "המכסה החודשית שלך"} onClose={dismiss}>
           <div className="mt-4 space-y-2">
             <p>נוצלו {units(used)} מתוך {units(limit)} {unit}</p>
@@ -112,7 +119,7 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, onSc
           </div>
         </ScanModal>
       )}
-      {!summary && details && (
+      {!summary && details && !pauseDialogs && (
         <ScanModal title="פירוט המכסה" onClose={() => setDetails(false)}>
           <dl className="mt-4 grid grid-cols-2 gap-2">
             <dt>מכסה חודשית</dt><dd>{detailValue(limit)}</dd>

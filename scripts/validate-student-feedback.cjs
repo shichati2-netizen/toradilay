@@ -1,0 +1,70 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+let rows;
+const displayed = value => String(value ?? "").replace(/^'(?=[=+@-])/, "");
+function appendRange(row, column, height, width) {
+  return {
+    setNumberFormat() {},
+    setValues(values) {
+      values.forEach((cells, offset) => {
+        const target = (rows[row - 1 + offset] ??= []);
+        cells.forEach((value, index) => { target[column - 1 + index] = value; });
+      });
+    },
+    setValue(value) { this.setValues([[value]]); },
+    getDisplayValues() {
+      return Array.from({ length: height }, (_, offset) =>
+        Array.from({ length: width }, (_, index) => displayed(rows[row - 1 + offset]?.[column - 1 + index])));
+    },
+    createTextFinder(value) {
+      return {
+        matchEntireCell() { return this; },
+        findNext() {
+          const offset = rows.slice(row - 1, row - 1 + height).findIndex(cells => cells[column - 1] === value);
+          return offset < 0 ? null : { getRow: () => row + offset };
+        },
+      };
+    },
+  };
+}
+const sheet = {
+  setRightToLeft() { return this; },
+  setFrozenRows() { return this; },
+  getLastRow: () => rows.length,
+  hideColumns() {},
+  getRange: appendRange,
+  appendRow: row => rows.push(row),
+};
+const master = {
+  getSheetByName: () => rows ? sheet : null,
+  insertSheet: () => { rows = []; return sheet; },
+};
+const context = vm.createContext({
+  PropertiesService: { getScriptProperties: () => ({}) },
+  LockService: { getScriptLock: () => ({tryLock: () => true, releaseLock() {}}) },
+  SpreadsheetApp: { flush() {} },
+  kdQuotaMaster_: () => master,
+});
+vm.runInContext(fs.readFileSync("apps-script/ToraDelia_Combined_Mail_Transcription.gs", "utf8") +
+  "\nisAuthorizedTranscriptionToken_ = token => token === 'test'; transcriptionJsonOutput_ = value => value;", context);
+const run = (action, props = {}) => context.doPost({postData: {contents: JSON.stringify({action, token: "test", ...props})}});
+const sample = { id: "0a000000-0000-4000-8000-000000000001", studentId: "012345678", name: "תלמיד לבדיקה", subject: "סריקה", message: "=טקסט רגיל" };
+assert.equal(run("feedback-submit", {...sample, token: "incorrect"}).ok, false);
+assert.equal(run("feedback-list").entries.length, 0);
+assert.equal(run("feedback-submit", sample).ok, true);
+assert.equal(run("feedback-submit", sample).ok, true);
+assert.equal(run("feedback-submit", {...sample, studentId: "012345679"}).ok, false);
+assert.equal(rows.length, 2);
+assert.equal(rows[1][5], "'=טקסט רגיל");
+assert.equal(run("feedback-list").entries[0].studentId, sample.studentId);
+assert.equal(run("feedback-answer", {id: sample.id, reply: "התקבל וטופל"}).ok, true);
+assert.equal(run("feedback-answer", {id: sample.id, reply: "מענה מתחרה"}).ok, false);
+assert.equal(run("feedback-replies", {studentId: "012345679"}).replies.length, 0);
+assert.equal(run("feedback-seen", {id: sample.id, studentId: "012345679"}).ok, false);
+assert.equal(run("feedback-replies", {studentId: sample.studentId}).replies[0].reply, "התקבל וטופל");
+assert.equal(run("feedback-seen", {id: sample.id, studentId: sample.studentId}).ok, true);
+assert.equal(run("feedback-replies", {studentId: sample.studentId}).replies.length, 0);
+assert.ok(run("feedback-list").entries[0].seenAt);
+console.log("Feedback submission, authorization, replies, duplicate protection and shared read state passed.");

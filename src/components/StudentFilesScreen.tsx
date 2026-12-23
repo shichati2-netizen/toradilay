@@ -6,6 +6,7 @@ import {
   LogOut, Mic, PenLine, Timer, Usb, Database, Printer, RefreshCw
 } from "lucide-react";
 import type { KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
+import type { StudentQuota } from "@/lib/usage-quotas";
 import { groupHandwritingDocuments, isHandwritingPdf } from "@/lib/handwriting-documents";
 import { useFx } from "@/lib/client/fx";
 import { FileCard } from "./FileCard";
@@ -72,6 +73,10 @@ export function StudentFilesScreen({
   onScanProofread,
   scanBlocked,
   onScanOverage,
+  initialQuota,
+  pauseQuotaDialogs,
+  onTour,
+  onFeedback,
   newScanEnabled,
   proofreadScanEnabled,
   scannerFiles,
@@ -124,6 +129,10 @@ export function StudentFilesScreen({
   onScanProofread: () => void;
   scanBlocked: boolean;
   onScanOverage: (month: string) => void;
+  initialQuota: StudentQuota | null;
+  pauseQuotaDialogs: boolean;
+  onTour?: () => void;
+  onFeedback?: () => void;
   newScanEnabled: boolean;
   proofreadScanEnabled: boolean;
   scannerFiles: TranscriptionDriveFile[] | null;
@@ -272,6 +281,7 @@ export function StudentFilesScreen({
               {source === "local" && <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200"><Database className="h-3 w-3" /> מכונן מקומי</span>}
             </p>
             <StudentUsageQuota studentId={studentId} submitting={submittingScan} refreshRevision={quotaRefreshRevision}
+              initialQuota={initialQuota} pauseDialogs={pauseQuotaDialogs}
               onScanOverage={handwritingAccessAllowed && !scanBlocked && (newScanEnabled || proofreadScanEnabled) ? onScanOverage : undefined} />
           </div>
         </div>
@@ -335,6 +345,8 @@ export function StudentFilesScreen({
             </FxButton>
           )}
           <CountdownRing timeLeft={timeLeft} total={autoLogoutSeconds} />
+          {onTour && <FxButton variant="ghost" onClick={onTour} className="h-9 px-3 text-xs">סייר</FxButton>}
+          {onFeedback && <FxButton variant="ghost" onClick={onFeedback} className="h-9 px-3 text-xs">שלח משוב למערכת</FxButton>}
           <FxButton variant="ghost" onClick={onBack} className="h-12 px-5 text-sm"><LogOut className="h-4 w-4" /><span>סיום ויציאה</span></FxButton>
         </div>
       </div>

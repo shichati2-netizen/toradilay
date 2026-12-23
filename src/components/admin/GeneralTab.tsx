@@ -59,6 +59,17 @@ export function GeneralTab({
         </div>
       </SectionCard>
 
+      <SectionCard title="אפשרויות לתלמידים">
+        <ToggleRow title="סיור קצר במערכת"
+          description="הצע סיור בכניסה הראשונה של כל תלמיד לעמדה והצג כפתור סייר בתיקייה."
+          checked={draft.studentTourEnabled}
+          onChange={(studentTourEnabled) => update({ studentTourEnabled })} />
+        <ToggleRow title="פניות ומשוב למערכת"
+          description="הצג כפתור פנייה בתיקייה. הפניות והמענים משותפים לעמדות שמחוברות לאותו גיליון ראשי."
+          checked={draft.studentFeedbackEnabled}
+          onChange={(studentFeedbackEnabled) => update({ studentFeedbackEnabled })} />
+      </SectionCard>
+
       <ToggleRow
         title="הצגת חיפוש קוד אישי"
         description="הצג את כפתור חיפוש הקוד האישי בכותרת העמדה."

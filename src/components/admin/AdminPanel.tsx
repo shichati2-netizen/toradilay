@@ -35,6 +35,7 @@ import { playSound } from "@/lib/client/sound";
 import { FxButton } from "../FxButton";
 import { DriveTab } from "./DriveTab";
 import { EffectsTab } from "./EffectsTab";
+import { FeedbackTab } from "./FeedbackTab";
 import { GeneralTab } from "./GeneralTab";
 import { PortableUpdateFeedback, PortableUpdateNotice, usePortableUpdate } from "./PortableUpdateCard";
 import { GoogleTab } from "./GoogleTab";
@@ -49,7 +50,7 @@ import { UiCopyTab } from "./UiCopyTab";
 import { SettingsSaveContext, type BackgroundSettingsSave } from "./settings-save";
 import type { ToastItem } from "../Toasts";
 
-type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts" | "ui-copy" | "accounts-journal" | "stations";
+type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts" | "ui-copy" | "accounts-journal" | "stations" | "feedback";
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "effects", label: "אפקטים ועיצוב", icon: Sparkles },
@@ -65,13 +66,18 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "ui-copy", label: "נוסחי התוכנה", icon: FileSpreadsheet },
   { id: "stations", label: "ניהול עמדות", icon: HardDrive },
   { id: "alerts", label: "התראות", icon: Bell },
+  { id: "feedback", label: "פניות", icon: BookOpen },
   { id: "setup", label: "עמדה ויציאה", icon: Terminal },
 ];
 
-const STATION_TABS = [
-  ...TABS.filter(({ id }) => ["registration", "quotas", "accounts-journal", "stats"].includes(id)),
-  { id: "alerts" as const, label: "התראות", icon: Bell },
+const TAB_GROUPS: Array<{ title: string; tabs: TabId[] }> = [
+  { title: "תלמידים ושירות", tabs: ["registration", "feedback", "alerts"] },
+  { title: "שימוש ודוחות", tabs: ["quotas", "accounts-journal", "stats"] },
+  { title: "סריקה וקבצים", tabs: ["scanner", "transcription", "drive"] },
+  { title: "תצוגה והתנהגות", tabs: ["general", "effects", "ui-copy"] },
+  { title: "חיבורים וניהול עמדות", tabs: ["google", "stations", "setup"] },
 ];
+const STATION_TABS = new Set<TabId>(["registration", "feedback", "alerts", "quotas", "accounts-journal", "stats"]);
 
 export function AdminPanel({
   open,
@@ -103,7 +109,7 @@ export function AdminPanel({
   const [paymentAlertCount, setPaymentAlertCount] = useState(0);
   const portableUpdate = usePortableUpdate(open && !station, station ? null : pin);
 
-  const [tab, setTab] = useState<TabId>("effects");
+  const [tab, setTab] = useState<TabId>("general");
   const [draft, setDraft] = useState<KioskConfig>(config);
   const [newPin, setNewPin] = useState("");
   const [newStationPin, setNewStationPin] = useState("");
@@ -147,7 +153,7 @@ export function AdminPanel({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setPin(null);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
-    setTab(station ? "registration" : "effects");
+    setTab(station ? "registration" : "general");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
     setDraft(config);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset admin dialog state on each open.
@@ -356,32 +362,45 @@ export function AdminPanel({
                 <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                   {/* תפריט צד */}
                   <nav aria-label="לשוניות הגדרות" className="flex min-h-0 shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-2.5 md:w-56 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:overscroll-y-contain md:border-b-0 md:border-l md:p-3">
-                    {(station ? STATION_TABS : TABS).map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        disabled={saving}
-                        onClick={() => {
-                          playSound("click");
-                          setTab(t.id);
-                        }}
-                        className={`flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-3 text-sm font-bold transition ${
-                          tab === t.id
-                            ? "bg-gradient-to-l from-gold-400/20 to-gold-400/5 text-gold-200 ring-1 ring-gold-400/40"
-                            : "text-slate-300 hover:bg-white/[0.07]"
-                        }`}
-                      >
-                        <t.icon className={`h-[18px] w-[18px] ${tab === t.id ? "text-gold-400" : "text-slate-400"}`} />
-                        <span className="whitespace-nowrap md:whitespace-normal">{station && t.id === "stats" ? "נתוני שימוש" : t.label}</span>
-                        {t.id === "alerts" && paymentAlertCount > 0 && (
-                          <span role="img" aria-label="הצהרות תשלום שממתינות לבדיקה"
-                            className="ms-auto h-2.5 w-2.5 shrink-0 rounded-full bg-red-500" />
-                        )}
-                        {t.id === "google" && googleEmail && (
-                          <span className="ms-auto h-2 w-2 rounded-full bg-emerald-400" title={`מחובר: ${googleEmail}`} />
-                        )}
-                      </button>
-                    ))}
+                    {TAB_GROUPS.map(group => {
+                      const tabs = group.tabs.flatMap(id => {
+                        const tab = TABS.find(item => item.id === id);
+                        return tab && (!station || STATION_TABS.has(id)) ? [tab] : [];
+                      });
+                      if (!tabs.length) return null;
+                      return (
+                        <div key={group.title} className="flex shrink-0 gap-1.5 border-e border-white/10 pe-1.5 md:flex-col md:border-e-0 md:border-b md:pb-2 md:pe-0">
+                          <p className="hidden px-3 pt-1 text-xs font-bold text-slate-400 md:block">{group.title}</p>
+                          {tabs.map(t => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            disabled={saving}
+                            aria-current={tab === t.id ? "page" : undefined}
+                            onClick={() => {
+                              playSound("click");
+                              setTab(t.id);
+                            }}
+                            className={`flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-3 text-sm font-bold transition ${
+                              tab === t.id
+                                ? "bg-gradient-to-l from-gold-400/20 to-gold-400/5 text-gold-200 ring-1 ring-gold-400/40"
+                                : "text-slate-300 hover:bg-white/[0.07]"
+                            }`}
+                          >
+                            <t.icon className={`h-[18px] w-[18px] ${tab === t.id ? "text-gold-400" : "text-slate-400"}`} />
+                            <span className="whitespace-nowrap md:whitespace-normal">{station && t.id === "stats" ? "נתוני שימוש" : t.label}</span>
+                            {t.id === "alerts" && paymentAlertCount > 0 && (
+                              <span role="img" aria-label="הצהרות תשלום שממתינות לבדיקה"
+                                className="ms-auto h-2.5 w-2.5 shrink-0 rounded-full bg-red-500" />
+                            )}
+                            {t.id === "google" && googleEmail && (
+                              <span className="ms-auto h-2 w-2 rounded-full bg-emerald-400" title={`מחובר: ${googleEmail}`} />
+                            )}
+                          </button>
+                          ))}
+                        </div>
+                      );
+                    })}
                   </nav>
 
                   {/* תוכן */}
@@ -418,6 +437,7 @@ export function AdminPanel({
                         onDisplayNamesChange={(scannerDisplayNames) => update({ scannerDisplayNames })}
                       />
                     )}
+                    {tab === "feedback" && pin && <FeedbackTab pin={pin} station={station} />}
                     {tab === "quotas" && pin && <QuotaTab pin={pin} station={station} />}
                     {tab === "accounts-journal" && pin && <AccountsJournalTab pin={pin} station={station} />}
                     {!station && tab === "general" && (

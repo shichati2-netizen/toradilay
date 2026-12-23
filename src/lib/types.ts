@@ -53,6 +53,8 @@ export interface KioskConfig {
   kioskTitle: string;
   kioskSubtitle: string;
   showPersonalCodeLookup: boolean;
+  studentTourEnabled: boolean;
+  studentFeedbackEnabled: boolean;
   /** צבע הרקע הראשי של העמדה בפורמט HEX */
   backgroundColor: string;
   autoLogoutSeconds: number;

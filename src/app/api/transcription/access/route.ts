@@ -1,3 +1,4 @@
+import { setFeedbackSession } from "@/lib/server/feedback-session";
 import { getStudentMappingForLogin, parseHandwritingMappingName } from "@/lib/server/sheets";
 import { getStoredConfig, isAudioAccessAllowed, isHandwritingAccessAllowed } from "@/lib/server/settings";
 
@@ -10,6 +11,7 @@ export async function POST(req: Request) {
     const valid = /^\d{9}$/.test(studentId);
     const config = await getStoredConfig();
     let mappedStudentName: string | undefined;
+    let feedbackName: string | null = null;
     let mappingChecked = false;
     let scanBlocked = false;
     if (valid) {
@@ -26,6 +28,7 @@ export async function POST(req: Request) {
           }, { status: 403 });
         }
         if (config.studentLoginRestricted && name) mappedStudentName = name;
+        feedbackName = name;
       } catch {
         return Response.json({
           enabled: false,
@@ -42,7 +45,7 @@ export async function POST(req: Request) {
       handwritingConfigured &&
       isHandwritingAccessAllowed(studentId, config);
     const audioAllowed = valid && isAudioAccessAllowed(studentId, config);
-    return Response.json({
+    const response = Response.json({
       enabled: valid,
       allowed: valid,
       mappedStudentName,
@@ -54,6 +57,11 @@ export async function POST(req: Request) {
       handwritingAllowed,
       handwritingRestricted: config.transcriptionHandwritingAccessRestricted,
     });
+    if (config.studentFeedbackEnabled) {
+      setFeedbackSession(req, response, feedbackName && (audioAllowed || handwritingAllowed)
+        ? { studentId, name: feedbackName } : null);
+    }
+    return response;
   } catch {
     return Response.json({ enabled: false, allowed: false, handwritingAllowed: false }, { status: 400 });
   }

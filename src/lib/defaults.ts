@@ -44,6 +44,8 @@ export const DEFAULT_CONFIG: KioskConfig = {
   kioskTitle: "כתבי דעת",
   kioskSubtitle: "עמדת קליטה והדפסת מסמכים",
   showPersonalCodeLookup: true,
+  studentTourEnabled: false,
+  studentFeedbackEnabled: false,
   backgroundColor: "#f9ece0",
   autoLogoutSeconds: 60,
   targetDriveLetter: "D",
@@ -312,6 +314,8 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     })(),
     kioskSubtitle: str(r.kioskSubtitle, d.kioskSubtitle, 80),
     showPersonalCodeLookup: bool(r.showPersonalCodeLookup, d.showPersonalCodeLookup),
+    studentTourEnabled: bool(r.studentTourEnabled, d.studentTourEnabled),
+    studentFeedbackEnabled: bool(r.studentFeedbackEnabled, d.studentFeedbackEnabled),
     backgroundColor:
       typeof r.backgroundColor === "string" && /^#[0-9a-fA-F]{6}$/.test(r.backgroundColor) && r.backgroundColor.toLowerCase() !== "#0a1530"
         ? r.backgroundColor.toLowerCase()

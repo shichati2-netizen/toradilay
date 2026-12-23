@@ -203,7 +203,7 @@ export function ScannerPageReview({
   );
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] bg-slate-950">
+    <div className="fixed inset-0 z-[100] bg-slate-950 pb-[min(4cm,25dvh)]">
       <section dir="rtl" inert={naming} role="dialog" aria-modal="true" aria-labelledby="scan-review-heading" className="flex h-full w-full flex-col overflow-hidden bg-slate-900">
         <header className="flex shrink-0 items-center justify-between border-b border-white/10 p-4">
           <div>
