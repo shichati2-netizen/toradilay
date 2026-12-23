@@ -354,3 +354,14 @@ const controlOnlyRevocation = vm.runInNewContext(source + `
 `, {});
 assert.deepEqual(Array.from(controlOnlyRevocation), ["new"]);
 console.log("A cancellation stored only in the management sheet still removes the old alert.");
+
+const managementBadgeCount = vm.runInNewContext(source + `
+  (() => {
+    kdStationQuotaAlerts_ = () => ({overages: [{id: '123456789'}, {id: '012345678'}], unlinked: [{name: 'ללא שיוך'}]});
+    const rows = [['ת.ז.', 'שם', 'חסימת כניסה'], ['012345678', 'תלמיד', 'חסום']];
+    const sheet = {getDataRange: () => ({getDisplayValues: () => rows})};
+    return kdOpenManagementAlertCount_({getSheetByName: name => sheet}, {}, '5787-04');
+  })()
+`, {TORADELIA_HANDWRITING_MAPPING_TAB: 'מיפוי תמלול כתב יד'});
+assert.equal(managementBadgeCount, 2, "blocked quota cases should not count as waiting");
+console.log("Alerts badge includes outstanding quota and mapping alerts.");

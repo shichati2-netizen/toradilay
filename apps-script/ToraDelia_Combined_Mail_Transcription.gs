@@ -751,7 +751,7 @@ function doPost(e) {
       'quota-payment-alerts', 'quota-review-payment'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
-  if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-answer'].includes(body.action)) {
+  if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-count', 'feedback-answer'].includes(body.action)) {
     return kdStudentFeedback_(body);
   }
   if (body && body.action === 'scan-check') {
@@ -1669,7 +1669,7 @@ function kdStudentFeedback_(body) {
     return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
   }
   const send = data => transcriptionJsonOutput_(Object.assign({ ok: true, metric: 'characters', feedbackReady: true }, data));
-  const write = !['feedback-list', 'feedback-replies'].includes(body.action);
+  const write = !['feedback-list', 'feedback-count', 'feedback-replies'].includes(body.action);
   const lock = write ? LockService.getScriptLock() : null;
   try {
     if (lock && !lock.tryLock(4000)) throw new Error('הגיליון מתעדכן. נסה שוב בעוד מספר רגעים.');
@@ -1694,12 +1694,15 @@ function kdStudentFeedback_(body) {
       const record = ([id, at, studentId, name, subject, message, reply, replyAt, seenAt]) =>
         ({ id, at, studentId, name, subject, message, reply, replyAt, seenAt });
 
-      if (body.action === 'feedback-list') {
+      if (body.action === 'feedback-list' || body.action === 'feedback-count') {
+        const pendingCount = rowCount > 1 ? sheet.getRange(2, 1, rowCount - 1, 7).getDisplayValues()
+          .filter(([id, , , , subject, , reply]) => id && subject && !String(reply).trim()).length : 0;
+        if (body.action === 'feedback-count') return send({ pendingCount });
         const page = Number.isSafeInteger(body.page) && body.page >= 0 ? body.page : 0;
         const last = rowCount - page * KD_FEEDBACK_PAGE_SIZE;
         const first = Math.max(2, last - KD_FEEDBACK_PAGE_SIZE + 1);
         const entries = last >= first ? read(first, last - first + 1).reverse().map(record) : [];
-        return send({ entries, hasMore: first > 2 && entries.length > 0 });
+        return send({ entries, pendingCount, hasMore: first > 2 && entries.length > 0 });
       }
       const studentId = String(body.studentId || '');
       if (body.action !== 'feedback-answer' && !/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');

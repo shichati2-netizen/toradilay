@@ -23,7 +23,9 @@ export async function GET(req: Request) {
   if (hasManagementHeader(req)) {
     const access = await checkManagementRequest(req);
     if (!access.ok) return error(access.error, access.status);
-    const page = Number(new URL(req.url).searchParams.get("page") ?? 0);
+    const query = new URL(req.url).searchParams;
+    if (query.get("view") === "count") return callFeedback("feedback-count");
+    const page = Number(query.get("page") ?? 0);
     if (!Number.isSafeInteger(page) || page < 0) return error("מספר העמוד אינו תקין.", 400);
     return callFeedback("feedback-list", { page });
   }

@@ -438,6 +438,17 @@ function kdScanQuotaCheck_(props, studentId) {
   }
 }
 
+function kdOpenManagementAlertCount_(master, settings, month) {
+  const { overages, unlinked } = kdStationQuotaAlerts_(master, settings, month);
+  if (!overages.length) return unlinked.length;
+  const mapping = master.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB);
+  const rows = mapping?.getDataRange().getDisplayValues() || [];
+  const blocked = new Set(rows[0]?.[2] === 'חסימת כניסה' ? rows.slice(1)
+    .filter(row => ['חסום', 'TRUE'].includes(String(row[2]).trim().toUpperCase()))
+    .map(row => kdQuotaMappingId_(row[0])) : []);
+  return unlinked.length + overages.filter(entry => !blocked.has(entry.id)).length;
+}
+
 function kdReadQuotaNavigation_(props, body) {
   const settings = kdQuotaConfig_(props);
   if (!body.creditsSupported && kdCreditMode_(settings)) throw new Error('יש לעדכן את התוכנה לגרסה שתומכת בתצוגת קרדיטים.');
@@ -472,6 +483,7 @@ function kdReadQuotaNavigation_(props, body) {
     const pending = reviews.filter(review => !review.resolved && !review.revokedAt);
     return Object.assign(output, {
       enabled, count: pending.length,
+      alertCount: pending.length + kdOpenManagementAlertCount_(master, settings, month),
       paymentDeclarations: body.countOnly === true ? undefined : pending.map(({ id, studentId, name, at }) => ({ id, studentId, name, at })),
       declarationBlocks: body.countOnly === true ? undefined : kdScanDeclarationBlockHistory_(master, reviews)
     });

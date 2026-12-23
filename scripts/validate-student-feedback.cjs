@@ -68,3 +68,11 @@ assert.equal(run("feedback-seen", {id: sample.id, studentId: sample.studentId}).
 assert.equal(run("feedback-replies", {studentId: sample.studentId}).replies.length, 0);
 assert.ok(run("feedback-list").entries[0].seenAt);
 console.log("Feedback submission, authorization, replies, duplicate protection and shared read state passed.");
+
+const pending = { ...sample, id: "0a000000-0000-4000-8000-000000000002" };
+assert.equal(run("feedback-submit", pending).ok, true);
+assert.equal(run("feedback-count").pendingCount, 1);
+assert.equal(run("feedback-list").pendingCount, 1);
+assert.equal(run("feedback-answer", {id: pending.id, reply: "מענה לבדיקה"}).ok, true);
+assert.equal(run("feedback-count").pendingCount, 0);
+console.log("Feedback badge counts unanswered requests only.");

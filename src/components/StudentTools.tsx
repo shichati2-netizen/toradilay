@@ -77,29 +77,21 @@ export function StudentFeedbackForm({ onClose }: { onClose: () => void }) {
 export function StudentFeedbackReplies({ replies, onRead, onClose }: {
   replies: FeedbackReply[]; onRead: (id: string) => void; onClose: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const current = replies[0];
-  return <FeedbackDialog title="מענה לפנייתך" onClose={busy ? () => {} : onClose}>
-    <h3 className="mt-4 font-bold">{current.subject}</h3>
-    <p className="my-3 max-h-60 overflow-auto whitespace-pre-wrap break-words">{current.reply}</p>
-    {error && <p role="alert" className="mb-3 text-[#932f24]">{error}</p>}
-    <button className={action} type="button" disabled={busy} onClick={async () => {
-      if (busy) return;
-      setBusy(true);
-      setError("");
-      try {
-        const response = await fetch("/api/feedback", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: current.id, acknowledge: true }),
-        });
-        if (!response.ok) throw new Error("שמירת אישור הקריאה נכשלה. אפשר לנסות שוב.");
-        onRead(current.id);
-      } catch (reason) {
-        setError(reason instanceof Error ? reason.message : "שמירת אישור הקריאה נכשלה.");
-      } finally {
-        setBusy(false);
-      }
-    }}>{replies.length > 1 ? "קראתי, למענה הבא" : "קראתי"}</button>
+  const replyDate = new Date(current.replyAt);
+  const when = Number.isFinite(replyDate.getTime())
+    ? new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem" }).format(replyDate) : "";
+  return <FeedbackDialog title="מענה לפנייתך" onClose={onClose}>
+    <div className="rounded-xl border border-[#d9c09a] bg-[#fffdf8]">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#ead9be] px-4 py-3">
+        <h3 className="min-w-0 break-words text-base font-extrabold">{current.subject}</h3>
+        {when && <time className="text-xs text-[#735735]" dateTime={current.replyAt}>{when}</time>}
+      </header>
+      <p className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-4 py-4 text-base leading-relaxed">{current.reply}</p>
+    </div>
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <button className={action} type="button" onClick={() => onRead(current.id)}>קראתי</button>
+      {replies.length > 1 && <span className="text-sm text-[#735735]">יש עוד {replies.length - 1} מענים שמחכים לך.</span>}
+    </div>
   </FeedbackDialog>;
 }

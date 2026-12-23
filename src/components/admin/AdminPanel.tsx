@@ -106,7 +106,8 @@ export function AdminPanel({
   const [pinError, setPinError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [pin, setPin] = useState<string | null>(null);
-  const [paymentAlertCount, setPaymentAlertCount] = useState(0);
+  const [alertCount, setAlertCount] = useState(0);
+  const [feedbackCount, setFeedbackCount] = useState(0);
   const portableUpdate = usePortableUpdate(open && !station, station ? null : pin);
 
   const [tab, setTab] = useState<TabId>("general");
@@ -176,21 +177,28 @@ export function AdminPanel({
   useEffect(() => {
     if (!open || !pin) return;
     const controller = new AbortController();
-    async function refreshPaymentAlerts() {
-      if (!pin) return;
-      try {
-        const response = await fetch("/api/usage-quotas?view=payment-alerts&count=1", {
-          headers: managementHeaders(pin, station), cache: "no-store", signal: controller.signal,
-        });
+    let pending = false;
+    async function refreshBadges() {
+      if (!pin || pending) return;
+      pending = true;
+      const headers = managementHeaders(pin, station);
+      const load = async (url: string, update: (data: Record<string, number>) => void) => {
+        const response = await fetch(url, { headers, cache: "no-store", signal: controller.signal });
         if (!response.ok) return;
         const data = await response.json();
-        if (!controller.signal.aborted) {
-          setPaymentAlertCount(data.count ?? 0);
-        }
-      } catch { /* The alerts tab can show connection errors when opened. */ }
+        if (!controller.signal.aborted) update(data);
+      };
+      try {
+        await Promise.allSettled([
+          load("/api/usage-quotas?view=payment-alerts&count=1", data => setAlertCount(data.alertCount ?? data.count ?? 0)),
+          load("/api/feedback?view=count", data => setFeedbackCount(data.pendingCount ?? 0)),
+        ]);
+      } finally {
+        pending = false;
+      }
     }
-    void refreshPaymentAlerts();
-    const timer = window.setInterval(() => void refreshPaymentAlerts(), 30000);
+    void refreshBadges();
+    const timer = window.setInterval(() => void refreshBadges(), 30_000);
     return () => {
       controller.abort();
       window.clearInterval(timer);
@@ -389,9 +397,10 @@ export function AdminPanel({
                           >
                             <t.icon className={`h-[18px] w-[18px] ${tab === t.id ? "text-gold-400" : "text-slate-400"}`} />
                             <span className="whitespace-nowrap md:whitespace-normal">{station && t.id === "stats" ? "נתוני שימוש" : t.label}</span>
-                            {t.id === "alerts" && paymentAlertCount > 0 && (
-                              <span role="img" aria-label="הצהרות תשלום שממתינות לבדיקה"
-                                className="ms-auto h-2.5 w-2.5 shrink-0 rounded-full bg-red-500" />
+                            {((t.id === "alerts" && alertCount > 0) || (t.id === "feedback" && feedbackCount > 0)) && (
+                              <span aria-label={t.id === "alerts" ? `${alertCount} התראות ממתינות` : `${feedbackCount} פניות ממתינות למענה`}
+                                className="ms-auto grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-red-700 px-1.5 text-xs font-extrabold tabular-nums text-white"
+                                dir="ltr">{t.id === "alerts" ? alertCount : feedbackCount}</span>
                             )}
                             {t.id === "google" && googleEmail && (
                               <span className="ms-auto h-2 w-2 rounded-full bg-emerald-400" title={`מחובר: ${googleEmail}`} />
@@ -437,14 +446,14 @@ export function AdminPanel({
                         onDisplayNamesChange={(scannerDisplayNames) => update({ scannerDisplayNames })}
                       />
                     )}
-                    {tab === "feedback" && pin && <FeedbackTab pin={pin} station={station} />}
+                    {tab === "feedback" && pin && <FeedbackTab pin={pin} station={station} onCount={setFeedbackCount} />}
                     {tab === "quotas" && pin && <QuotaTab pin={pin} station={station} />}
                     {tab === "accounts-journal" && pin && <AccountsJournalTab pin={pin} station={station} />}
                     {!station && tab === "general" && (
                       <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} newStationPin={newStationPin} setNewStationPin={setNewStationPin} />
                     )}
                     {tab === "stats" && <StatsTab pin={pin} usageOnly={station} />}
-                    {tab === "alerts" && <StationAlertsTab pin={pin} station={station} onPaymentCount={setPaymentAlertCount} />}
+                    {tab === "alerts" && <StationAlertsTab pin={pin} station={station} onAlertCount={setAlertCount} />}
                     {!station && tab === "ui-copy" && pin && <UiCopyTab pin={pin} />}
                     {!station && tab === "stations" && pin && <StationsTab pin={pin} />}
                     {!station && tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}

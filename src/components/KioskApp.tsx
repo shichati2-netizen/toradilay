@@ -1252,11 +1252,26 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
           showFeedbackReplies && feedbackReplies.length > 0 ? (
             <StudentFeedbackReplies replies={feedbackReplies} onClose={() => setShowFeedbackReplies(false)}
               onRead={id => {
+                setShowFeedbackReplies(false);
                 setFeedbackReplies(current => current.filter(reply => reply.id !== id));
-                if (feedbackReplies.length <= 1) setShowFeedbackReplies(false);
+                const session = scanSession.current;
+                const acknowledge = async () => {
+                  const response = await fetch("/api/feedback", {
+                    method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+                    signal: AbortSignal.timeout(12_000),
+                    body: JSON.stringify({ id, acknowledge: true }),
+                  });
+                  if (!response.ok) throw new Error("אישור הקריאה לא נשמר");
+                };
+                void acknowledge().catch(async () => {
+                  if (session !== scanSession.current) return;
+                  await acknowledge().catch(() => {
+                    if (session === scanSession.current) addToast({ type: "error", title: "אישור הקריאה לא נשמר", message: "המענה יוצג שוב בכניסה הבאה." });
+                  });
+                });
               }} />
           ) : tour ? (
-            <StudentTour key={tour} introduction={tour === "offer"} onClose={() => {
+            <StudentTour key={tour} introduction={tour === "offer"} handwriting={handwritingAccessAllowed} onClose={() => {
                 try { localStorage.setItem("kitvei-tour-seen:" + studentId, "1"); } catch {}
                 setTour(null);
               }} />

@@ -15,10 +15,10 @@ const alertKey = (row: Unlinked) => row.month + ":" + row.name;
 
 type PaymentDeclaration = { id: string; studentId: string; name: string; at: string };
 
-export function StationAlertsTab({ pin, station, onPaymentCount }: {
+export function StationAlertsTab({ pin, station, onAlertCount }: {
   pin: string;
   station: boolean;
-  onPaymentCount: (count: number) => void;
+  onAlertCount: (count: number) => void;
 }) {
   const runSave = useBackgroundSettingsSave();
   const [alerts, setAlerts] = useState<QuotaAlerts | null>(null);
@@ -50,7 +50,7 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
         if (!controller.signal.aborted) {
           setPayments(data.paymentDeclarations ?? []);
           setDeclarationBlocks(data.declarationBlocks ?? []);
-          onPaymentCount(data.count ?? 0);
+          onAlertCount(data.alertCount ?? data.count ?? 0);
         }
       } catch (error) {
         if (reportError && !controller.signal.aborted) setError(error instanceof Error ? error.message : "טעינת הצהרות התשלום נכשלה.");
@@ -76,7 +76,7 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
       setStudents(roster.students);
     }).catch((error) => { if (!controller.signal.aborted) setError(error.message); });
     return () => { controller.abort(); window.clearInterval(polling); };
-  }, [pin, version, station, onPaymentCount]);
+  }, [pin, version, station, onAlertCount]);
 
   function refresh() {
     setAlerts(null);

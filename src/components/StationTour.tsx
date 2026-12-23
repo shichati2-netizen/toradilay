@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { StudentScanPractice } from "./StudentScanPractice";
 import { ChevronLeft, Compass, X } from "lucide-react";
 
 const steps = [
@@ -16,7 +17,14 @@ const steps = [
   { target: "feedback", title: "שלח משוב למערכת", text: "כאן אפשר לדווח על בעיה או לשלוח בקשה. מענה יופיע בכניסה הבאה." },
   { target: "exit", title: "סיום ויציאה", text: "בסיום העבודה לחץ כאן כדי לחזור למסך הכניסה." },
 ];
-const intro = { target: "tour", title: "סיור קצר במערכת", text: "רוצה להכיר את הכפתורים העיקריים? נעבור עליהם אחד אחד במסך הזה." };
+const topics = [
+  { id: "scan", title: "הוראות שליחת כתבים", targets: ["scan"] },
+  { id: "files", title: "מסמכים, הדפסה והעתקה", targets: ["folders", "handwriting", "audio", "refresh", "instructions", "print", "usb"] },
+  { id: "help", title: "תמלול קולי, משוב ויציאה", targets: ["phone", "feedback", "exit"] },
+];
+const intro = { target: "tour", title: "סיור קצר במערכת", text: "בחר נושא כדי לראות איך משתמשים בו." };
+const scanStep = { target: "scan", title: "הוראות שליחת כתבים", text: "לחץ על ״סרוק קבצים״ המודגש כדי לתרגל את התהליך עם דפי דוגמה." };
+const scanWithoutTarget = { ...scanStep, target: "tour", text: "בחר ״סרוק קבצים״ כאן כדי לפתוח את הדמיית הסריקה." };
 const ghost = "inline-flex min-h-10 items-center justify-center whitespace-normal rounded-lg border border-[#b99a70] px-3 py-2 text-sm font-bold leading-snug text-[#51351f] hover:bg-[#f1e1c5]";
 const primary = ghost + " border-[#916429] bg-[#ddba76] text-[#36200e] hover:bg-[#eccd93]";
 const margin = 14;
@@ -25,13 +33,20 @@ function findTarget(id: string) {
   return [...document.querySelectorAll<HTMLElement>(`[data-tour-target="${id}"]`)].find(node => node.getBoundingClientRect().width > 0);
 }
 
-export function StudentTour({ introduction, onClose }: { introduction: boolean; onClose: () => void }) {
-  const [step, setStep] = useState(introduction ? -1 : 0);
+export function StudentTour({ introduction, handwriting, onClose }: { introduction: boolean; handwriting: boolean; onClose: () => void }) {
+  const [topic, setTopic] = useState("");
+  const [practice, setPractice] = useState(false);
+  const [step, setStep] = useState(0);
   const [visibleSteps, setVisibleSteps] = useState<typeof steps>([]);
   const [geometry, setGeometry] = useState<{ x: number; y: number; width: number; height: number; cardX: number; cardY: number }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const card = useRef<HTMLDivElement>(null);
-  const current = step < 0 ? intro : visibleSteps[step];
+  const currentTopic = topics.find(item => item.id === topic);
+  const topicSteps = visibleSteps.filter(item => currentTopic?.targets.includes(item.target));
+  const current = practice ? undefined : !topic ? intro : topic === "scan"
+    ? visibleSteps.some(item => item.target === "scan") ? scanStep : scanWithoutTarget
+    : topicSteps[step] ?? intro;
+  const chooseTopics = () => { setPractice(false); setTopic(""); setStep(0); };
 
   useEffect(() => {
     const element = dialog.current;
@@ -112,10 +127,22 @@ export function StudentTour({ introduction, onClose }: { introduction: boolean; 
   return (
     <dialog ref={dialog} dir="rtl" aria-label="סיור במערכת" onCancel={event => { event.preventDefault(); onClose(); }}
       className="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden border-0 bg-transparent p-0 backdrop:bg-transparent">
+      {practice && (
+        <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-[#302114]/60 p-3 sm:p-6">
+          <div className="my-auto max-h-full w-full max-w-2xl overflow-auto rounded-2xl border border-[#aa8758] bg-[#fff8eb] p-4 shadow-2xl sm:p-6">
+            <StudentScanPractice onBack={chooseTopics} onClose={onClose} />
+          </div>
+        </div>
+      )}
       {geometry && current && (
         <div aria-hidden="true" className="pointer-events-none fixed rounded-xl border-2 border-[#ffe9ad]"
           style={{ left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height,
             boxShadow: "0 0 0 200vmax rgba(39, 25, 13, .53), 0 0 0 4px rgba(225, 175, 72, .55)" }} />
+      )}
+      {topic === "scan" && !practice && geometry && current?.target === "scan" && (
+        <button type="button" tabIndex={-1} aria-label="התחל תרגול מכפתור סרוק קבצים" onClick={() => setPractice(true)}
+          className="fixed cursor-pointer rounded-xl bg-transparent"
+          style={{ left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height }} />
       )}
       <div ref={card} className="fixed z-10 w-[min(23rem,calc(100vw-28px))] max-h-[calc(100dvh-28px)] overflow-auto rounded-2xl border border-[#aa8758] bg-[#fff8eb] p-4 text-[#382717] shadow-2xl sm:p-5"
         style={{ top: geometry?.cardY ?? margin, left: geometry?.cardX ?? margin, visibility: geometry && current ? "visible" : "hidden" }}>
@@ -124,17 +151,28 @@ export function StudentTour({ introduction, onClose }: { introduction: boolean; 
           <h2 className="min-w-0 flex-1 text-lg font-extrabold leading-snug" aria-live="polite">{current?.title}</h2>
           <button type="button" className="rounded-md p-1 hover:bg-[#f0e1c8]" onClick={onClose} aria-label="סגור את הסיור"><X className="size-5" /></button>
         </div>
-        <p className="mb-4 text-sm leading-relaxed">{current?.text}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={primary} onClick={() => step + 1 >= visibleSteps.length ? onClose() : setStep(step + 1)}>
-            {step < 0 ? "התחל סיור" : step + 1 === visibleSteps.length ? "סיום" : "הבא"}
-          </button>
-          {step > 0 && <button type="button" className={ghost} onClick={() => setStep(step - 1)}>הקודם</button>}
-          <button type="button" onClick={onClose} className={ghost}>דלג</button>
-          {step >= 0 && <span className="ms-auto inline-flex items-center gap-1 text-xs leading-snug text-[#624b33]">
-            {step + 1} מתוך {visibleSteps.length}<ChevronLeft className="size-3" aria-hidden="true" />
-          </span>}
-        </div>
+        <p className="mb-4 text-sm leading-relaxed">{!topic && introduction ? "רוצה לראות הדרכה קצרה? בחר נושא, או דלג והתחל לעבוד." : current?.text}</p>
+        {!topic ? (
+          <div className="grid gap-2">
+            {topics.filter(item => item.id === "scan" ? handwriting : visibleSteps.some(step => item.targets.includes(step.target))).map(item => (
+              <button key={item.id} type="button" className={ghost + " justify-between text-right"} onClick={() => { setStep(0); setTopic(item.id); }}>
+                {item.title}<ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
+              </button>
+            ))}
+            <button type="button" onClick={onClose} className={ghost + " justify-self-start"}>דלג</button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={primary} onClick={() => {
+              if (topic === "scan") setPractice(true);
+              else if (step + 1 >= topicSteps.length) chooseTopics();
+              else setStep(step + 1);
+            }}>{topic === "scan" ? "סרוק קבצים" : step + 1 >= topicSteps.length ? "סיום הנושא" : "הבא"}</button>
+            {step > 0 && <button type="button" className={ghost} onClick={() => setStep(step - 1)}>הקודם</button>}
+            <button type="button" onClick={chooseTopics} className={ghost}>לנושאי הסייר</button>
+            {topic !== "scan" && <span className="ms-auto text-xs text-[#624b33]">{step + 1} מתוך {topicSteps.length}</span>}
+          </div>
+        )}
       </div>
     </dialog>
   );
