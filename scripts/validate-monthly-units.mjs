@@ -334,3 +334,23 @@ const visibleBlockHistory = vm.runInNewContext(source + `
 `, {});
 assert.deepEqual(Array.from(visibleBlockHistory), ["new-a", "unrelated"]);
 console.log("Revoked declaration alerts are hidden and newer blocks remain visible.");
+
+const controlOnlyRevocation = vm.runInNewContext(source + `
+  (() => {
+    const rows = [
+      ['old', '2026-12-22T07:00:00Z', 'בדיקה', '123456789', 'A', KD_SCAN_BLOCK_DETAIL],
+      ['new', '2026-12-22T11:00:00Z', 'בדיקה', '123456789', 'A', KD_SCAN_BLOCK_DETAIL],
+      ['cancelled', '2026-12-22T09:00:00Z', 'בדיקה', '012345678', 'B', KD_SCAN_BLOCK_DETAIL],
+    ];
+    const controls = [
+      ['revoked-a', '2026-12-22T06:00:00Z', 'A', '123456789', 'טבת', false, 'בוטלה'],
+      ['new-a', '2026-12-22T10:00:00Z', 'A', '123456789', 'טבת', false, 'פעילה'],
+      ['revoked-b', '2026-12-22T08:00:00Z', 'B', 12345678, 'טבת', false, 'בוטלה'],
+    ];
+    const sheet = data => ({ getLastRow: () => data.length + 1, getRange: () => ({getValues: () => data}) });
+    const master = { getSheetByName: key => sheet(key === KD_PAYMENT_JOURNAL ? rows : controls) };
+    return kdScanDeclarationBlockHistory_(master, []).map(row => row.id);
+  })()
+`, {});
+assert.deepEqual(Array.from(controlOnlyRevocation), ["new"]);
+console.log("A cancellation stored only in the management sheet still removes the old alert.");

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, CheckCircle2, Clock, Download, FileText, Folder, FolderOpen, Loader2,
-  LogOut, Mic, PenLine, Timer, Usb, Database, Printer, RefreshCw
+  LogOut, Mic, PenLine, Timer, Usb, Database, Printer, RefreshCw, Compass, MessageSquare
 } from "lucide-react";
 import type { KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
 import type { StudentQuota } from "@/lib/usage-quotas";
@@ -17,6 +17,7 @@ import { PdfTextPreview } from "./PdfTextPreview";
 import { ScannerPageReview } from "./ScannerPageReview";
 import { StudentUsageQuota } from "./StudentUsageQuota";
 
+const studentToolClass = "inline-flex min-h-10 max-w-full items-center gap-2 rounded-full border border-[#c8ac82] bg-[#fff9ef] px-4 py-2 text-sm font-semibold leading-snug text-[#543722] hover:bg-[#f3e3c7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8d6122]";
 const choiceClass = "aspect-square w-full flex-col gap-3 px-2 text-sm leading-tight";
 
 function CountdownRing({ timeLeft, total }: { timeLeft: number; total: number }) {
@@ -261,7 +262,7 @@ export function StudentFilesScreen({
         </div>
       </ScanModal>
     )}
-    <div className="mx-auto flex w-full max-w-7xl flex-1 select-none flex-col gap-5 p-5">
+    <div data-tour-workspace className="mx-auto flex w-full max-w-7xl flex-1 select-none flex-col gap-5 p-5">
       <div className="panel flex flex-wrap items-center justify-between gap-4 !rounded-2xl p-4">
         <div className="flex items-center gap-4">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-300 to-gold-600 text-navy-900 shadow-lg shadow-gold-500/25">
@@ -288,28 +289,28 @@ export function StudentFilesScreen({
 
         <div className="flex flex-wrap items-center gap-3">
           {canShowFolderPicker && activeFolder !== "folders" && (
-            <FxButton variant="ghost" onClick={() => setActiveFolder("folders")} className="h-11 px-4 text-sm">
+            <FxButton data-tour-target="folders" variant="ghost" onClick={() => setActiveFolder("folders")} className="h-11 px-4 text-sm">
               <ArrowLeft className="h-4 w-4" /><span>חזרה לתיקיות</span>
             </FxButton>
           )}
           {activeFolder === "audio" && phoneUploadEnabled && (
-            <FxButton variant="emerald" onClick={onTranscription} className="h-12 px-4 text-sm">
+            <FxButton data-tour-target="phone" variant="emerald" onClick={onTranscription} className="h-12 px-4 text-sm">
               <Mic className="h-4 w-4" /><span>העלה לתמלול טלפוני</span>
             </FxButton>
           )}
-          <FxButton variant="ghost" onClick={() => {
+          <FxButton data-tour-target="refresh" variant="ghost" onClick={() => {
             onRefresh();
             setQuotaRefreshRevision((revision) => revision + 1);
           }} disabled={busy} aria-busy={refreshing} className="h-12 px-4 text-sm">
             <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
             <span>{refreshing ? "מרענן מסמכים…" : "רענן מסמכים"}</span>
           </FxButton>
-          <FxButton variant="gold" onClick={onPrintWritingInstructions} disabled={busy} className="h-12 px-4 text-sm">
+          <FxButton data-tour-target="instructions" variant="gold" onClick={onPrintWritingInstructions} disabled={busy} className="h-12 px-4 text-sm">
             {printingWritingInstructions ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
             <span>הדפס הוראות כתיבה</span>
           </FxButton>
           {activeFolder === "handwriting" && (
-            <FxButton variant="emerald" onClick={(event) => {
+            <FxButton data-tour-target="scan" variant="emerald" onClick={(event) => {
               const anchor = event.currentTarget;
               setActionMenu((current) => current?.anchor === anchor ? null : { kind: "scan", anchor });
             }} className="h-12 px-4 text-sm" disabled={scanBlocked || submittingScan || refreshing} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
@@ -345,15 +346,24 @@ export function StudentFilesScreen({
             </FxButton>
           )}
           <CountdownRing timeLeft={timeLeft} total={autoLogoutSeconds} />
-          {onTour && <FxButton variant="ghost" onClick={onTour} className="h-9 px-3 text-xs">סייר</FxButton>}
-          {onFeedback && <FxButton variant="ghost" onClick={onFeedback} className="h-9 px-3 text-xs">שלח משוב למערכת</FxButton>}
-          <FxButton variant="ghost" onClick={onBack} className="h-12 px-5 text-sm"><LogOut className="h-4 w-4" /><span>סיום ויציאה</span></FxButton>
+          <FxButton data-tour-target="exit" variant="ghost" onClick={onBack} className="h-12 px-5 text-sm"><LogOut className="h-4 w-4" /><span>סיום ויציאה</span></FxButton>
         </div>
       </div>
 
+      {(onTour || onFeedback) && (
+        <div className="-mt-2 flex flex-wrap justify-end gap-2" aria-label="עזרה ומשוב">
+          {onTour && <button type="button" data-tour-target="tour" onClick={onTour} className={studentToolClass}>
+            <Compass className="size-4 shrink-0" aria-hidden="true" /> סייר
+          </button>}
+          {onFeedback && <button type="button" data-tour-target="feedback" onClick={onFeedback} className={studentToolClass}>
+            <MessageSquare className="size-4 shrink-0" aria-hidden="true" /> שלח משוב למערכת
+          </button>}
+        </div>
+      )}
+
       {activeFolder === "folders" ? (
         <div className="grid grid-cols-1 gap-5 pb-4 sm:grid-cols-2">
-          <button type="button" onClick={() => setActiveFolder("audio")} className="panel group flex min-h-48 items-center gap-5 rounded-3xl p-6 text-right transition hover:-translate-y-1 hover:border-sky-300/40 hover:bg-sky-300/[0.06]">
+          <button type="button" data-tour-target="audio" onClick={() => setActiveFolder("audio")} className="panel group flex min-h-48 items-center gap-5 rounded-3xl p-6 text-right transition hover:-translate-y-1 hover:border-sky-300/40 hover:bg-sky-300/[0.06]">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-sky-300/20 bg-sky-400/10 text-sky-300"><Folder className="h-10 w-10 transition group-hover:scale-110" /></div>
             <div className="min-w-0 flex-1">
               <h3 className="text-xl font-black text-white">תמלול קולי</h3>
@@ -363,7 +373,7 @@ export function StudentFilesScreen({
             <ArrowLeft className="h-5 w-5 shrink-0 text-slate-500 transition group-hover:-translate-x-1 group-hover:text-sky-200" />
           </button>
 
-          {handwritingAccessAllowed && <button type="button" onClick={openHandwriting} disabled={refreshing} className="panel group flex min-h-48 items-center gap-5 rounded-3xl p-6 text-right transition hover:-translate-y-1 hover:border-rose-300/40 hover:bg-rose-300/[0.06]">
+          {handwritingAccessAllowed && <button type="button" data-tour-target="handwriting" onClick={openHandwriting} disabled={refreshing} className="panel group flex min-h-48 items-center gap-5 rounded-3xl p-6 text-right transition hover:-translate-y-1 hover:border-rose-300/40 hover:bg-rose-300/[0.06]">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-rose-300/20 bg-rose-400/10 text-rose-300"><Folder className="h-10 w-10 transition group-hover:scale-110" /></div>
             <div className="min-w-0 flex-1">
               <h3 className="text-xl font-black text-white">תמלול כתבי יד</h3>
@@ -485,7 +495,7 @@ export function StudentFilesScreen({
                       </div>
                     </div>
                     <div className="mt-auto grid grid-cols-2 gap-2.5">
-                      <FxButton variant="navy" disabled={handwritingPrintingId !== null || (!regularFile && !proofreadPdf)}
+                      <FxButton data-tour-target="print" variant="navy" disabled={handwritingPrintingId !== null || (!regularFile && !proofreadPdf)}
                         aria-haspopup="dialog" aria-expanded={Boolean(printMenu)}
                         onClick={(event) => {
                           const anchor = event.currentTarget;
@@ -495,7 +505,7 @@ export function StudentFilesScreen({
                           ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Printer className="h-4 w-4 shrink-0" />}
                         <span>הדפסה</span>
                       </FxButton>
-                      <FxButton variant={downloadWordFile && handwritingCopiedIds.has(downloadWordFile.id) ? "done" : "emerald"} disabled={!downloadWordFile || handwritingCopyingId === downloadWordFile.id} onClick={() => downloadWordFile && onCopyHandwriting(downloadWordFile)} className="h-12 px-2 text-[13px] leading-tight" title={"הורד לאונקי (כונן " + targetDriveLetter + ":)"}>
+                      <FxButton data-tour-target="usb" variant={downloadWordFile && handwritingCopiedIds.has(downloadWordFile.id) ? "done" : "emerald"} disabled={!downloadWordFile || handwritingCopyingId === downloadWordFile.id} onClick={() => downloadWordFile && onCopyHandwriting(downloadWordFile)} className="h-12 px-2 text-[13px] leading-tight" title={"הורד לאונקי (כונן " + targetDriveLetter + ":)"}>
                         {downloadWordFile && handwritingCopyingId === downloadWordFile.id ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Usb className="h-4 w-4 shrink-0" />}
                         <span>{downloadWordFile && handwritingCopiedIds.has(downloadWordFile.id) ? "הועתק" : "הורדה לאונקי"}</span>
                       </FxButton>

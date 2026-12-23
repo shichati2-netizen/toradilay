@@ -222,8 +222,36 @@ function kdScanDeclarationBlockHistory_(master, reviews) {
   reviews.forEach(review => {
     if (review.revokedAt) recordRevocation(review.studentId, review.revokedAt);
   });
-  return rows.filter(([, at, , studentId, , detail]) => detail === KD_SCAN_BLOCK_DETAIL &&
-      new Date(at).getTime() > (revoked.get(kdQuotaMappingId_(studentId)) ?? -Infinity))
+
+  // Some older rows retained the cancellation status only in the control tab.
+  // A later declaration starts a fresh alert even if the old journal row was removed.
+  const controls = master.getSheetByName(KD_SCAN_DECLARATION_CONTROL);
+  const controlRows = controls && controls.getLastRow() > 1
+    ? controls.getRange(2, 1, controls.getLastRow() - 1, 7).getValues() : [];
+  const byStudent = new Map();
+  controlRows.forEach(([id, at, , studentId, , , status]) => {
+    const student = kdQuotaMappingId_(studentId);
+    const time = new Date(at).getTime();
+    if (!id || !student || !Number.isFinite(time) || !['פעילה', 'בוטלה', 'אינה פעילה'].includes(status)) return;
+    const entries = byStudent.get(student) || [];
+    entries.push({ time, revoked: status === 'בוטלה' });
+    byStudent.set(student, entries);
+  });
+  const freshDeclaration = new Map();
+  for (const [student, entries] of byStudent) {
+    entries.sort((a, b) => a.time - b.time);
+    let lastCancellation = -1;
+    entries.forEach((entry, index) => { if (entry.revoked) lastCancellation = index; });
+    if (lastCancellation >= 0) {
+      freshDeclaration.set(student, entries[lastCancellation + 1]?.time ?? Infinity);
+    }
+  }
+  return rows.filter(([, at, , studentId, , detail]) => {
+    if (detail !== KD_SCAN_BLOCK_DETAIL) return false;
+    const student = kdQuotaMappingId_(studentId);
+    const time = new Date(at).getTime();
+    return time > (revoked.get(student) ?? -Infinity) && time >= (freshDeclaration.get(student) ?? -Infinity);
+  })
     .map(([id, at, kind, studentId, name]) => ({ id, at, name, studentId: kdQuotaMappingId_(studentId) }))
     .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 }

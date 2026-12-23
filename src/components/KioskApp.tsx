@@ -34,7 +34,8 @@ import { PathLabel } from "./PathLabel";
 import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
-import { StudentFeedbackForm, StudentFeedbackReplies, StudentTour, type FeedbackReply } from "./StudentTools";
+import { StudentFeedbackForm, StudentFeedbackReplies, type FeedbackReply } from "./StudentTools";
+import { StudentTour } from "./StationTour";
 import type { StudentQuota } from "@/lib/usage-quotas";
 import { ScanOverageDialog } from "./ScanOverageDialog";
 import { ScanModal } from "./ScanModal";
@@ -1255,8 +1256,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
                 if (feedbackReplies.length <= 1) setShowFeedbackReplies(false);
               }} />
           ) : tour ? (
-            <StudentTour key={tour} introduction={tour === "offer"} audio={audioAccessAllowed}
-              handwriting={handwritingAccessAllowed} feedback={config.studentFeedbackEnabled} onClose={() => {
+            <StudentTour key={tour} introduction={tour === "offer"} onClose={() => {
                 try { localStorage.setItem("kitvei-tour-seen:" + studentId, "1"); } catch {}
                 setTour(null);
               }} />

@@ -37,17 +37,29 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
   useEffect(() => {
     const controller = new AbortController();
     const headers = managementHeaders(pin, station);
-    fetch("/api/usage-quotas?view=payment-alerts", {
-      headers, cache: "no-store", signal: controller.signal,
-    }).then(async (response) => {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "טעינת הצהרות התשלום נכשלה.");
-      if (!controller.signal.aborted) {
-        setPayments(data.paymentDeclarations ?? []);
-        setDeclarationBlocks(data.declarationBlocks ?? []);
-        onPaymentCount(data.count ?? 0);
+    let paymentLoading = false;
+    async function loadPaymentAlerts(reportError: boolean) {
+      if (paymentLoading || controller.signal.aborted) return;
+      paymentLoading = true;
+      try {
+        const response = await fetch("/api/usage-quotas?view=payment-alerts", {
+          headers, cache: "no-store", signal: controller.signal,
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "טעינת הצהרות התשלום נכשלה.");
+        if (!controller.signal.aborted) {
+          setPayments(data.paymentDeclarations ?? []);
+          setDeclarationBlocks(data.declarationBlocks ?? []);
+          onPaymentCount(data.count ?? 0);
+        }
+      } catch (error) {
+        if (reportError && !controller.signal.aborted) setError(error instanceof Error ? error.message : "טעינת הצהרות התשלום נכשלה.");
+      } finally {
+        paymentLoading = false;
       }
-    }).catch((error) => { if (!controller.signal.aborted) setError(error.message); });
+    }
+    void loadPaymentAlerts(true);
+    const polling = window.setInterval(() => void loadPaymentAlerts(false), 20_000);
     Promise.all([
       fetch("/api/usage-quotas?view=alerts", {
         headers: managementHeaders(pin, station), cache: "no-store", signal: controller.signal,
@@ -63,7 +75,7 @@ export function StationAlertsTab({ pin, station, onPaymentCount }: {
       setAlerts(data);
       setStudents(roster.students);
     }).catch((error) => { if (!controller.signal.aborted) setError(error.message); });
-    return () => controller.abort();
+    return () => { controller.abort(); window.clearInterval(polling); };
   }, [pin, version, station, onPaymentCount]);
 
   function refresh() {
