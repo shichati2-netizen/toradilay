@@ -13,7 +13,7 @@ const format = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 type Unlinked = QuotaAlerts["unlinked"][number];
 const alertKey = (row: Unlinked) => row.month + ":" + row.name;
 
-type PaymentDeclaration = { id: string; studentId: string; name: string; at: string };
+type PaymentDeclaration = { id: string; studentId: string; name: string; at: string; alertId?: string; unread?: boolean };
 
 export function StationAlertsTab({ pin, station, onAlertCount }: {
   pin: string;
@@ -26,6 +26,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   const [declarationBlocks, setDeclarationBlocks] = useState<PaymentDeclaration[]>([]);
   const [handlingPayment, setHandlingPayment] = useState("");
   const [updatingBlock, setUpdatingBlock] = useState(false);
+  const [markingRead, setMarkingRead] = useState<string | null>(null);
   const [students, setStudents] = useState<RegisteredStudent[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -82,6 +83,38 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
     setAlerts(null);
     setError("");
     setVersion((value) => value + 1);
+  }
+
+  async function markAlertRead(alertId: string) {
+    setMarkingRead(alertId);
+    setError("");
+    try {
+      const response = await fetch("/api/usage-quotas", {
+        method: "PATCH",
+        headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "read-alert", alertId }),
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.alertCount !== "number") throw new Error(result.error || "סימון הקריאה נכשל.");
+      const update = <T extends { alertId?: string; unread?: boolean }>(row: T) =>
+        row.alertId === alertId ? { ...row, unread: false } : row;
+      setPayments(current => current?.map(update) ?? null);
+      setAlerts(current => current && ({ ...current, overages: current.overages.map(update), unlinked: current.unlinked.map(update) }));
+      onAlertCount(result.alertCount);
+      setVersion(current => current + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "סימון הקריאה נכשל.");
+    } finally {
+      setMarkingRead(null);
+    }
+  }
+
+  function readButton(row: { alertId?: string; unread?: boolean }) {
+    const id = row.alertId;
+    return id && row.unread ? (
+      <button type="button" className={buttonClass} disabled={Boolean(markingRead)}
+        onClick={() => void markAlertRead(id)}>קראתי</button>
+    ) : null;
   }
 
   async function reviewPayment(payment: PaymentDeclaration, block: boolean) {
@@ -175,6 +208,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
                   <time dateTime={payment.at}>{new Date(payment.at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</time>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {readButton(payment)}
                   <button type="button" className={buttonClass} disabled={busy}
                     onClick={() => void reviewPayment(payment, false)}>סמן כנבדק</button>
                   {studentsById.get(payment.studentId)?.blocked
@@ -230,6 +264,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {student?.blocked && <span className="text-amber-300">השליחה חסומה</span>}
+                      {readButton(row)}
                       <button type="button" className={buttonClass} disabled={busy || !student}
                         onClick={() => student && void setBlock(student, !student.blocked)}>
                         {student?.blocked ? "בטל חסימה" : "חסום שליחה"}
@@ -250,9 +285,12 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
                       <p className="font-bold">{row.name}</p>
                       <p>{row.monthLabel} · {amount(row.used)} {unit}</p>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                    {readButton(row)}
                     {row.duplicate ? <span className="text-amber-300">כפילות בדוח המקור</span> :
                       <button type="button" className={buttonClass}
                         onClick={() => { setLinking(row); setStudentId(""); setQuery(""); setError(""); }}>בחר תלמיד לשיוך</button>}
+                    </div>
                   </div>
                   {linking && alertKey(linking) === alertKey(row) && (
                     <form className="grid gap-2 rounded-xl border border-white/10 p-3"

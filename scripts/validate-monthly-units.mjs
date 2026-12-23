@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
@@ -357,11 +358,46 @@ console.log("A cancellation stored only in the management sheet still removes th
 
 const managementBadgeCount = vm.runInNewContext(source + `
   (() => {
-    kdStationQuotaAlerts_ = () => ({overages: [{id: '123456789'}, {id: '012345678'}], unlinked: [{name: 'ללא שיוך'}]});
+    kdStationQuotaAlerts_ = () => ({overages: [{id: '123456789'}, {id: '012345678'}],
+      unlinked: [{name: 'ללא שיוך', month: '5787-04'}]});
     const rows = [['ת.ז.', 'שם', 'חסימת כניסה'], ['012345678', 'תלמיד', 'חסום']];
     const sheet = {getDataRange: () => ({getDisplayValues: () => rows})};
-    return kdOpenManagementAlertCount_({getSheetByName: name => sheet}, {}, '5787-04');
+    const master = {getSheetByName: () => sheet};
+    const props = {getProperties: () => Object.fromEntries(saved), setProperty: (key, value) => saved.set(key, value)};
+    const document = {id: '5787-04:123456789', studentId: '123456789', name: 'תלמיד', at: '2026-12-23T05:00:00Z'};
+    kdQuotaConfig_ = () => ({ enabled: true, requireScanOverageDeclaration: true });
+    kdQuotaShareId_ = () => null;
+    kdQuotaMaster_ = () => master;
+    kdCurrentMonth_ = () => '5787-04';
+    kdScanOverageReviews_ = () => [document];
+    PropertiesService.getScriptProperties = () => props;
+    isAuthorizedTranscriptionToken_ = () => true;
+    transcriptionJsonOutput_ = payload => payload;
+    const make = () => kdManagementAlerts_(props, master, kdQuotaConfig_(), '5787-04', [document]);
+    const before = make();
+    const alertId = before.paymentDeclarations[0].alertId;
+    const mark = () => kdQuotaAction_({action:'quota-read-alert', metric:'characters', alertId});
+    const after = mark();
+    const repeated = mark();
+    const reopened = make();
+    document.at = '2026-12-23T06:00:00Z';
+    const next = make();
+    return { before: before.alertCount, after: after.alertCount, repeated: repeated.alertCount,
+      reopened: reopened.paymentDeclarations[0].unread, next: next.alertCount, keys: saved.size };
   })()
-`, {TORADELIA_HANDWRITING_MAPPING_TAB: 'מיפוי תמלול כתב יד'});
-assert.equal(managementBadgeCount, 2, "blocked quota cases should not count as waiting");
-console.log("Alerts badge includes outstanding quota and mapping alerts.");
+`, {
+  TORADELIA_HANDWRITING_MAPPING_TAB: 'מיפוי תמלול כתב יד', saved: new Map(), PropertiesService: {},
+  LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock() {}})},
+  Utilities: {
+    DigestAlgorithm: {SHA_256: 'sha256'},
+    computeDigest: (algorithm, value) => createHash(algorithm).update(value).digest(),
+    base64EncodeWebSafe: value => Buffer.from(value).toString('base64url'),
+  },
+});
+assert.equal(managementBadgeCount.before, 3);
+assert.equal(managementBadgeCount.after, 2);
+assert.equal(managementBadgeCount.repeated, 2);
+assert.equal(managementBadgeCount.reopened, false);
+assert.equal(managementBadgeCount.next, 3);
+assert.equal(managementBadgeCount.keys, 1);
+console.log("Marking a management alert read lowers the badge once, and a new declaration is unread.");

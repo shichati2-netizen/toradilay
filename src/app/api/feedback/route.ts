@@ -40,6 +40,7 @@ export async function POST(req: Request) {
   if (hasManagementHeader(req)) {
     const access = await checkManagementRequest(req);
     if (!access.ok) return error(access.error, access.status);
+    if (body.acknowledgeAdmin === true) return callFeedback("feedback-admin-seen", { id: body.id });
     const reply = typeof body.reply === "string" ? body.reply.trim() : "";
     if (!reply || reply.length > 2000) return error("יש להזין מענה באורך של עד 2,000 תווים.", 400);
     return callFeedback("feedback-answer", { id: body.id, reply });

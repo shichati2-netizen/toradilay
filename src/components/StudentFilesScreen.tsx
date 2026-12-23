@@ -71,6 +71,9 @@ export function StudentFilesScreen({
   phoneUploadEnabled,
   onOpenHandwriting,
   onScanNew,
+  scanPracticeMenu = false,
+  onPracticeScan,
+  onPracticeMenuClose,
   onScanProofread,
   scanBlocked,
   onScanOverage,
@@ -127,6 +130,9 @@ export function StudentFilesScreen({
   phoneUploadEnabled: boolean;
   onOpenHandwriting: () => void;
   onScanNew: () => void;
+  scanPracticeMenu?: boolean;
+  onPracticeScan?: () => void;
+  onPracticeMenuClose?: () => void;
   onScanProofread: () => void;
   scanBlocked: boolean;
   onScanOverage: (month: string) => void;
@@ -181,7 +187,20 @@ export function StudentFilesScreen({
   }, [actionMenu]);
   const canShowFolderPicker = audioAccessAllowed && handwritingAccessAllowed;
   const initialFolder = canShowFolderPicker ? "folders" : audioAccessAllowed ? "audio" : "handwriting";
-  const [activeFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(initialFolder);
+  const [selectedFolder, setActiveFolder] = useState<"folders" | "audio" | "handwriting">(initialFolder);
+  const activeFolder = scanPracticeMenu ? "handwriting" : selectedFolder;
+  const scanAnchor = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!scanPracticeMenu) return;
+    const frame = requestAnimationFrame(() => {
+      if (scanAnchor.current) setActionMenu({ kind: "scan", anchor: scanAnchor.current });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scanPracticeMenu]);
+  const closeScanMenu = useCallback(() => {
+    closeActionMenu();
+    if (scanPracticeMenu) onPracticeMenuClose?.();
+  }, [closeActionMenu, onPracticeMenuClose, scanPracticeMenu]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the selected subfolder when the student/access changes.
     setActiveFolder(initialFolder);
@@ -310,11 +329,11 @@ export function StudentFilesScreen({
             <span>הדפס הוראות כתיבה</span>
           </FxButton>
           {activeFolder === "handwriting" && (
-            <FxButton data-tour-target="scan" variant="emerald" onClick={(event) => {
+            <FxButton ref={scanAnchor} data-tour-target="scan" variant="emerald" onClick={(event) => {
               const anchor = event.currentTarget;
               setActionMenu((current) => current?.anchor === anchor ? null : { kind: "scan", anchor });
-            }} className="h-12 px-4 text-sm" disabled={scanBlocked || submittingScan || refreshing} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
-              {scanBlocked ? (
+            }} className="h-12 px-4 text-sm" disabled={!scanPracticeMenu && (scanBlocked || submittingScan || refreshing)} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
+              {scanBlocked && !scanPracticeMenu ? (
                 <span className="flex flex-col items-center leading-tight">
                   <span>חשבונך נחסם</span>
                   <span className="text-xs">לשחרור אנא פנה לאחראי</span>
@@ -322,15 +341,23 @@ export function StudentFilesScreen({
               ) : <><PenLine className="h-4 w-4" /><span>סרוק קבצים</span></>}
             </FxButton>
           )}
-          {activeFolder === "handwriting" && !scanBlocked && actionMenu?.kind === "scan" && (
-            <AnchoredChoices anchor={actionMenu.anchor} label="אפשרויות סריקה" onClose={closeActionMenu}>
-              <FxButton variant="navy" disabled={!newScanEnabled} onClick={() => { closeActionMenu(); onScanNew(); }} className={choiceClass}>
+          {activeFolder === "handwriting" && (!scanBlocked || scanPracticeMenu) && actionMenu?.kind === "scan" && (
+            <AnchoredChoices anchor={actionMenu.anchor} label="אפשרויות סריקה" onClose={closeScanMenu}>
+              <FxButton variant="navy" disabled={!newScanEnabled && !scanPracticeMenu} onClick={() => {
+                closeActionMenu();
+                if (scanPracticeMenu) onPracticeScan?.();
+                else onScanNew();
+              }} className={choiceClass + (scanPracticeMenu ? " ring-2 ring-amber-400" : "")}>
                 <FileText className="h-6 w-6 text-emerald-300" /><span>סריקה חדשה</span>
-                {!newScanEnabled && <span className="text-xs">מושבתת בעמדה</span>}
+                {scanPracticeMenu ? <span className="text-xs">לחץ כאן לתרגול</span> : !newScanEnabled && <span className="text-xs">מושבתת בעמדה</span>}
               </FxButton>
-              <FxButton variant="navy" disabled={!proofreadScanEnabled} onClick={() => { closeActionMenu(); onScanProofread(); }} className={choiceClass}>
+              <FxButton variant="navy" disabled={scanPracticeMenu || !proofreadScanEnabled} onClick={() => {
+                if (scanPracticeMenu) return;
+                closeActionMenu();
+                onScanProofread();
+              }} className={choiceClass}>
                 <PenLine className="h-6 w-6 text-amber-300" /><span>סריקת הגהה</span>
-                {!proofreadScanEnabled && <span className="text-xs">מושבתת בעמדה</span>}
+                {!scanPracticeMenu && !proofreadScanEnabled && <span className="text-xs">מושבתת בעמדה</span>}
               </FxButton>
             </AnchoredChoices>
           )}

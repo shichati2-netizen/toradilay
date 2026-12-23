@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { StudentScanPractice } from "./StudentScanPractice";
 import { ChevronLeft, Compass, X } from "lucide-react";
 
 const steps = [
@@ -18,13 +17,12 @@ const steps = [
   { target: "exit", title: "סיום ויציאה", text: "בסיום העבודה לחץ כאן כדי לחזור למסך הכניסה." },
 ];
 const topics = [
-  { id: "scan", title: "הוראות שליחת כתבים", targets: ["scan"] },
-  { id: "files", title: "מסמכים, הדפסה והעתקה", targets: ["folders", "handwriting", "audio", "refresh", "instructions", "print", "usb"] },
-  { id: "help", title: "תמלול קולי, משוב ויציאה", targets: ["phone", "feedback", "exit"] },
+  { id: "scan", title: "שליחת כתבים", targets: ["scan"] },
+  { id: "rest", title: "שאר המערכת", targets: ["folders", "handwriting", "audio", "phone", "refresh", "instructions", "print", "usb", "feedback", "exit"] },
 ];
 const intro = { target: "tour", title: "סיור קצר במערכת", text: "בחר נושא כדי לראות איך משתמשים בו." };
 const scanStep = { target: "scan", title: "הוראות שליחת כתבים", text: "לחץ על ״סרוק קבצים״ המודגש כדי לתרגל את התהליך עם דפי דוגמה." };
-const scanWithoutTarget = { ...scanStep, target: "tour", text: "בחר ״סרוק קבצים״ כאן כדי לפתוח את הדמיית הסריקה." };
+const scanWithoutTarget = { ...scanStep, target: "tour", text: "לחץ על ״סרוק קבצים״ כדי לפתוח את תפריט הסריקה ולתרגל שליחת כתבים." };
 const ghost = "inline-flex min-h-10 items-center justify-center whitespace-normal rounded-lg border border-[#b99a70] px-3 py-2 text-sm font-bold leading-snug text-[#51351f] hover:bg-[#f1e1c5]";
 const primary = ghost + " border-[#916429] bg-[#ddba76] text-[#36200e] hover:bg-[#eccd93]";
 const margin = 14;
@@ -33,9 +31,8 @@ function findTarget(id: string) {
   return [...document.querySelectorAll<HTMLElement>(`[data-tour-target="${id}"]`)].find(node => node.getBoundingClientRect().width > 0);
 }
 
-export function StudentTour({ introduction, handwriting, onClose }: { introduction: boolean; handwriting: boolean; onClose: () => void }) {
+export function StudentTour({ introduction, handwriting, onScan, onClose }: { introduction: boolean; handwriting: boolean; onScan: () => void; onClose: () => void }) {
   const [topic, setTopic] = useState("");
-  const [practice, setPractice] = useState(false);
   const [step, setStep] = useState(0);
   const [visibleSteps, setVisibleSteps] = useState<typeof steps>([]);
   const [geometry, setGeometry] = useState<{ x: number; y: number; width: number; height: number; cardX: number; cardY: number }>();
@@ -43,10 +40,10 @@ export function StudentTour({ introduction, handwriting, onClose }: { introducti
   const card = useRef<HTMLDivElement>(null);
   const currentTopic = topics.find(item => item.id === topic);
   const topicSteps = visibleSteps.filter(item => currentTopic?.targets.includes(item.target));
-  const current = practice ? undefined : !topic ? intro : topic === "scan"
+  const current = !topic ? intro : topic === "scan"
     ? visibleSteps.some(item => item.target === "scan") ? scanStep : scanWithoutTarget
     : topicSteps[step] ?? intro;
-  const chooseTopics = () => { setPractice(false); setTopic(""); setStep(0); };
+  const chooseTopics = () => { setTopic(""); setStep(0); };
 
   useEffect(() => {
     const element = dialog.current;
@@ -127,20 +124,13 @@ export function StudentTour({ introduction, handwriting, onClose }: { introducti
   return (
     <dialog ref={dialog} dir="rtl" aria-label="סיור במערכת" onCancel={event => { event.preventDefault(); onClose(); }}
       className="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden border-0 bg-transparent p-0 backdrop:bg-transparent">
-      {practice && (
-        <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-[#302114]/60 p-3 sm:p-6">
-          <div className="my-auto max-h-full w-full max-w-2xl overflow-auto rounded-2xl border border-[#aa8758] bg-[#fff8eb] p-4 shadow-2xl sm:p-6">
-            <StudentScanPractice onBack={chooseTopics} onClose={onClose} />
-          </div>
-        </div>
-      )}
       {geometry && current && (
         <div aria-hidden="true" className="pointer-events-none fixed rounded-xl border-2 border-[#ffe9ad]"
           style={{ left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height,
             boxShadow: "0 0 0 200vmax rgba(39, 25, 13, .53), 0 0 0 4px rgba(225, 175, 72, .55)" }} />
       )}
-      {topic === "scan" && !practice && geometry && current?.target === "scan" && (
-        <button type="button" tabIndex={-1} aria-label="התחל תרגול מכפתור סרוק קבצים" onClick={() => setPractice(true)}
+      {topic === "scan" && geometry && current?.target === "scan" && (
+        <button type="button" tabIndex={-1} aria-label="התחל תרגול מכפתור סרוק קבצים" onClick={onScan}
           className="fixed cursor-pointer rounded-xl bg-transparent"
           style={{ left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height }} />
       )}
@@ -164,7 +154,7 @@ export function StudentTour({ introduction, handwriting, onClose }: { introducti
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={primary} onClick={() => {
-              if (topic === "scan") setPractice(true);
+              if (topic === "scan") onScan();
               else if (step + 1 >= topicSteps.length) chooseTopics();
               else setStep(step + 1);
             }}>{topic === "scan" ? "סרוק קבצים" : step + 1 >= topicSteps.length ? "סיום הנושא" : "הבא"}</button>

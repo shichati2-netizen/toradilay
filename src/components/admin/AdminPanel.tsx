@@ -398,7 +398,7 @@ export function AdminPanel({
                             <t.icon className={`h-[18px] w-[18px] ${tab === t.id ? "text-gold-400" : "text-slate-400"}`} />
                             <span className="whitespace-nowrap md:whitespace-normal">{station && t.id === "stats" ? "נתוני שימוש" : t.label}</span>
                             {((t.id === "alerts" && alertCount > 0) || (t.id === "feedback" && feedbackCount > 0)) && (
-                              <span aria-label={t.id === "alerts" ? `${alertCount} התראות ממתינות` : `${feedbackCount} פניות ממתינות למענה`}
+                              <span aria-label={t.id === "alerts" ? `${alertCount} התראות שלא נקראו` : `${feedbackCount} פניות שלא נקראו`}
                                 className="ms-auto grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-red-700 px-1.5 text-xs font-extrabold tabular-nums text-white"
                                 dir="ltr">{t.id === "alerts" ? alertCount : feedbackCount}</span>
                             )}

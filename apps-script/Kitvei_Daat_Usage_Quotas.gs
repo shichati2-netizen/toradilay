@@ -438,15 +438,31 @@ function kdScanQuotaCheck_(props, studentId) {
   }
 }
 
-function kdOpenManagementAlertCount_(master, settings, month) {
-  const { overages, unlinked } = kdStationQuotaAlerts_(master, settings, month);
-  if (!overages.length) return unlinked.length;
-  const mapping = master.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB);
+const KD_MANAGEMENT_ALERT_READ = 'KD_MANAGEMENT_ALERT_READ:';
+
+function kdManagementAlertId_(kind, ...parts) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify([kind, ...parts]))).replace(/=+$/, '');
+}
+
+function kdManagementAlerts_(props, master, settings, month, pending) {
+  const data = kdStationQuotaAlerts_(master, settings, month);
+  const mapping = data.overages.length ? master.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB) : null;
   const rows = mapping?.getDataRange().getDisplayValues() || [];
   const blocked = new Set(rows[0]?.[2] === 'חסימת כניסה' ? rows.slice(1)
     .filter(row => ['חסום', 'TRUE'].includes(String(row[2]).trim().toUpperCase()))
     .map(row => kdQuotaMappingId_(row[0])) : []);
-  return unlinked.length + overages.filter(entry => !blocked.has(entry.id)).length;
+  const saved = props.getProperties();
+  const item = (data, alertId, active = true) => Object.assign({}, data, {
+    alertId: active ? alertId : undefined,
+    unread: active && !saved[KD_MANAGEMENT_ALERT_READ + alertId]
+  });
+  const overages = data.overages.map(entry => item(entry, kdManagementAlertId_('quota', month, entry.id), !blocked.has(entry.id)));
+  const unlinked = data.unlinked.map(entry => item(entry, kdManagementAlertId_('unlinked', entry.month, kdName_(entry.name))));
+  const paymentDeclarations = pending.map(({ id, studentId, name, at }) =>
+    item({ id, studentId, name, at }, kdManagementAlertId_('payment', id, at)));
+  return Object.assign({}, data, { overages, unlinked, paymentDeclarations,
+    alertCount: [...overages, ...unlinked, ...paymentDeclarations].filter(entry => entry.unread).length });
 }
 
 function kdReadQuotaNavigation_(props, body) {
@@ -456,7 +472,7 @@ function kdReadQuotaNavigation_(props, body) {
   const month = kdCurrentMonth_();
   const output = { ok: true, metric: 'characters' };
   if (body.action === 'quota-alerts') {
-    return Object.assign(output, kdStationQuotaAlerts_(master, settings, month));
+    return Object.assign(output, kdManagementAlerts_(props, master, settings, month, []));
   }
   if (body.action === 'quota-payment-alerts') {
     const enabled = settings.requireScanOverageDeclaration === true;
@@ -481,10 +497,11 @@ function kdReadQuotaNavigation_(props, body) {
     }
     const reviews = enabled ? kdScanOverageReviews_(props) : [];
     const pending = reviews.filter(review => !review.resolved && !review.revokedAt);
+    const alerts = kdManagementAlerts_(props, master, settings, month, pending);
     return Object.assign(output, {
       enabled, count: pending.length,
-      alertCount: pending.length + kdOpenManagementAlertCount_(master, settings, month),
-      paymentDeclarations: body.countOnly === true ? undefined : pending.map(({ id, studentId, name, at }) => ({ id, studentId, name, at })),
+      alertCount: alerts.alertCount,
+      paymentDeclarations: body.countOnly === true ? undefined : alerts.paymentDeclarations,
       declarationBlocks: body.countOnly === true ? undefined : kdScanDeclarationBlockHistory_(master, reviews)
     });
   }
@@ -541,6 +558,17 @@ function kdQuotaAction_(body) {
         return transcriptionJsonOutput_(Object.assign(output, { enabled: false }));
       }
       const master = kdQuotaMaster_(props);
+      if (body.action === 'quota-read-alert') {
+        const month = kdCurrentMonth_();
+        const pending = settings.requireScanOverageDeclaration ? kdScanOverageReviews_(props)
+          .filter(review => !review.resolved && !review.revokedAt) : [];
+        const alerts = kdManagementAlerts_(props, master, settings, month, pending);
+        const entry = [...alerts.overages, ...alerts.unlinked, ...alerts.paymentDeclarations]
+          .find(item => item.alertId && item.alertId === body.alertId);
+        if (!entry) throw new Error('ההתראה כבר אינה פתוחה.');
+        if (entry.unread) props.setProperty(KD_MANAGEMENT_ALERT_READ + entry.alertId, new Date().toISOString());
+        return transcriptionJsonOutput_(Object.assign(output, { alertCount: alerts.alertCount - Number(entry.unread) }));
+      }
       if (body.action === 'quota-review-payment') {
         const reviews = settings.requireScanOverageDeclaration ? kdScanOverageReviews_(props) : [];
         const review = reviews.find(item => item.id === body.id);

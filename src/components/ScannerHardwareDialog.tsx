@@ -54,6 +54,7 @@ export function ScannerHardwareDialog({
   preferredDeviceIds,
   displayNames,
   fastMode,
+  practiceScan,
   onClose,
   onScanned,
   onBusyChange,
@@ -62,6 +63,7 @@ export function ScannerHardwareDialog({
   preferredDeviceIds: string[];
   displayNames: Record<string, string>;
   fastMode: boolean;
+  practiceScan?: (duplex: boolean) => Promise<DesktopScannerPage[]>;
   onClose: () => void;
   onScanned: (pages: DesktopScannerPage[], requestId: string) => Promise<void>;
   onBusyChange: (busy: boolean) => void;
@@ -81,6 +83,10 @@ export function ScannerHardwareDialog({
     let active = true;
     Promise.resolve().then(async () => {
       try {
+        if (practiceScan) {
+          if (active) setDetectedDevices([{ id: "practice", name: "סורק לתרגול" }]);
+          return;
+        }
         if (!window.toradeliaDesktop?.listScanners) {
           if (active) setError("חיבור הסורק זמין רק בתוכנת Windows המותקנת, ולא בדפדפן.");
           return;
@@ -96,7 +102,7 @@ export function ScannerHardwareDialog({
       }
     });
     return () => { active = false; };
-  }, []);
+  }, [practiceScan]);
 
   const scannerChoices = preferredDeviceIds.map((id, index) => {
     const device = detectedDevices.find((device) => device.id === id);
@@ -124,7 +130,9 @@ export function ScannerHardwareDialog({
     try {
       let currentBatch = batch;
       if (!currentBatch) {
-        const result = await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale, compatibilityMode, fastMode });
+        const result: Awaited<ReturnType<DesktopBridge["scanWithScanner"]>> | undefined = practiceScan
+          ? { ok: true, files: await practiceScan(duplex) }
+          : await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale, compatibilityMode, fastMode });
         if (result?.code === "no-paper" || (result?.ok && !result.files.length)) {
           setNoPaper(true);
           return;
@@ -149,7 +157,7 @@ export function ScannerHardwareDialog({
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-md">
       <section dir="rtl" className="w-full max-w-xl overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
         <header className="flex items-center justify-between border-b border-white/10 p-5">
-          <div><h2 className="text-xl font-black text-white">{title}</h2><p className="mt-1 text-sm text-slate-400">בחר את אפשרויות הסריקה</p></div>
+          <div><h2 className="text-xl font-black text-white">{title}</h2><p className="mt-1 text-sm text-slate-400">{practiceScan ? "תרגול עם דפי דוגמה · הסורק אינו מופעל" : "בחר את אפשרויות הסריקה"}</p></div>
           <button type="button" onClick={onClose} disabled={scanning} aria-label="סגירה" className="rounded-xl p-2 text-slate-300 hover:bg-white/10 disabled:opacity-40"><X className="h-5 w-5" /></button>
         </header>
         <div className="space-y-5 p-5">

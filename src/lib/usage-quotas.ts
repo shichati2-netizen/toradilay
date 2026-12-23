@@ -54,6 +54,6 @@ export interface QuotaAlerts {
   enabled: boolean;
   monthLabel: string;
   usageBasis: QuotaUsageBasis;
-  overages: Array<{ id: string; name: string; used: number; limit: number }>;
-  unlinked: Array<{ name: string; month: string; monthLabel: string; used: number; duplicate: boolean }>;
+  overages: Array<{ id: string; name: string; used: number; limit: number; alertId?: string; unread?: boolean }>;
+  unlinked: Array<{ name: string; month: string; monthLabel: string; used: number; duplicate: boolean; alertId?: string; unread?: boolean }>;
 }

@@ -4,7 +4,7 @@ import type { ScanPageSelection } from "@/lib/types";
 
 import type { CSSProperties } from "react";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CheckCircle2, Loader2, RotateCcw } from "lucide-react";
 import type { KioskConfig, KioskFile, KioskFolder, SearchResponse, TranscriptionDriveFile } from "@/lib/types";
@@ -36,6 +36,8 @@ import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
 import { StudentFeedbackForm, StudentFeedbackReplies, type FeedbackReply } from "./StudentTools";
 import { StudentTour } from "./StationTour";
+import { ScannerPageReview } from "./ScannerPageReview";
+import { scanPracticePages } from "@/lib/client/scan-practice";
 import type { StudentQuota } from "@/lib/usage-quotas";
 import { ScanOverageDialog } from "./ScanOverageDialog";
 import { ScanModal } from "./ScanModal";
@@ -188,6 +190,25 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
   const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
   const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
   const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
+  const [practice, setPractice] = useState<"menu" | "hardware" | "review" | "more" | "complete" | null>(null);
+  const [practicePages, setPracticePages] = useState<Array<TranscriptionDriveFile & { preview: string }>>([]);
+  const practicePreviews = useMemo(() => Object.fromEntries(practicePages.map(page => [page.id, page.preview])), [practicePages]);
+  const closePractice = useCallback(() => {
+    setPractice(null);
+    setPracticePages([]);
+  }, []);
+  const closePracticeMenu = useCallback(() => {
+    setPractice(current => current === "menu" ? null : current);
+  }, []);
+  const moveToPracticeScanner = useCallback(() => setPractice("hardware"), []);
+  const acceptPracticePages = useCallback(async (pages: DesktopScannerPage[], requestId: string) => {
+    const batch = pages.map((page, index) => ({
+      id: "practice:" + requestId + ":" + index, name: page.name, mimeType: page.mimeType,
+      preview: "data:" + page.mimeType + ";base64," + page.base64,
+    }));
+    setPracticePages(current => [...current, ...batch]);
+    setPractice("review");
+  }, []);
   const [scannerBusy, setScannerBusy] = useState(false);
   const [scanConfirmation, setScanConfirmation] = useState(false);
   const [scanSendingInBackground, setScanSendingInBackground] = useState(false);
@@ -668,6 +689,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
     setScanSendingInBackground(false);
     setView("id-entry");
     setTour(null);
+    closePractice();
     setFeedbackOpen(false);
     setShowFeedbackReplies(false);
     setFeedbackReplies([]);
@@ -687,7 +709,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
     setHandwritingError(null);
     setHandwritingLoading(false);
     setErrorMessage(null);
-  }, [config.studentFeedbackEnabled, scannerFiles, studentId]);
+  }, [closePractice, config.studentFeedbackEnabled, scannerFiles, studentId]);
 
   /* ------------------------------ הדפסה ------------------------------ */
 
@@ -907,10 +929,10 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
   }, []);
 
   const openManagement = useCallback((station: boolean) => {
-    if (adminOpen || fleetInstalling || loginPending.current) return;
+    if (adminOpen || fleetInstalling || practice || loginPending.current) return;
     setStationMode(station);
     setAdminOpen(true);
-  }, [adminOpen, fleetInstalling]);
+  }, [adminOpen, fleetInstalling, practice]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -1063,6 +1085,26 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
           />
         )}
 
+        {(practice === "review" || practice === "more") && (
+          <ScannerPageReview studentId="" files={practicePages} practicePreviews={practicePreviews}
+            onClose={closePractice} onScanMore={() => setPractice("more")}
+            onSubmit={() => setPractice("complete")} submitting={false} submitError={null}
+            hidden={practice === "more"} />
+        )}
+        {(practice === "hardware" || practice === "more") && (
+          <ScannerHardwareDialog title={practice === "more" ? "סריקת דפים נוספים" : "סריקה חדשה"}
+            preferredDeviceIds={[]} displayNames={{}} fastMode={false} practiceScan={scanPracticePages}
+            onClose={() => practice === "more" ? setPractice("review") : closePractice()}
+            onScanned={acceptPracticePages} onBusyChange={() => {}} />
+        )}
+        {practice === "complete" && (
+          <ScanModal title="תרגול השליחה הושלם" announceTitle
+            icon={<CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-400" aria-hidden="true" />} onClose={closePractice}>
+            <p className="py-4">סיימת את תהליך שליחת הכתבים לתרגול. שום מסמך לא נשלח.</p>
+            <FxButton variant="gold" onClick={closePractice}>חזרה למסמכים</FxButton>
+          </ScanModal>
+        )}
+
         {view !== "id-entry" && <Background idle={isIdle} />}
 
         {/* אזור לחיצה סודי זעיר לפתיחת הניהול; אפשר גם לפתוח עם F8 */}
@@ -1118,11 +1160,14 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
                     phoneUploadEnabled={phoneUploadEnabled}
                     onOpenHandwriting={handleOpenHandwriting}
                     onScanNew={handleStartScannerIntake}
+                    scanPracticeMenu={practice === "menu"}
+                    onPracticeScan={moveToPracticeScanner}
+                    onPracticeMenuClose={closePracticeMenu}
                     onScanProofread={handleProofreadScan}
                     scanBlocked={scanBlocked}
                     onScanOverage={showScanOverage}
                     initialQuota={initialQuota}
-                    pauseQuotaDialogs={Boolean(tour || feedbackOpen || showFeedbackReplies || handwritingAssociationOpen)}
+                    pauseQuotaDialogs={Boolean(tour || practice || feedbackOpen || showFeedbackReplies || handwritingAssociationOpen)}
                     onTour={config.studentTourEnabled ? () => setTour("start") : undefined}
                     onFeedback={config.studentFeedbackEnabled ? () => setFeedbackOpen(true) : undefined}
                     newScanEnabled={!scanBlocked && config.scannerNewEnabled}
@@ -1271,14 +1316,19 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
                 });
               }} />
           ) : tour ? (
-            <StudentTour key={tour} introduction={tour === "offer"} handwriting={handwritingAccessAllowed} onClose={() => {
+            <StudentTour key={tour} introduction={tour === "offer"} handwriting={handwritingAccessAllowed} onScan={() => {
+                if (scannerFiles || scannerDialogOpen || submittingScan) return;
+                try { localStorage.setItem("kitvei-tour-seen:" + studentId, "1"); } catch {}
+                setTour(null);
+                setPractice("menu");
+              }} onClose={() => {
                 try { localStorage.setItem("kitvei-tour-seen:" + studentId, "1"); } catch {}
                 setTour(null);
               }} />
           ) : feedbackOpen ? <StudentFeedbackForm onClose={() => setFeedbackOpen(false)} /> : null
         )}
 
-        {scanOverageMonth && !tour && !feedbackOpen && !(showFeedbackReplies && feedbackReplies.length) && !handwritingAssociationOpen && (
+        {scanOverageMonth && !tour && !practice && !feedbackOpen && !(showFeedbackReplies && feedbackReplies.length) && !handwritingAssociationOpen && (
           <ScanOverageDialog
             key={studentId + ":" + scanOverageMonth}
             studentId={studentId}

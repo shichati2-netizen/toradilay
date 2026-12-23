@@ -748,10 +748,10 @@ function doPost(e) {
   }
   if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients',
       'quota-alerts', 'quota-link-student', 'quota-reset-credits', 'quota-accounts-journal',
-      'quota-payment-alerts', 'quota-review-payment'].includes(body.action)) {
+      'quota-payment-alerts', 'quota-review-payment', 'quota-read-alert'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
-  if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-count', 'feedback-answer'].includes(body.action)) {
+  if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-count', 'feedback-answer', 'feedback-admin-seen'].includes(body.action)) {
     return kdStudentFeedback_(body);
   }
   if (body && body.action === 'scan-check') {
@@ -1653,7 +1653,7 @@ function kdStationManagement_(body) {
 }
 
 const KD_FEEDBACK_SHEET = 'פניות למערכת';
-const KD_FEEDBACK_COLUMNS = ['מזהה פנייה', 'תאריך ושעה', 'תעודת זהות', 'שם תלמיד', 'נושא', 'תוכן', 'מענה', 'מועד מענה', 'מועד צפייה'];
+const KD_FEEDBACK_COLUMNS = ['מזהה פנייה', 'תאריך ושעה', 'תעודת זהות', 'שם תלמיד', 'נושא', 'תוכן', 'מענה', 'מועד מענה', 'מועד צפייה', 'נקראה בניהול'];
 const KD_FEEDBACK_PAGE_SIZE = 30;
 
 function kdFeedbackText_(value, limit) {
@@ -1681,22 +1681,23 @@ function kdStudentFeedback_(body) {
       }
       if (sheet && !sheet.getLastRow() && body.action === 'feedback-submit') {
         sheet.setRightToLeft(true).setFrozenRows(1);
-        sheet.getRange('A:I').setNumberFormat('@');
+        sheet.getRange('A:J').setNumberFormat('@');
         sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).setValues([KD_FEEDBACK_COLUMNS]);
         sheet.hideColumns(1);
       }
       const rowCount = sheet ? sheet.getLastRow() : 0;
       if (rowCount && sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).getDisplayValues()[0]
-        .some((heading, index) => heading !== KD_FEEDBACK_COLUMNS[index])) {
+        .some((heading, index) => heading !== KD_FEEDBACK_COLUMNS[index] && (index !== 9 || heading))) {
         throw new Error('כותרות הגיליון של הפניות אינן תקינות.');
       }
       const read = (start, length) => sheet.getRange(start, 1, length, KD_FEEDBACK_COLUMNS.length).getDisplayValues();
-      const record = ([id, at, studentId, name, subject, message, reply, replyAt, seenAt]) =>
-        ({ id, at, studentId, name, subject, message, reply, replyAt, seenAt });
+      const record = ([id, at, studentId, name, subject, message, reply, replyAt, seenAt, adminReadAt]) =>
+        ({ id, at, studentId, name, subject, message, reply, replyAt, seenAt, adminReadAt });
+      const countUnread = () => rowCount > 1 ? read(2, rowCount - 1).map(record)
+        .filter(item => item.id && item.subject && !item.reply && !item.adminReadAt).length : 0;
 
       if (body.action === 'feedback-list' || body.action === 'feedback-count') {
-        const pendingCount = rowCount > 1 ? sheet.getRange(2, 1, rowCount - 1, 7).getDisplayValues()
-          .filter(([id, , , , subject, , reply]) => id && subject && !String(reply).trim()).length : 0;
+        const pendingCount = countUnread();
         if (body.action === 'feedback-count') return send({ pendingCount });
         const page = Number.isSafeInteger(body.page) && body.page >= 0 ? body.page : 0;
         const last = rowCount - page * KD_FEEDBACK_PAGE_SIZE;
@@ -1705,7 +1706,7 @@ function kdStudentFeedback_(body) {
         return send({ entries, pendingCount, hasMore: first > 2 && entries.length > 0 });
       }
       const studentId = String(body.studentId || '');
-      if (body.action !== 'feedback-answer' && !/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
+      if (!['feedback-answer', 'feedback-admin-seen'].includes(body.action) && !/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
       if (body.action === 'feedback-replies') {
         const replies = rowCount > 1 ? read(2, rowCount - 1).map(record)
           .filter(row => row.studentId === studentId && row.reply && !row.seenAt)
@@ -1732,6 +1733,16 @@ function kdStudentFeedback_(body) {
       } else {
         if (!existing || (body.action === 'feedback-seen' && existing.studentId !== studentId)) {
           throw new Error('הפנייה לא נמצאה.');
+        }
+        if (body.action === 'feedback-admin-seen') {
+          if (!sheet.getRange(1, 10, 1, 1).getDisplayValues()[0][0]) {
+            sheet.getRange(1, 10, 1, 1).setValue(KD_FEEDBACK_COLUMNS[9]);
+            sheet.getRange('J:J').setNumberFormat('@');
+          }
+          const adminReadAt = existing.adminReadAt || new Date().toISOString();
+          if (!existing.adminReadAt) sheet.getRange(rowNumber, 10).setValue(adminReadAt);
+          SpreadsheetApp.flush();
+          return send({ adminReadAt, pendingCount: countUnread() });
         }
         if (body.action === 'feedback-answer') {
           const reply = kdFeedbackText_(body.reply, 2000);

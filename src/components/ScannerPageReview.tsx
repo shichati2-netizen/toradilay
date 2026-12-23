@@ -45,6 +45,7 @@ export function ScannerPageReview({
   onClose,
   onSubmit,
   onScanMore,
+  practicePreviews,
   scanBlocked = false,
   scanEnabled = true,
   submitting,
@@ -58,6 +59,7 @@ export function ScannerPageReview({
   files: TranscriptionDriveFile[];
   onClose: () => void;
   onScanMore: () => void;
+  practicePreviews?: Record<string, string>;
   scanBlocked?: boolean;
   scanEnabled?: boolean;
   onSubmit: (documentName: string, pages: ScanPageSelection[]) => void;
@@ -103,8 +105,8 @@ export function ScannerPageReview({
       const result: ScanPage[] = [];
       const newFiles = new Map<string, ScanPage[]>();
       try {
-        const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-        pdfjs.GlobalWorkerOptions.workerSrc = new URL("/pdf.worker.mjs", window.location.origin).toString();
+        const pdfjs = practicePreviews ? null : await import("pdfjs-dist/legacy/build/pdf.mjs");
+        if (pdfjs) pdfjs.GlobalWorkerOptions.workerSrc = new URL("/pdf.worker.mjs", window.location.origin).toString();
         for (const file of files) {
           if (cancelled) return;
           const cached = loadedPages.current.get(file.id);
@@ -113,7 +115,9 @@ export function ScannerPageReview({
             continue;
           }
           const firstPage = result.length;
-          const url = "/api/transcription/scan-file?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
+          const url = practicePreviews ? practicePreviews[file.id] :
+            "/api/transcription/scan-file?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id);
+          if (!url) throw new Error("עמוד הדוגמה אינו זמין.");
           const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
           if (!isPdf) {
             const image = new Image();
@@ -129,6 +133,7 @@ export function ScannerPageReview({
             newFiles.set(file.id, result.slice(firstPage));
             continue;
           }
+          if (!pdfjs) throw new Error("מסמך הדוגמה אינו נתמך.");
           const response = await fetch(url, { cache: "no-store" });
           if (!response.ok) throw new Error("לא ניתן לטעון את קובץ הסריקה " + file.name + ".");
           const bytes = new Uint8Array(await response.arrayBuffer());
@@ -170,7 +175,7 @@ export function ScannerPageReview({
     };
     void load();
     return () => { cancelled = true; };
-  }, [files, studentId]);
+  }, [files, studentId, practicePreviews]);
 
   const rotatePage = (key: string, degrees: -90 | 90) => {
     setPages((current) => current.map((page) => page.key === key
@@ -208,7 +213,7 @@ export function ScannerPageReview({
         <header className="flex shrink-0 items-center justify-between border-b border-white/10 p-4">
           <div>
             <h2 id="scan-review-heading" className="text-xl font-black text-white">בדיקת עמודי הסריקה</h2>
-            <p className="mt-1 text-sm text-slate-400">{mode === "proofread" ? "בדוק את עמודי הסריקה ובחר את המסמך הקיים שאליו תשויך ההגהה" : "כל עמוד מוצג בנפרד. אפשר להסיר עמודים ולשנות את הסדר לפני השליחה"}</p>
+            <p className="mt-1 text-sm text-slate-400">{practicePreviews && "תרגול בלבד · "}{mode === "proofread" ? "בדוק את עמודי הסריקה ובחר את המסמך הקיים שאליו תשויך ההגהה" : "כל עמוד מוצג בנפרד. אפשר להסיר עמודים ולשנות את הסדר לפני השליחה"}</p>
           </div>
           <button type="button" onClick={onClose} disabled={submitting} aria-label="סגירה" className="rounded-xl p-2 text-slate-300 hover:bg-white/10 disabled:opacity-40"><X className="h-5 w-5" /></button>
         </header>
@@ -321,7 +326,7 @@ export function ScannerPageReview({
               onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber, rotation, crop }) => ({ fileId, pageNumber, rotation, crop })));
             }
           }} className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-slate-900 p-5 shadow-2xl">
-            <h2 id="scan-name-heading" className="text-lg font-black text-white">בחירת שם המסמך</h2>
+            <h2 id="scan-name-heading" className="text-lg font-black text-white">בחירת שם המסמך{practicePreviews && " · תרגול"}</h2>
             {submitErrorMessage}
             <input autoFocus aria-label="שם המסמך" value={documentName} onChange={(event) => setDocumentName(event.target.value)} maxLength={100} disabled={submitting} className="h-12 w-full rounded-xl border border-white/15 bg-slate-950 px-4 text-white" />
             <div className="flex justify-end gap-3">

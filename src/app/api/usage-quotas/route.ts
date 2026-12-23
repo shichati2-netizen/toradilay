@@ -10,7 +10,7 @@ type AdminData = { settings?: QuotaSettings; reportId?: string | null; settingsU
 
 async function adminRequest(req: Request, action: string, payload: Record<string, unknown> = {}) {
   const station = req.headers.has("x-station-pin");
-  const stationAllowed = ["quota-config", "quota-search", "quota-set-student", "quota-alerts", "quota-link-student", "quota-accounts-journal", "quota-payment-alerts", "quota-review-payment"].includes(action);
+  const stationAllowed = ["quota-config", "quota-search", "quota-set-student", "quota-alerts", "quota-link-student", "quota-accounts-journal", "quota-payment-alerts", "quota-review-payment", "quota-read-alert"].includes(action);
   if (station && !stationAllowed) {
     return Response.json({ error: "פעולה זו זמינה בניהול המלא בלבד." }, { status: 403 });
   }
@@ -60,6 +60,12 @@ export async function PUT(req: Request) {
 
 export async function PATCH(req: Request) {
   const body = await req.json().catch(() => null);
+  if (body?.action === "read-alert") {
+    if (typeof body.alertId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.alertId)) {
+      return Response.json({ error: "מזהה ההתראה אינו תקין." }, { status: 400 });
+    }
+    return adminRequest(req, "quota-read-alert", { alertId: body.alertId });
+  }
   if (body?.action === "review-payment") {
     if (typeof body.id !== "string" || !/^5\d{3}-(0[1-9]|1[0-3]):\d{9}$/.test(body.id) ||
         typeof body.block !== "boolean") {
