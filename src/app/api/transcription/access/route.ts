@@ -57,10 +57,8 @@ export async function POST(req: Request) {
       handwritingAllowed,
       handwritingRestricted: config.transcriptionHandwritingAccessRestricted,
     });
-    if (config.studentFeedbackEnabled) {
-      setFeedbackSession(req, response, feedbackName && (audioAllowed || handwritingAllowed)
-        ? { studentId, name: feedbackName } : null);
-    }
+    setFeedbackSession(req, response, feedbackName && (audioAllowed || handwritingAllowed)
+      ? { studentId, name: feedbackName } : null);
     return response;
   } catch {
     return Response.json({ enabled: false, allowed: false, handwritingAllowed: false }, { status: 400 });

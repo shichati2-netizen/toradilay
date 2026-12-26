@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, CheckCircle2, Clock, Download, FileText, Folder, FolderOpen, Loader2,
-  LogOut, Mic, PenLine, Timer, Usb, Database, Printer, RefreshCw, Compass, MessageSquare
+  LogOut, Mic, PenLine, Timer, Usb, Database, Printer, RefreshCw, Compass, MessageSquare, Mail, Ellipsis
 } from "lucide-react";
 import type { KioskFile, KioskFolder, TranscriptionDriveFile } from "@/lib/types";
 import type { StudentQuota } from "@/lib/usage-quotas";
@@ -174,6 +174,14 @@ export function StudentFilesScreen({
   handwritingCopyingId: string | null;
   handwritingCopiedIds: Set<string>;
 }) {
+  const [moreOptions, setMoreOptions] = useState(false);
+  const [mailMode, setMailMode] = useState(false);
+  const [mailSelected, setMailSelected] = useState<string[]>([]);
+  const [mailAddress, setMailAddress] = useState("");
+  const [mailDialog, setMailDialog] = useState(false);
+  const [mailBusy, setMailBusy] = useState(false);
+  const [mailError, setMailError] = useState("");
+  const [mailStatus, setMailStatus] = useState("אפשר לשלוח קובצי מקור למייל פעם אחת ביום.");
   const [proofreadPrint, setProofreadPrint] = useState<TranscriptionDriveFile | null>(null);
   const [characterCounts, setCharacterCounts] = useState<Record<string, number>>({});
   const [quotaRefreshRevision, setQuotaRefreshRevision] = useState(0);
@@ -210,7 +218,7 @@ export function StudentFilesScreen({
   const backRef = useRef(onBack);
 
   useEffect(() => {
-    busyRef.current = busy;
+    busyRef.current = busy || mailBusy;
     backRef.current = onBack;
   });
 
@@ -241,6 +249,57 @@ export function StudentFilesScreen({
   const documentFiles = files.filter((file) =>
     file.isWordDoc || file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name),
   );
+  const mailFiles = (activeFolder === "audio" ? documentFiles : handwritingDocuments.map(item => item.activeFile))
+    .filter(file => /\.(docx?|pdf)$/i.test(file.name) && !file.mimeType.startsWith("application/vnd.google-apps."));
+  const eligibleMailIds = mailSelected.filter(id => mailFiles.some(file => file.id === id));
+
+  async function openMail() {
+    setMoreOptions(false);
+    setMailBusy(true);
+    setMailStatus("בודק אם ניתן לשלוח קבצים היום…");
+    try {
+      const response = await fetch("/api/student-mail", { cache: "no-store", signal: AbortSignal.timeout(12_000) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "שירות השליחה אינו זמין.");
+      if (data.blocked) {
+        setMailStatus("כבר נרשמה שליחה היום. ניתן לשלוח שוב אחרי חצות.");
+        return;
+      }
+      if (activeFolder === "folders") setActiveFolder(handwritingAccessAllowed ? "handwriting" : "audio");
+      setMailMode(true);
+      setMailSelected([]);
+      setMailAddress("");
+      setMailError("");
+      setMailStatus("בחר את קובצי המקור שברצונך לשלוח.");
+    } catch (reason) {
+      setMailStatus(reason instanceof Error ? reason.message : "שירות השליחה אינו זמין.");
+    } finally {
+      setMailBusy(false);
+    }
+  }
+
+  async function sendMail() {
+    setMailBusy(true);
+    setMailError("");
+    try {
+      const response = await fetch("/api/student-mail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: activeFolder, fileIds: eligibleMailIds, email: mailAddress }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.sent) throw new Error(result.error || "השליחה נכשלה.");
+      setMailMode(false);
+      setMailDialog(false);
+      setMailSelected([]);
+      setMailStatus("הקבצים נשלחו למייל. אפשר לשלוח שוב אחרי חצות.");
+    } catch (reason) {
+      setMailError(reason instanceof Error ? reason.message : "השליחה נכשלה.");
+    } finally {
+      setMailBusy(false);
+    }
+  }
+
   const isPdfFile = (file: KioskFile) =>
     file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
   const audioPdfUrl = (fileId: string, inline = false) =>
@@ -307,7 +366,7 @@ export function StudentFilesScreen({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {canShowFolderPicker && activeFolder !== "folders" && (
+          {canShowFolderPicker && !mailMode && activeFolder !== "folders" && (
             <FxButton data-tour-target="folders" variant="ghost" onClick={() => setActiveFolder("folders")} className="h-11 px-4 text-sm">
               <ArrowLeft className="h-4 w-4" /><span>חזרה לתיקיות</span>
             </FxButton>
@@ -377,18 +436,63 @@ export function StudentFilesScreen({
         </div>
       </div>
 
-      {(onTour || onFeedback) && (
-        <div className="-mt-2 flex flex-wrap justify-end gap-2" aria-label="עזרה ומשוב">
-          {onTour && <button type="button" data-tour-target="tour" onClick={onTour} className={studentToolClass}>
-            <Compass className="size-4 shrink-0" aria-hidden="true" /> סייר
+      <div className="-mt-2 flex flex-wrap items-center justify-between gap-2">
+        <p role="status" className="text-sm text-[#6e5032]">{mailStatus}</p>
+        <button type="button" className={studentToolClass} data-tour-target="more-options" aria-expanded={moreOptions} onClick={() => setMoreOptions(!moreOptions)}>
+          <Ellipsis className="size-4" aria-hidden="true" /> אפשרויות נוספות
+        </button>
+        {moreOptions && <div className="flex w-full flex-wrap justify-end gap-2">
+          {onTour && <button type="button" data-tour-target="tour" onClick={() => { setMoreOptions(false); onTour(); }} className={studentToolClass}>
+            <Compass className="size-4" aria-hidden="true" /> סייר
           </button>}
-          {onFeedback && <button type="button" data-tour-target="feedback" onClick={onFeedback} className={studentToolClass}>
-            <MessageSquare className="size-4 shrink-0" aria-hidden="true" /> שלח משוב למערכת
+          {onFeedback && <button type="button" data-tour-target="feedback" onClick={() => { setMoreOptions(false); onFeedback(); }} className={studentToolClass}>
+            <MessageSquare className="size-4" aria-hidden="true" /> שליחת פנייה
           </button>}
-        </div>
-      )}
+          <button type="button" disabled={mailBusy} onClick={() => void openMail()} className={studentToolClass}>
+            <Mail className="size-4" aria-hidden="true" /> שלח למייל
+          </button>
+        </div>}
+      </div>
 
-      {activeFolder === "folders" ? (
+      {mailDialog && <ScanModal title="שליחת קבצים למייל" onClose={() => { if (!mailBusy) setMailDialog(false); }}>
+        <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); if (!mailBusy) void sendMail(); }}>
+          <label className="block">כתובת מייל
+            <input type="email" name="email" dir="ltr" value={mailAddress} maxLength={254} required disabled={mailBusy}
+              className="mt-2 block w-full rounded-lg border border-[#baa17a] bg-[#fff9ee] p-2 text-[#46331c]"
+              onChange={event => setMailAddress(event.target.value)} />
+          </label>
+          {mailError && <p role="alert" className="text-[#9b3026]">{mailError}</p>}
+          <button type="submit" disabled={mailBusy || !eligibleMailIds.length} className={studentToolClass}>{mailBusy ? "שולח…" : "שלח למייל"}</button>
+        </form>
+      </ScanModal>}
+
+      {mailMode ? <section aria-label="בחירת קבצים למייל" className="panel space-y-3 rounded-2xl p-4">
+        {canShowFolderPicker && <div className="flex flex-wrap gap-2">
+          <button type="button" aria-pressed={activeFolder === "audio"} className={studentToolClass} disabled={mailBusy}
+            onClick={() => { setActiveFolder("audio"); setMailSelected([]); }}>תמלול קולי</button>
+          <button type="button" aria-pressed={activeFolder === "handwriting"} className={studentToolClass} disabled={mailBusy}
+            onClick={() => { openHandwriting(); setMailSelected([]); }}>תמלול כתבי יד</button>
+        </div>}
+        {mailFiles.length ? <ul className="divide-y divide-[#c8ac82]/50">
+          {mailFiles.map(file => <li key={file.id} className="py-2">
+            <label className="flex items-center gap-3">
+              <input type="checkbox" disabled={mailBusy} checked={eligibleMailIds.includes(file.id)}
+                onChange={event => setMailSelected(current => event.target.checked ? [...current, file.id] : current.filter(id => id !== file.id))} />
+              <span className="break-all">{file.name}</span>
+            </label>
+          </li>)}
+        </ul> : <p>{activeFolder === "handwriting" && handwritingLoading ? "טוען מסמכים…" : "אין קובצי מקור מתאימים בתיקייה."}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={studentToolClass} disabled={!mailFiles.length || mailBusy}
+            onClick={() => setMailSelected(eligibleMailIds.length === mailFiles.length ? [] : mailFiles.map(file => file.id))}>
+            {eligibleMailIds.length === mailFiles.length && mailFiles.length ? "בטל בחירה" : "בחר הכל"}
+          </button>
+          <button type="button" className={studentToolClass} disabled={!eligibleMailIds.length || mailBusy}
+            onClick={() => { setMailError(""); setMailDialog(true); }}>שלח למייל ({eligibleMailIds.length})</button>
+          <button type="button" className={studentToolClass} disabled={mailBusy}
+            onClick={() => { setMailMode(false); setMailStatus("אפשר לשלוח קובצי מקור למייל פעם אחת ביום."); }}>חזרה למסמכים</button>
+        </div>
+      </section> : activeFolder === "folders" ? (
         <div className="grid grid-cols-1 gap-5 pb-4 sm:grid-cols-2">
           <button type="button" data-tour-target="audio" onClick={() => setActiveFolder("audio")} className="panel group flex min-h-48 items-center gap-5 rounded-3xl p-6 text-right transition hover:-translate-y-1 hover:border-sky-300/40 hover:bg-sky-300/[0.06]">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-sky-300/20 bg-sky-400/10 text-sky-300"><Folder className="h-10 w-10 transition group-hover:scale-110" /></div>

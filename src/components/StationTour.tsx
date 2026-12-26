@@ -13,16 +13,16 @@ const steps = [
   { target: "instructions", title: "הדפס הוראות כתיבה", text: "אפשר להדפיס את דף ההוראות לפני הכנת הכתבים לסריקה." },
   { target: "print", title: "הדפסה", text: "מכפתור ההדפסה שבכרטיס שולחים את המסמך למדפסת." },
   { target: "usb", title: "הורדה לאונקי", text: "מכאן מעתיקים את המסמך לדיסק און קי." },
-  { target: "feedback", title: "שלח משוב למערכת", text: "כאן אפשר לדווח על בעיה או לשלוח בקשה. מענה יופיע בכניסה הבאה." },
+  { target: "more-options", title: "אפשרויות נוספות", text: "כאן ניגשים לסייר, לשליחת פנייה כשהאפשרות פתוחה ולשליחת מסמכים למייל." },
   { target: "exit", title: "סיום ויציאה", text: "בסיום העבודה לחץ כאן כדי לחזור למסך הכניסה." },
 ];
 const topics = [
   { id: "scan", title: "שליחת כתבים", targets: ["scan"] },
-  { id: "rest", title: "שאר המערכת", targets: ["folders", "handwriting", "audio", "phone", "refresh", "instructions", "print", "usb", "feedback", "exit"] },
+  { id: "rest", title: "שאר המערכת", targets: ["folders", "handwriting", "audio", "phone", "refresh", "instructions", "print", "usb", "more-options", "exit"] },
 ];
-const intro = { target: "tour", title: "סיור קצר במערכת", text: "בחר נושא כדי לראות איך משתמשים בו." };
+const intro = { target: "more-options", title: "סיור קצר במערכת", text: "בחר נושא כדי לראות איך משתמשים בו." };
 const scanStep = { target: "scan", title: "הוראות שליחת כתבים", text: "לחץ על ״סרוק קבצים״ המודגש כדי לתרגל את התהליך עם דפי דוגמה." };
-const scanWithoutTarget = { ...scanStep, target: "tour", text: "לחץ על ״סרוק קבצים״ כדי לפתוח את תפריט הסריקה ולתרגל שליחת כתבים." };
+const scanWithoutTarget = { ...scanStep, target: "more-options", text: "לחץ על ״סרוק קבצים״ כדי לפתוח את תפריט הסריקה ולתרגל שליחת כתבים." };
 const ghost = "inline-flex min-h-10 items-center justify-center whitespace-normal rounded-lg border border-[#b99a70] px-3 py-2 text-sm font-bold leading-snug text-[#51351f] hover:bg-[#f1e1c5]";
 const primary = ghost + " border-[#916429] bg-[#ddba76] text-[#36200e] hover:bg-[#eccd93]";
 const margin = 14;

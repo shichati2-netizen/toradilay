@@ -3,10 +3,13 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 let rows;
+let sequence = 0;
+const students = [["ת.ז.", "שם"], ["012345678", "תלמיד א"], ["012345679", "תלמיד ב"]];
 const displayed = value => String(value ?? "").replace(/^'(?=[=+@-])/, "");
-function appendRange(row, column, height, width) {
+function appendRange(row, column, height = 1, width = 1) {
   return {
-    setNumberFormat() {},
+    setNumberFormat() { return this; },
+    getDisplayValue() { return this.getDisplayValues()[0][0]; },
     setValues(values) {
       values.forEach((cells, offset) => {
         const target = (rows[row - 1 + offset] ??= []);
@@ -33,12 +36,19 @@ const sheet = {
   setRightToLeft() { return this; },
   setFrozenRows() { return this; },
   getLastRow: () => rows.length,
+  getMaxRows: () => 1000,
+  getRangeList: references => ({
+    setValue(value) {
+      references.forEach(reference => appendRange(Number(reference.slice(1)), reference[0] === "J" ? 10 : 11).setValue(value));
+    },
+  }),
   hideColumns() {},
   getRange: appendRange,
   appendRow: row => rows.push(row),
 };
 const master = {
-  getSheetByName: () => rows ? sheet : null,
+  getSheetByName: name => name === "מיפוי תמלול כתב יד"
+    ? { getDataRange: () => ({ getDisplayValues: () => students }) } : rows ? sheet : null,
   insertSheet: () => { rows = []; return sheet; },
 };
 const context = vm.createContext({
@@ -46,6 +56,8 @@ const context = vm.createContext({
   LockService: { getScriptLock: () => ({tryLock: () => true, releaseLock() {}}) },
   SpreadsheetApp: { flush() {} },
   kdQuotaMaster_: () => master,
+  kdQuotaMappingId_: v => /^\d{9}$/.test(v) ? v : "",
+  Utilities: { getUuid: () => "0b000000-0000-4000-8000-" + String(++sequence).padStart(12, "0") },
 });
 vm.runInContext(fs.readFileSync("apps-script/ToraDelia_Combined_Mail_Transcription.gs", "utf8") +
   "\nisAuthorizedTranscriptionToken_ = token => token === 'test'; transcriptionJsonOutput_ = value => value;", context);
@@ -82,3 +94,27 @@ assert.equal(run("feedback-list").entries[0].adminReadAt, seen.adminReadAt);
 assert.equal(run("feedback-answer", {id: pending.id, reply: "מענה לבדיקה"}).ok, true);
 assert.equal(run("feedback-count").pendingCount, 0);
 console.log("Feedback badge counts unanswered requests only.");
+
+const unread = { ...sample, id: "0a000000-0000-4000-8000-000000000003" };
+assert.equal(run("feedback-submit", unread).ok, true);
+assert.equal(run("feedback-list").entries[0].id, unread.id);
+const beforeTrash = rows.length;
+assert.equal(run("feedback-admin-bulk", { operation: "trash", ids: [unread.id, pending.id] }).ok, true);
+assert.equal(run("feedback-list").entries.length, 1);
+assert.equal(run("feedback-list", { trash: true }).entries.length, 2);
+assert.equal(rows.length, beforeTrash);
+assert.equal(run("feedback-admin-bulk", { operation: "restore", ids: [unread.id] }).ok, true);
+assert.equal(run("feedback-admin-bulk", { operation: "read", ids: [unread.id] }).pendingCount, 0);
+assert.equal(run("feedback-admin-bulk", { operation: "unread", ids: [unread.id] }).pendingCount, 1);
+const individual = { id: "0a000000-0000-4000-8000-000000000004", studentId: sample.studentId, subject: "הודעה אישית", message: "נא לפנות למזכירות" };
+assert.equal(run("feedback-send-notice", individual).recipientCount, 1);
+assert.equal(run("feedback-send-notice", individual).recipientCount, 1);
+const inbox = run("feedback-replies", { studentId: sample.studentId, onlyNotices: true });
+assert.equal(inbox.replies.length, 1);
+assert.equal(inbox.replies[0].kind, "notice");
+assert.equal(run("feedback-replies", { studentId: "012345679" }).replies.length, 0);
+assert.equal(run("feedback-seen", { id: inbox.replies[0].id, studentId: "012345679" }).ok, false);
+assert.equal(run("feedback-send-notice", { ...individual, id: "0a000000-0000-4000-8000-000000000005", all: true }).recipientCount, 2);
+assert.equal(run("feedback-replies", { studentId: "012345679" }).replies.length, 1);
+assert.equal(run("feedback-list").entries.some(entry => entry.kind === "notice"), false);
+console.log("Inbox ordering, soft deletion, restores and student notice isolation passed.");

@@ -92,7 +92,8 @@ export async function GET(req: Request) {
     if (!contents.ok) throw new Error(contents.authError || "אין גישה לקובצי כתב היד.");
 
     const file = contents.files.find((item) => item.id === fileId);
-    if (!file || !isSupportedFile(file)) {
+    if (!file || !isSupportedFile(file) ||
+      (url.searchParams.get("originalOnly") === "1" && file.mimeType.startsWith("application/vnd.google-apps."))) {
       return Response.json({ error: "הקובץ אינו נמצא בתיקיית כתב היד של התלמיד או שסוגו אינו נתמך." }, { status: 404 });
     }
 

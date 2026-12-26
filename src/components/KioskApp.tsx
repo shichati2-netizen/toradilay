@@ -299,10 +299,8 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ studentId: id }), signal: AbortSignal.timeout(12_000),
           }).then(async response => response.ok ? await response.json() as StudentQuota : null).catch(() => null),
-          config.studentFeedbackEnabled
-            ? fetch("/api/feedback", { cache: "no-store", signal: AbortSignal.timeout(9_000) })
-              .then(async response => response.ok ? await response.json() as { replies: FeedbackReply[] } : null).catch(() => null)
-            : null,
+          fetch("/api/feedback", { cache: "no-store", signal: AbortSignal.timeout(9_000) })
+            .then(async response => response.ok ? await response.json() as { replies: FeedbackReply[] } : null).catch(() => null),
         ]);
 
         const audioFolderExists = Boolean(audioResult?.found && audioResult?.folder);
@@ -387,7 +385,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
         setIsLoading(false);
       }
     },
-    [config.studentFeedbackEnabled, config.studentTourEnabled],
+    [config.studentTourEnabled],
   );
 
   /* ------------------------------ כניסה לפי תעודת זהות ------------------------------ */
@@ -694,7 +692,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
     setShowFeedbackReplies(false);
     setFeedbackReplies([]);
     setInitialQuota(null);
-    if (config.studentFeedbackEnabled) feedbackLogout.current = fetch("/api/feedback", { method: "DELETE", signal: AbortSignal.timeout(3000) }).catch(() => new Response(null));
+    feedbackLogout.current = fetch("/api/feedback", { method: "DELETE", signal: AbortSignal.timeout(3000) }).catch(() => new Response(null));
     setFolder(null);
     setFiles([]);
     setPendingTranscriptions(0);
@@ -709,7 +707,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
     setHandwritingError(null);
     setHandwritingLoading(false);
     setErrorMessage(null);
-  }, [closePractice, config.studentFeedbackEnabled, scannerFiles, studentId]);
+  }, [closePractice, scannerFiles, studentId]);
 
   /* ------------------------------ הדפסה ------------------------------ */
 

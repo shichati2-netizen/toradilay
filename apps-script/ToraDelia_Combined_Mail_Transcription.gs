@@ -751,8 +751,11 @@ function doPost(e) {
       'quota-payment-alerts', 'quota-review-payment', 'quota-read-alert'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
-  if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-count', 'feedback-answer', 'feedback-admin-seen'].includes(body.action)) {
+  if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-count', 'feedback-answer', 'feedback-admin-seen', 'feedback-admin-bulk', 'feedback-send-notice'].includes(body.action)) {
     return kdStudentFeedback_(body);
+  }
+  if (body && ['student-files-mail-status', 'student-files-mail-send'].includes(body.action)) {
+    return kdStudentFilesMail_(body);
   }
   if (body && body.action === 'scan-check') {
     return isAuthorizedTranscriptionToken_(body.token)
@@ -1653,7 +1656,7 @@ function kdStationManagement_(body) {
 }
 
 const KD_FEEDBACK_SHEET = 'פניות למערכת';
-const KD_FEEDBACK_COLUMNS = ['מזהה פנייה', 'תאריך ושעה', 'תעודת זהות', 'שם תלמיד', 'נושא', 'תוכן', 'מענה', 'מועד מענה', 'מועד צפייה', 'נקראה בניהול'];
+const KD_FEEDBACK_COLUMNS = ['מזהה פנייה', 'תאריך ושעה', 'תעודת זהות', 'שם תלמיד', 'נושא', 'תוכן', 'מענה', 'מועד מענה', 'מועד צפייה', 'נקראה בניהול', 'הועברה לאשפה', 'סוג הודעה', 'מזהה הפצה'];
 const KD_FEEDBACK_PAGE_SIZE = 30;
 
 function kdFeedbackText_(value, limit) {
@@ -1676,41 +1679,88 @@ function kdStudentFeedback_(body) {
     try {
       const master = kdQuotaMaster_(PropertiesService.getScriptProperties());
       let sheet = master.getSheetByName(KD_FEEDBACK_SHEET);
-      if (body.action === 'feedback-submit' && !sheet) {
+      const addsRow = ['feedback-submit', 'feedback-send-notice'].includes(body.action);
+      if (addsRow && !sheet) {
         sheet = master.insertSheet(KD_FEEDBACK_SHEET);
       }
-      if (sheet && !sheet.getLastRow() && body.action === 'feedback-submit') {
+      if (sheet && !sheet.getLastRow() && addsRow) {
         sheet.setRightToLeft(true).setFrozenRows(1);
-        sheet.getRange('A:J').setNumberFormat('@');
+        sheet.getRange('A:M').setNumberFormat('@');
         sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).setValues([KD_FEEDBACK_COLUMNS]);
         sheet.hideColumns(1);
       }
       const rowCount = sheet ? sheet.getLastRow() : 0;
       if (rowCount && sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).getDisplayValues()[0]
-        .some((heading, index) => heading !== KD_FEEDBACK_COLUMNS[index] && (index !== 9 || heading))) {
+        .some((heading, index) => heading !== KD_FEEDBACK_COLUMNS[index] && (index < 9 || heading))) {
         throw new Error('כותרות הגיליון של הפניות אינן תקינות.');
       }
       const read = (start, length) => sheet.getRange(start, 1, length, KD_FEEDBACK_COLUMNS.length).getDisplayValues();
-      const record = ([id, at, studentId, name, subject, message, reply, replyAt, seenAt, adminReadAt]) =>
-        ({ id, at, studentId, name, subject, message, reply, replyAt, seenAt, adminReadAt });
+      const record = ([id, at, studentId, name, subject, message, reply, replyAt, seenAt, adminReadAt, trashedAt, kind, dispatchId]) =>
+        ({ id, at, studentId, name, subject, message, reply, replyAt, seenAt, adminReadAt, trashedAt, kind, dispatchId });
       const countUnread = () => rowCount > 1 ? read(2, rowCount - 1).map(record)
-        .filter(item => item.id && item.subject && !item.reply && !item.adminReadAt).length : 0;
+        .filter(item => item.id && item.subject && !item.reply && !item.adminReadAt && !item.trashedAt).length : 0;
 
       if (body.action === 'feedback-list' || body.action === 'feedback-count') {
         const pendingCount = countUnread();
         if (body.action === 'feedback-count') return send({ pendingCount });
         const page = Number.isSafeInteger(body.page) && body.page >= 0 ? body.page : 0;
-        const last = rowCount - page * KD_FEEDBACK_PAGE_SIZE;
-        const first = Math.max(2, last - KD_FEEDBACK_PAGE_SIZE + 1);
-        const entries = last >= first ? read(first, last - first + 1).reverse().map(record) : [];
-        return send({ entries, pendingCount, hasMore: first > 2 && entries.length > 0 });
+        const start = page * KD_FEEDBACK_PAGE_SIZE;
+        const priority = item => item.reply ? 2 : item.adminReadAt ? 1 : 0;
+        const entries = rowCount > 1 ? read(2, rowCount - 1).reverse().map(record)
+          .filter(item => item.id && item.kind !== 'notice' && Boolean(item.trashedAt) === (body.trash === true)) : [];
+        entries.sort((left, right) => priority(left) - priority(right));
+        return send({ entries: entries.slice(start, start + KD_FEEDBACK_PAGE_SIZE), pendingCount,
+          hasMore: entries.length > start + KD_FEEDBACK_PAGE_SIZE });
+      }
+      if (body.action === 'feedback-admin-bulk') {
+        const columns = { read: 10, unread: 10, trash: 11, restore: 11 };
+        const column = Object.prototype.hasOwnProperty.call(columns, body.operation) ? columns[body.operation] : 0;
+        if (!column || !Array.isArray(body.ids) || !body.ids.length || body.ids.length > KD_FEEDBACK_PAGE_SIZE) {
+          throw new Error('פעולת הפניות אינה תקינה.');
+        }
+        const requested = new Set(body.ids);
+        const rows = rowCount > 1 ? read(2, rowCount - 1).map(record) : [];
+        const targets = rows.flatMap((item, index) => requested.has(item.id) ? [index + 2] : []);
+        if (targets.length !== requested.size) throw new Error('אחת הפניות אינה קיימת.');
+        if (!sheet.getRange(1, column).getDisplayValue()) {
+          sheet.getRange(1, column).setValue(KD_FEEDBACK_COLUMNS[column - 1]);
+        }
+        const value = body.operation === 'read' || body.operation === 'trash' ? new Date().toISOString() : '';
+        sheet.getRangeList(targets.map(row => (column === 10 ? 'J' : 'K') + row)).setValue(value);
+        SpreadsheetApp.flush();
+        return send({ pendingCount: countUnread() });
+      }
+      if (body.action === 'feedback-send-notice') {
+        const subject = kdFeedbackText_(body.subject, 120);
+        const message = kdFeedbackText_(body.message, 2000);
+        const dispatchId = String(body.id || '');
+        if (!subject || !message || !/^[0-9a-f-]{36}$/i.test(dispatchId)) throw new Error('פרטי ההודעה אינם תקינים.');
+        const existing = rowCount > 1 ? read(2, rowCount - 1).map(record)
+          .filter(item => item.dispatchId === dispatchId) : [];
+        if (existing.length) return send({ recipientCount: existing.length });
+        const mapping = master.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB);
+        const display = mapping.getDataRange().getDisplayValues().slice(1);
+        const recipients = new Map(display.map(row => [kdQuotaMappingId_(row[0]), row[1]])
+          .filter(([id, name]) => id && name && (body.all === true || id === body.studentId)));
+        if (!recipients.size) throw new Error('לא נמצאו נמענים מתאימים.');
+        if (!sheet.getRange(1, 12).getDisplayValue()) {
+          sheet.getRange(1, 12, 1, 2).setValues([KD_FEEDBACK_COLUMNS.slice(11)]);
+        }
+        const at = new Date().toISOString();
+        const rows = [...recipients].map(([id, name]) => [Utilities.getUuid(), at, id, kdFeedbackCell_(name),
+          kdFeedbackCell_(subject), '', kdFeedbackCell_(message), at, '', at, '', 'notice', dispatchId]);
+        const missingRows = rowCount + rows.length - sheet.getMaxRows();
+        if (missingRows > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missingRows);
+        sheet.getRange(rowCount + 1, 1, rows.length, KD_FEEDBACK_COLUMNS.length).setNumberFormat('@').setValues(rows);
+        SpreadsheetApp.flush();
+        return send({ recipientCount: rows.length });
       }
       const studentId = String(body.studentId || '');
       if (!['feedback-answer', 'feedback-admin-seen'].includes(body.action) && !/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
       if (body.action === 'feedback-replies') {
         const replies = rowCount > 1 ? read(2, rowCount - 1).map(record)
-          .filter(row => row.studentId === studentId && row.reply && !row.seenAt)
-          .map(({ id, subject, reply, replyAt }) => ({ id, subject, reply, replyAt })) : [];
+          .filter(row => row.studentId === studentId && row.reply && !row.seenAt && (body.onlyNotices !== true || row.kind === 'notice'))
+          .map(({ id, subject, reply, replyAt, kind }) => ({ id, subject, reply, replyAt, kind })) : [];
         return send({ available: true, replies });
       }
       const id = String(body.id || '');
@@ -1731,7 +1781,7 @@ function kdStudentFeedback_(body) {
         sheet.appendRow([id, new Date().toISOString(), studentId, kdFeedbackCell_(name),
           kdFeedbackCell_(subject), kdFeedbackCell_(message), '', '', '']);
       } else {
-        if (!existing || (body.action === 'feedback-seen' && existing.studentId !== studentId)) {
+        if (!existing || (body.action === 'feedback-answer' && existing.trashedAt) || (body.action === 'feedback-seen' && (existing.studentId !== studentId || (body.onlyNotices === true && existing.kind !== 'notice')))) {
           throw new Error('הפנייה לא נמצאה.');
         }
         if (body.action === 'feedback-admin-seen') {
@@ -1757,6 +1807,105 @@ function kdStudentFeedback_(body) {
       return send({});
     } finally {
       lock?.releaseLock();
+    }
+  } catch (error) {
+    return transcriptionJsonOutput_({ ok: false, error: error.message });
+  }
+}
+
+const KD_STUDENT_MAIL_LOG = 'לוג שליחת קבצים למייל';
+const KD_STUDENT_MAIL_HEADERS = ['תאריך ושעה', 'שם', 'תעודת זהות', 'כתובת יעד', 'כמות קבצים', 'שמות קבצים', 'סטטוס', 'שגיאה', 'יום ישראל'];
+
+function kdStudentMailBlocked_(sheet, studentId, day) {
+  return Boolean(sheet && sheet.getLastRow() > 1 && sheet.getRange(2, 1, sheet.getLastRow() - 1, 9)
+    .getDisplayValues().some(row => row[2] === studentId && row[8] === day &&
+      ['נשלח', 'בביצוע', 'נדרשת בדיקה'].includes(row[6])));
+}
+
+function kdStudentMailEscape_(value) {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return value.replace(/[&<>"']/g, character => entities[character]);
+}
+
+function kdStudentFilesMail_(body) {
+  if (!isAuthorizedTranscriptionToken_(body.token)) {
+    return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
+  }
+  const result = data => transcriptionJsonOutput_(Object.assign({ ok: true, metric: 'characters', mailReady: true }, data));
+  const lock = body.action === 'student-files-mail-send' ? LockService.getScriptLock() : null;
+  try {
+    if (lock && !lock.tryLock(4000)) throw new Error('השירות תפוס. נסה שוב בעוד רגע.');
+    try {
+      const studentId = String(body.studentId || '');
+      if (!/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
+      const master = kdQuotaMaster_(PropertiesService.getScriptProperties());
+      let sheet = master.getSheetByName(KD_STUDENT_MAIL_LOG);
+      const now = new Date();
+      const day = Utilities.formatDate(now, 'Asia/Jerusalem', 'yyyy-MM-dd');
+      const blocked = kdStudentMailBlocked_(sheet, studentId, day);
+      if (!lock) return result({ blocked });
+      if (blocked) throw new Error('כבר נרשמה שליחה היום. ניתן לשלוח שוב אחרי חצות.');
+
+      const name = kdFeedbackText_(body.name, 200);
+      const email = kdFeedbackText_(body.email, 254);
+      if (!name || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email) ||
+          !Array.isArray(body.files) || !body.files.length || body.files.length > 30) {
+        throw new Error('כתובת המייל או רשימת הקבצים אינה תקינה.');
+      }
+      const types = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+      const maxBytes = 18 * 1024 * 1024;
+      let size = 0;
+      const attachments = body.files.map(file => {
+        if (!file || !types.includes(file.mime) || typeof file.base64 !== 'string' || typeof file.name !== 'string' ||
+            !file.name.trim() || file.name.length > 255 || file.base64.length > Math.ceil(maxBytes * 4 / 3)) {
+          throw new Error('אחד הקבצים שנבחרו אינו תקין.');
+        }
+        const bytes = Utilities.base64Decode(file.base64);
+        size += bytes.length;
+        if (!bytes.length || size > maxBytes) throw new Error('הגודל הכולל חורג מ־18 מגה־בייט.');
+        return Utilities.newBlob(bytes, file.mime, file.name.replace(/[\r\n\\/:*?"<>|]/g, '_'));
+      });
+      if (typeof body.logo !== 'string' || !body.logo || body.logo.length > 200000) throw new Error('לוגו המערכת אינו זמין.');
+      const logo = Utilities.newBlob(Utilities.base64Decode(body.logo), 'image/png', 'כתבי דעת.png');
+      if (!sheet) sheet = master.insertSheet(KD_STUDENT_MAIL_LOG);
+      if (!sheet.getLastRow()) {
+        sheet.setRightToLeft(true).setFrozenRows(1);
+        sheet.getRange('C:C').setNumberFormat('@');
+        sheet.getRange('I:I').setNumberFormat('@');
+        sheet.appendRow(KD_STUDENT_MAIL_HEADERS);
+      }
+      if (sheet.getRange(1, 1, 1, KD_STUDENT_MAIL_HEADERS.length).getDisplayValues()[0]
+        .some((value, column) => value !== KD_STUDENT_MAIL_HEADERS[column])) throw new Error('כותרות יומן המייל אינן תקינות.');
+      const logRow = sheet.getLastRow() + 1;
+      sheet.appendRow([Utilities.formatDate(now, 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm:ss'), kdFeedbackCell_(name), studentId,
+        kdFeedbackCell_(email), attachments.length, kdFeedbackCell_(attachments.map(blob => blob.getName()).join(', ')),
+        'בביצוע', '', day]);
+      SpreadsheetApp.flush();
+
+      const date = Utilities.formatDate(now, 'Asia/Jerusalem', 'dd/MM/yyyy');
+      const subject = 'כתבי דעת - שירות קבלת קבצים למייל';
+      const greeting = 'שלום וברכה ' + name + ' ת.ז. ' + studentId;
+      const intro = 'מצורפים בזאת הקבצים שבחרת לשלוח באמצעות מערכת כתבי דעת.';
+      const closing = 'בברכת הצלחה רבה בהמשך עמל התורה, בשקידה ובעלייה.';
+      const signature = 'מערכת כתבי דעת - סריקת ותימלול כתבי יד';
+      const htmlBody = '<div dir="rtl" style="font-family:Arial,sans-serif;color:#40321d"><div style="text-align:left">בס״ד<br>' + date +
+        '</div><p>' + kdStudentMailEscape_(greeting) + '</p><p><strong>' + intro + '</strong></p><p>' + closing +
+        '</p><p><strong>כתבי דעת</strong><br>' + signature + '<br>ישיבת דעת אהרן</p>' +
+        '<img src="cid:kitveiLogo" alt="כתבי דעת" width="132"></div>';
+      try {
+        GmailApp.sendEmail(email, subject, ['בס״ד', date, greeting, intro, closing, 'כתבי דעת', signature, 'ישיבת דעת אהרן'].join('\n'),
+          { htmlBody, attachments, inlineImages: { kitveiLogo: logo } });
+      } catch (error) {
+        // Delivery may have succeeded before the caller received the error.
+        sheet.getRange(logRow, 7, 1, 2).setValues([['נדרשת בדיקה', kdFeedbackCell_(String(error.message || error).slice(0, 500))]]);
+        SpreadsheetApp.flush();
+        throw new Error('לא ניתן לאמת את השליחה. יש לפנות למנהל העמדה.');
+      }
+      sheet.getRange(logRow, 7).setValue('נשלח');
+      SpreadsheetApp.flush();
+      return result({ sent: true });
+    } finally {
+      if (lock) lock.releaseLock();
     }
   } catch (error) {
     return transcriptionJsonOutput_({ ok: false, error: error.message });

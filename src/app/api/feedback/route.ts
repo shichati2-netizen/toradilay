@@ -1,5 +1,6 @@
 import { getFeedbackStudent, setFeedbackSession } from "@/lib/server/feedback-session";
 import { checkManagementRequest } from "@/lib/server/guard";
+import { listRegisteredStudents } from "@/lib/server/sheets";
 import { getStoredConfig } from "@/lib/server/settings";
 import { quotaScript } from "@/lib/server/usage-quotas";
 
@@ -24,30 +25,56 @@ export async function GET(req: Request) {
     const access = await checkManagementRequest(req);
     if (!access.ok) return error(access.error, access.status);
     const query = new URL(req.url).searchParams;
+    if (query.get("view") === "recipients") {
+      try { return Response.json({ students: await listRegisteredStudents() }); }
+      catch { return error("טעינת רשימת התלמידים נכשלה.", 503); }
+    }
     if (query.get("view") === "count") return callFeedback("feedback-count");
     const page = Number(query.get("page") ?? 0);
     if (!Number.isSafeInteger(page) || page < 0) return error("מספר העמוד אינו תקין.", 400);
-    return callFeedback("feedback-list", { page });
+    return callFeedback("feedback-list", { page, trash: query.get("view") === "trash" });
   }
   const student = getFeedbackStudent(req);
-  if (!student || !(await getStoredConfig()).studentFeedbackEnabled) return Response.json({ available: false, replies: [] });
-  return callFeedback("feedback-replies", { studentId: student.studentId });
+  if (!student) return Response.json({ available: false, replies: [] });
+  return callFeedback("feedback-replies", { studentId: student.studentId, onlyNotices: !(await getStoredConfig()).studentFeedbackEnabled });
 }
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
-  if (!body || typeof body.id !== "string" || !uuid.test(body.id)) return error("פרטי הפנייה אינם תקינים.", 400);
+  if (!body) return error("פרטי הפנייה אינם תקינים.", 400);
+  if (hasManagementHeader(req) && body.operation !== undefined) {
+    const access = await checkManagementRequest(req);
+    if (!access.ok) return error(access.error, access.status);
+    if (!["read", "unread", "trash", "restore"].includes(body.operation) ||
+      !Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 30 ||
+      body.ids.some((id: unknown) => typeof id !== "string" || !uuid.test(id))) {
+      return error("פעולת הפניות אינה תקינה.", 400);
+    }
+    return callFeedback("feedback-admin-bulk", { ids: [...new Set(body.ids)], operation: body.operation });
+  }
+  if (typeof body.id !== "string" || !uuid.test(body.id)) return error("פרטי הפנייה אינם תקינים.", 400);
   if (hasManagementHeader(req)) {
     const access = await checkManagementRequest(req);
     if (!access.ok) return error(access.error, access.status);
+    if (body.notice === true) {
+      const subject = typeof body.subject === "string" ? body.subject.trim() : "";
+      const message = typeof body.message === "string" ? body.message.trim() : "";
+      if (!subject || subject.length > 120 || !message || message.length > 2000 ||
+        (body.all !== true && (typeof body.studentId !== "string" || !/^\d{9}$/.test(body.studentId)))) {
+        return error("יש לבחור נמען ולהזין נושא ותוכן.", 400);
+      }
+      return callFeedback("feedback-send-notice", { id: body.id, subject, message, all: body.all === true, studentId: body.studentId });
+    }
     if (body.acknowledgeAdmin === true) return callFeedback("feedback-admin-seen", { id: body.id });
     const reply = typeof body.reply === "string" ? body.reply.trim() : "";
     if (!reply || reply.length > 2000) return error("יש להזין מענה באורך של עד 2,000 תווים.", 400);
     return callFeedback("feedback-answer", { id: body.id, reply });
   }
   const student = getFeedbackStudent(req);
-  if (!student || !(await getStoredConfig()).studentFeedbackEnabled) return error("יש להיכנס מחדש עם תעודת הזהות.", 403);
-  if (body.acknowledge === true) return callFeedback("feedback-seen", { id: body.id, studentId: student.studentId });
+  if (!student) return error("יש להיכנס מחדש עם תעודת הזהות.", 403);
+  const feedbackEnabled = (await getStoredConfig()).studentFeedbackEnabled;
+  if (body.acknowledge === true) return callFeedback("feedback-seen", { id: body.id, studentId: student.studentId, onlyNotices: !feedbackEnabled });
+  if (!feedbackEnabled) return error("שליחת פניות מושבתת בעמדה.", 403);
   const subject = typeof body.subject === "string" ? body.subject.trim() : "";
   const message = typeof body.message === "string" ? body.message.trim() : "";
   if (!subject || subject.length > 120 || !message || message.length > 2000) {
