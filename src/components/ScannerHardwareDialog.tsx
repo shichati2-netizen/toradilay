@@ -40,7 +40,6 @@ type DesktopBridge = {
   checkPortableUpdate?: () => Promise<string | null>;
   installPortableUpdate?: (pin: string) => Promise<{ ok: boolean; version?: string; error?: string }>;
   installStartupUpdate?: () => Promise<boolean>;
-  openHiSichosi?: () => Promise<{ opened: boolean; expired?: boolean; error?: string }>;
   syncStation?: (idle: boolean, startup?: boolean) => Promise<{ config?: KioskConfig; updateReady: boolean } | null>;
   installStationUpdate?: () => Promise<boolean>;
   onPortableUpdateStatus?: (listener: (status: PortableUpdateStatus) => void) => () => void;

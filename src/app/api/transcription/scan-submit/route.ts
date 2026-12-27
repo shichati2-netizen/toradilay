@@ -1,3 +1,4 @@
+import { getFeedbackStudent } from "@/lib/server/feedback-session";
 import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
 import type { ScanPageSelection } from "@/lib/types";
 import crypto from "node:crypto";
@@ -79,7 +80,7 @@ export async function POST(req: Request) {
       return rejectSubmission("יש לבחור עמודים מאותו מקור סריקה.", 400);
     }
     const config = await getStoredConfig();
-    const recipient = config.transcriptionHandwritingModelOneEmail || DEFAULT_SCAN_RECIPIENT;
+    const standardRecipient = config.transcriptionHandwritingModelOneEmail || DEFAULT_SCAN_RECIPIENT;
     if (!isHandwritingAccessAllowed(studentId, config)) return rejectSubmission("אין הרשאה לשליחת סריקה בחשבון זה.", 403);
     if (isProofread ? !config.scannerProofreadEnabled : !config.scannerNewEnabled) {
       return rejectSubmission(isProofread ? "סריקת הגהה מושבתת בעמדה." : "סריקה חדשה מושבתת בעמדה.", 403);
@@ -92,6 +93,14 @@ export async function POST(req: Request) {
     phase = "find-student-folder";
     const mapping = await getStudentMappingForLogin(studentId, true);
     if (mapping?.blocked) return rejectSubmission("חשבונך נחסם. לשחרור אנא פנה לאחראי.", 403);
+    const hiSichosi = config.hiSichosiModelEnabled && mapping?.hiSichosiAllowed === true;
+    const recipient = hiSichosi ? config.transcriptionHiSichosiEmail : standardRecipient;
+    if (hiSichosi && getFeedbackStudent(req)?.studentId !== studentId) {
+      return rejectSubmission("יש להיכנס מחדש לחשבון הרשום לפני שליחת הסריקה.", 401);
+    }
+    if (hiSichosi && (!recipient || recipient.toLowerCase() === standardRecipient.toLowerCase())) {
+      return rejectSubmission("יש להגדיר בהגדרות התמלול כתובת נפרדת לשליחה להיא שיחתי.", 503);
+    }
     const fullName = String(mapping?.fullName || "").replace(/\s+/g, " ").trim();
     if (!fullName) return rejectSubmission("לא נמצא שיוך שם לתלמיד.", 409);
     const root = await scrapeFolder(config.transcriptionHandwritingRootFolderId, { fresh: true });
@@ -201,7 +210,10 @@ export async function POST(req: Request) {
     }];
 
     const submissionHash = localScan
-      ? crypto.createHash("sha256").update(JSON.stringify([studentId, studentFolder.id, documentName, proofreadTargetFileId, pageSelections ?? fileIds])).digest("hex")
+      ? crypto.createHash("sha256").update(JSON.stringify([
+          studentId, studentFolder.id, documentName, proofreadTargetFileId, pageSelections ?? fileIds,
+          ...(hiSichosi ? ["hi-sichosi"] : []),
+        ])).digest("hex")
       : "";
     // Repeating the exact form after a timeout uses the same Apps Script request.
     requestId = submissionHash
@@ -211,7 +223,10 @@ export async function POST(req: Request) {
     phase = "verify-scan-access";
     const latestMapping = await getStudentMappingForLogin(studentId, true);
     if (latestMapping?.blocked) return rejectSubmission("חשבונך נחסם. לשחרור אנא פנה לאחראי.", 403);
-    if (latestMapping?.fullName !== mapping?.fullName) {
+    const latestConfig = await getStoredConfig();
+    if (latestMapping?.fullName !== mapping?.fullName ||
+        (latestConfig.hiSichosiModelEnabled && latestMapping?.hiSichosiAllowed === true) !== hiSichosi ||
+        (hiSichosi && latestConfig.transcriptionHiSichosiEmail !== recipient)) {
       return rejectSubmission("פרטי התלמיד השתנו. יש להיכנס מחדש לעמדה.", 409);
     }
     phase = "record-request";
@@ -239,7 +254,7 @@ export async function POST(req: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "send",
+        action: hiSichosi ? "hi-sichosi-scan-submit" : "send",
         token: config.transcriptionAppsScriptToken,
         billablePageCount,
         requestId,

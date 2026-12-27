@@ -10,7 +10,7 @@ export const sharedKioskKeys = [
 export const sharedTranscriptionKeys = [
   "enabled", "phoneUploadEnabled", "audioFolderHidden", "audioAccessRestricted",
   "audioAllowedStudentIds", "handwritingAccessRestricted", "handwritingAllowedStudentIds", "allowedStudentIds",
-  "audioModelOneEmail", "audioModelTwoEmail", "handwritingModelOneEmail", "handwritingModelTwoEmail",
+  "audioModelOneEmail", "audioModelTwoEmail", "handwritingModelOneEmail", "handwritingModelTwoEmail", "hiSichosiEmail",
   "audioModelOneReplyEmail", "audioModelTwoReplyEmail", "handwritingModelOneReplyEmail",
   "handwritingModelTwoReplyEmail", "handwritingRootFolderId",
 ] as const satisfies (keyof TranscriptionSettings)[];

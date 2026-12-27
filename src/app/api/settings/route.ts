@@ -1,7 +1,8 @@
+import { syncHiSichosiMailSettings } from "@/lib/server/hi-sichosi-settings";
 import { clearDriveCaches } from "@/lib/server/drive";
 import { publishStationSettings } from "@/lib/server/stations";
 import { selectChanged, sharedKioskKeys } from "@/lib/stations";
-import { getPublicConfig, saveConfig } from "@/lib/server/settings";
+import { getPublicConfig, getStoredConfig, saveConfig } from "@/lib/server/settings";
 import { checkAdmin } from "@/lib/server/guard";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,13 @@ export async function PUT(req: Request) {
       return Response.json({ error: check.error }, { status: check.status });
     }
     const previous = await getPublicConfig();
+    const requested = (body.config as { hiSichosiModelEnabled?: unknown } | undefined)?.hiSichosiModelEnabled;
+    if (typeof requested === "boolean" && requested !== previous.hiSichosiModelEnabled) {
+      const stored = await getStoredConfig();
+      if (requested || stored.transcriptionHiSichosiEmail) {
+        await syncHiSichosiMailSettings(requested, stored.transcriptionHiSichosiEmail);
+      }
+    }
     const config = await saveConfig(body.config, {
       newPin: body.newPin,
       newStationPin: body.newStationPin,

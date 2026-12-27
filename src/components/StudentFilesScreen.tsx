@@ -73,7 +73,6 @@ export function StudentFilesScreen({
   phoneUploadEnabled,
   onOpenHandwriting,
   onScanNew,
-  hiSichosiAllowed,
   scanPracticeMenu = false,
   onPracticeScan,
   onPracticeMenuClose,
@@ -133,7 +132,6 @@ export function StudentFilesScreen({
   phoneUploadEnabled: boolean;
   onOpenHandwriting: () => void;
   onScanNew: () => void;
-  hiSichosiAllowed: boolean;
   scanPracticeMenu?: boolean;
   onPracticeScan?: () => void;
   onPracticeMenuClose?: () => void;
@@ -180,9 +178,6 @@ export function StudentFilesScreen({
 }) {
   const [moreOptionsAnchor, setMoreOptionsAnchor] = useState<HTMLButtonElement | null>(null);
   const closeMoreOptions = useCallback(() => setMoreOptionsAnchor(null), []);
-  const [chooseModel, setChooseModel] = useState(false);
-  const [openingHiSichosi, setOpeningHiSichosi] = useState(false);
-  const [modelError, setModelError] = useState("");
   const [mailMode, setMailMode] = useState(false);
   const [mailSelected, setMailSelected] = useState<string[]>([]);
   const [mailAddress, setMailAddress] = useState("");
@@ -230,7 +225,7 @@ export function StudentFilesScreen({
   const backRef = useRef(onBack);
 
   useEffect(() => {
-    busyRef.current = busy || mailBusy || openingHiSichosi;
+    busyRef.current = busy || mailBusy;
     backRef.current = onBack;
   });
 
@@ -298,21 +293,6 @@ export function StudentFilesScreen({
     setMailSelected([]);
     setMailDialog(null);
     setMailStatus("בחר את קובצי המקור שברצונך לשלוח.");
-  }
-
-  async function openHiSichosi() {
-    setOpeningHiSichosi(true);
-    setModelError("");
-    try {
-      const result = await window.toradeliaDesktop?.openHiSichosi?.();
-      if (!result?.opened) throw new Error(result?.error || "לא ניתן לפתוח את היא שיחתי בעמדה זו.");
-      setChooseModel(false);
-      if (result.expired) onBack();
-    } catch (error) {
-      setModelError(error instanceof Error ? error.message : "פתיחת היא שיחתי נכשלה.");
-    } finally {
-      setOpeningHiSichosi(false);
-    }
   }
 
   async function saveMailAddress() {
@@ -480,7 +460,6 @@ export function StudentFilesScreen({
               <FxButton variant="navy" disabled={!newScanEnabled && !scanPracticeMenu} onClick={() => {
                 closeActionMenu();
                 if (scanPracticeMenu) onPracticeScan?.();
-                else if (hiSichosiAllowed) { setModelError(""); setChooseModel(true); }
                 else onScanNew();
               }} className={choiceClass + (scanPracticeMenu ? " ring-2 ring-amber-400" : "")}>
                 <FileText className="h-6 w-6 text-emerald-300" /><span>סריקה חדשה</span>
@@ -535,15 +514,6 @@ export function StudentFilesScreen({
         </AnchoredChoices>}
       </div>
 
-      {chooseModel && hiSichosiAllowed && !scanBlocked && <ScanModal title="בחר מודל תמלול" onClose={() => { if (!openingHiSichosi) setChooseModel(false); }}>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <FxButton variant="navy" disabled={openingHiSichosi} onClick={() => { setChooseModel(false); onScanNew(); }}>כתבי דעת</FxButton>
-          <FxButton variant="navy" disabled={openingHiSichosi} onClick={() => void openHiSichosi()}>
-            {openingHiSichosi ? "פותח…" : "היא שיחתי"}
-          </FxButton>
-        </div>
-        {modelError && <p role="alert" className="mt-3 text-red-200">{modelError}</p>}
-      </ScanModal>}
       {mailDialog === "availability" && <ScanModal title="שליחת הקבצים למייל" onClose={() => setMailDialog(null)}>
         <p className="my-4">{mailBlocked ? "כבר נרשמה שליחה היום. ניתן לשלוח שוב אחרי חצות." : "אפשר לשלוח קבצים למייל פעם אחת ביום."}</p>
         <button type="button" className={studentToolClass} onClick={mailBlocked ? () => setMailDialog(null) : selectMailFiles}>

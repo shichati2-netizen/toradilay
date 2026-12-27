@@ -6,6 +6,7 @@ import { inputClass } from "./ui";
 
 const actions = {
   sent: "שליחה לתמלול",
+  "hi-sichosi-sent": "שליחה להיא שיחתי",
   received: "קליטת תוצאת תמלול",
   purchase: "רישום רכישת קרדיטים",
   quota: "עדכון מכסה אישית",
@@ -22,7 +23,7 @@ type Journal = {
   summary: { sent: number; received: number; creditPurchases: number; credits: number; quotaChanges: number; unitsAdded: number; resets: number; providerJobs?: number; providerCredits?: number };
   total: number;
   entries: {
-    id: string; at: string; kind: keyof typeof actions; studentId: string; studentName?: string; detail: string;
+    id: string; at: string; transcriptAt?: string; kind: keyof typeof actions; studentId: string; studentName?: string; detail: string;
     credits: number | null; units: number | null;
   }[];
 };
@@ -129,7 +130,10 @@ export function AccountsJournalTab({ pin, station }: { pin: string; station: boo
               <tbody className="divide-y divide-white/10">
                 {result.entries.map((entry) => (
                   <tr key={entry.id}>
-                    <td className="whitespace-nowrap px-3 py-2">{date.format(new Date(entry.at))}</td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      {date.format(new Date(entry.at))}
+                      {entry.transcriptAt && <div className="text-xs text-slate-400">תומלל ב־{date.format(new Date(entry.transcriptAt))}</div>}
+                    </td>
                     <td className="px-3 py-2 font-bold">{actions[entry.kind]}</td>
                     <td className="px-3 py-2">{entry.studentName || "—"}</td>
                     <td className="px-3 py-2 tabular-nums">{entry.studentId || "—"}</td>

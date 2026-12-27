@@ -1,3 +1,4 @@
+import { syncHiSichosiMailSettings } from "@/lib/server/hi-sichosi-settings";
 import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
 import { publishStationSettings } from "@/lib/server/stations";
 import { selectChanged, sharedTranscriptionKeys } from "@/lib/stations";
@@ -23,6 +24,16 @@ export async function PUT(req: Request) {
     }
     const previous = await getTranscriptionSettings();
     const settings = await saveTranscriptionSettings(body.settings);
+    const config = await getStoredConfig();
+    if (config.hiSichosiModelEnabled && (previous.hiSichosiEmail !== settings.hiSichosiEmail ||
+        previous.appsScriptUrl !== settings.appsScriptUrl || body.settings.appsScriptToken)) {
+      try {
+        await syncHiSichosiMailSettings(Boolean(settings.hiSichosiEmail), settings.hiSichosiEmail);
+      } catch (error) {
+        settings.saveWarning = [settings.saveWarning, error instanceof Error ? error.message : "עדכון מסלול היא שיחתי בשרת נכשל."]
+          .filter(Boolean).join(" ");
+      }
+    }
     try {
       await publishStationSettings({ transcription: selectChanged(previous, settings, sharedTranscriptionKeys) });
     } catch {

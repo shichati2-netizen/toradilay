@@ -27,6 +27,7 @@ const EMPTY: TranscriptionSettings = {
   audioModelTwoEmail: "",
   handwritingModelOneEmail: "",
   handwritingModelTwoEmail: "",
+  hiSichosiEmail: "",
   audioModelOneReplyEmail: "",
   audioModelTwoReplyEmail: "",
   handwritingModelOneReplyEmail: "",
@@ -100,6 +101,7 @@ export function TranscriptionTab({ pin }: { pin: string }) {
       audioModelTwoEmail: settings.audioModelTwoEmail,
       handwritingModelOneEmail: settings.handwritingModelOneEmail,
       handwritingModelTwoEmail: settings.handwritingModelTwoEmail,
+      hiSichosiEmail: settings.hiSichosiEmail,
       audioModelOneReplyEmail: settings.audioModelOneReplyEmail,
       audioModelTwoReplyEmail: settings.audioModelTwoReplyEmail,
       handwritingModelOneReplyEmail: settings.handwritingModelOneReplyEmail,
@@ -384,6 +386,9 @@ export function TranscriptionTab({ pin }: { pin: string }) {
           </label>
           <Field label="כתובת יעד לסריקות כתב יד">
             <input type="email" value={settings.handwritingModelOneEmail} onChange={(event) => update({ handwritingModelOneEmail: event.target.value })} placeholder="כתובת הסריקה הקיימת" className={inputClass} dir="ltr" />
+          </Field>
+          <Field label="כתובת המייל לשליחה ולקבלת תוצאות של היא שיחתי">
+            <input type="email" value={settings.hiSichosiEmail ?? ""} onChange={(event) => update({ hiSichosiEmail: event.target.value })} className={inputClass} dir="ltr" />
           </Field>
           <Field label="כתובת Web App של Google Apps Script">
             <input type="url" value={settings.appsScriptUrl} onChange={(event) => update({ appsScriptUrl: event.target.value })} placeholder="https://script.google.com/macros/s/.../exec" className={inputClass} dir="ltr" />

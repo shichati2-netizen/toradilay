@@ -10,7 +10,6 @@ const { promisify } = require("node:util");
 const execFileAsync = promisify(execFile);
 const { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady, compareVersions } = require("./portable-update.cjs");
 const { isNedarimPaymentUrl, openNedarimPayment } = require("./nedarim-payment.cjs");
-const { openHiSichosi } = require("./hi-sichosi.cjs");
 const portableUpdateReadyFile = process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 
@@ -227,25 +226,6 @@ function assertTrustedMainFrame(event) {
   }
 }
 
-ipcMain.handle("toradelia:hi-sichosi-open", async event => {
-  assertTrustedMainFrame(event);
-  try {
-    const url = `http://localhost:${activePort}/api/transcription/hi-sichosi`;
-    const [cookie] = await event.sender.session.cookies.get({ url, name: "kitvei-feedback-session" });
-    if (!cookie) return { opened: false, error: "יש להיכנס מחדש לחשבון הרשום." };
-    const response = await fetch(url, {
-      headers: { Cookie: cookie.name + "=" + cookie.value }, redirect: "error", signal: AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) return { opened: false, error: response.status === 503
-      ? "לא ניתן לבדוק את הרשאת היא שיחתי כרגע." : "הבחירה בהיא שיחתי אינה זמינה לחשבון זה." };
-    const access = await response.json();
-    if (access.allowed !== true || !Number.isFinite(access.idleSeconds)) return { opened: false };
-    return await openHiSichosi(mainWindow, Math.max(15, access.idleSeconds));
-  } catch (error) {
-    writeDiagnosticLog("warn", "hi-sichosi.open.failed", { name: error?.name });
-    return { opened: false, error: "לא ניתן לפתוח את היא שיחתי כרגע." };
-  }
-});
 
 ipcMain.handle("toradelia:update-version", (event) => {
   assertTrustedMainFrame(event);

@@ -124,6 +124,7 @@ export interface TranscriptionSettings {
   audioModelTwoEmail: string;
   handwritingModelOneEmail: string;
   handwritingModelTwoEmail: string;
+  hiSichosiEmail: string;
   audioModelOneReplyEmail: string;
   audioModelTwoReplyEmail: string;
   handwritingModelOneReplyEmail: string;
@@ -152,6 +153,7 @@ export interface TranscriptionSettingsInput {
   audioModelTwoEmail: string;
   handwritingModelOneEmail: string;
   handwritingModelTwoEmail: string;
+  hiSichosiEmail?: string;
   audioModelOneReplyEmail: string;
   audioModelTwoReplyEmail: string;
   handwritingModelOneReplyEmail: string;
@@ -198,6 +200,7 @@ export interface StoredConfig extends KioskConfig {
   transcriptionAudioModelTwoEmail: string;
   transcriptionHandwritingModelOneEmail: string;
   transcriptionHandwritingModelTwoEmail: string;
+  transcriptionHiSichosiEmail: string;
   transcriptionAudioModelOneReplyEmail: string;
   transcriptionAudioModelTwoReplyEmail: string;
   transcriptionHandwritingModelOneReplyEmail: string;

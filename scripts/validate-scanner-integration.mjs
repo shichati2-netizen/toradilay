@@ -53,7 +53,7 @@ assert.equal(groupHandwritingDocuments([
   file("word", "מסמך - תמלול ראשוני.docx", word),
 ]).at(0)?.activeFile.id, "word");
 
-contains(appsScript, /const subject = '';\s*const bodyText = '';/, "Scanner emails must carry the attachment");
+contains(appsScript, /const subject = hiSichosi \? studentId : '';\s*const bodyText = '';/, "Only Hi Sichosi scanner mail uses the student ID as subject");
 contains(appsScript, /\[senders\.audioModel1,\s*senders\.audioModel2\]/, "The mail reply processor serves audio");
 assert.ok(!appsScript.includes("processHandwritingReplies_"), "Handwriting results arrive directly in Drive");
 
@@ -130,7 +130,7 @@ for (const document of colliding) {
     if (action) assert.equal(action.id, document.activeFile.id);
   }
 }
-assert.ok(route.includes('action: "send"') && !route.includes("archivedFileId"));
+assert.ok(route.includes('action: hiSichosi ? "hi-sichosi-scan-submit" : "send"') && !route.includes("archivedFileId"));
 
 const scanHeader = Buffer.from([
   0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0,

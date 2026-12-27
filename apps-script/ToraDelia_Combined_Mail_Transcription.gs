@@ -766,6 +766,8 @@ function doPost(e) {
       ? transcriptionJsonOutput_({ ok: true, localScanSubmission: true })
       : transcriptionJsonOutput_({ ok: false, code: 'invalid-token', error: 'מפתח החיבור אינו תקין.' });
   }
+  if (body?.action === 'hi-sichosi-config') return configureHiSichosiMail_(body);
+  if (body?.action === 'hi-sichosi-scan-submit') return handleTranscriptionSend_(body, false, true);
   if (body && body.action === 'scan-submit') {
     return handleTranscriptionSend_(body, true);
   }
@@ -915,7 +917,7 @@ function showLastScanMailDiagnostic() {
 }
 
 
-function handleTranscriptionSend_(body, archiveScan) {
+function handleTranscriptionSend_(body, archiveScan, hiSichosi = false) {
   const requestId = String(body.requestId || '').trim().toLowerCase();
   const validRequestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestId);
   const logId = validRequestId ? requestId : 'invalid';
@@ -1002,6 +1004,13 @@ function handleTranscriptionSend_(body, archiveScan) {
     if (!recipient) {
       return failure('כתובת היעד לתמלול אינה תקינה.');
     }
+    if (hiSichosi) {
+      const configuration = hiSichosiMailConfig_(PropertiesService.getScriptProperties());
+      if (!configuration.enabled || normalizeHiSichosiEmail_(recipient) !== configuration.email ||
+          kind !== 'handwriting' || !scanTitle || !/^[A-Za-z0-9_-]{10,200}$/.test(folderId)) {
+        return failure('שליחה להיא שיחתי אינה פעילה או שכתובת היעד שונה מהכתובת שנשמרה בשרת.');
+      }
+    }
     // Pass the configured destination address directly to GmailApp without rewriting it.
     if (attachmentsInput.length < 1 || attachmentsInput.length > 20) {
       return failure('יש לצרף בין קובץ אחד ל-20 קבצים.');
@@ -1013,9 +1022,12 @@ function handleTranscriptionSend_(body, archiveScan) {
     const archiveKey = 'TORADELIA_SCAN_ARCHIVE_' + requestId;
     let archivedFileId = archiveScan ? properties.getProperty(archiveKey) : '';
     const existing = properties.getProperty(sentKey);
-    const sentRecipient = archiveScan && existing && existing.charAt(0) === '{'
-      ? JSON.parse(existing).recipient : recipient;
+    const prior = (archiveScan || hiSichosi) && existing && existing.charAt(0) === '{' ? JSON.parse(existing) : null;
+    const sentRecipient = prior?.recipient || recipient;
     if (existing && (!archiveScan || archivedFileId)) {
+      if (hiSichosi && prior?.sentAt && normalizeHiSichosiEmail_(sentRecipient) === normalizeHiSichosiEmail_(recipient)) {
+        rememberHiSichosiScan_(properties, requestId, studentId, folderId, prior.monitorFrom, Date.parse(prior.sentAt));
+      }
       Logger.log('ToraDelia previous send found: request=' + logId);
       trace('previously-sent');
       return transcriptionJsonOutput_({
@@ -1028,7 +1040,7 @@ function handleTranscriptionSend_(body, archiveScan) {
       });
     }
 
-    if (!existing && kind === 'handwriting' && purpose) {
+    if (!existing && !hiSichosi && kind === 'handwriting' && purpose) {
       stage = 'scan-quota';
       const scanOverageMonth = kdScanQuotaCheck_(properties, studentId);
       if (scanOverageMonth) return failure('הגעת למגבלת היחידות החודשית.', scanOverageMonth);
@@ -1063,7 +1075,7 @@ function handleTranscriptionSend_(body, archiveScan) {
     });
 
     // Match the working manual scan email: a blank-looking HTML body and a separate PDF.
-    const subject = '';
+    const subject = hiSichosi ? studentId : '';
     const bodyText = '';
 
     if (!existing) {
@@ -1072,6 +1084,7 @@ function handleTranscriptionSend_(body, archiveScan) {
       const gmailSendStartedAt = Date.now();
       Logger.log('ToraDelia mail send started: request=' + logId +
         ', fileCount=' + attachments.length + ', totalBytes=' + totalBytes);
+      if (hiSichosi) scheduleHiSichosiPoll_(HI_SICHOSI_CHECK_MS);
       try {
         const mailOptions = { attachments: attachments, name: 'שיחתי' };
         if (scanTitle) mailOptions.htmlBody = '<div dir="rtl"><br></div>';
@@ -1087,12 +1100,16 @@ function handleTranscriptionSend_(body, archiveScan) {
         ', elapsedMs=' + (Date.now() - gmailSendStartedAt));
       stage = 'record-sent';
       const sentAt = new Date().toISOString();
-      properties.setProperty(sentKey, archiveScan ? JSON.stringify({ recipient: recipient, sentAt: sentAt }) : sentAt);
-      kdQueueAccountEvent_(properties, 'sent-' + requestId, 'sent', {
+      const monitorFrom = Math.floor(gmailSendStartedAt / 1000) * 1000;
+      properties.setProperty(sentKey, hiSichosi ? JSON.stringify({ recipient: recipient, sentAt: sentAt, monitorFrom }) :
+        archiveScan ? JSON.stringify({ recipient: recipient, sentAt: sentAt }) : sentAt);
+      if (hiSichosi) rememberHiSichosiScan_(properties, requestId, studentId, folderId, monitorFrom, Date.parse(sentAt));
+      kdQueueAccountEvent_(properties, 'sent-' + requestId, hiSichosi ? 'hi-sichosi-sent' : 'sent', {
         studentId: studentId,
-        detail: kind === 'audio' ? 'תמלול קולי' : purpose === 'proofread' ? 'סריקת הגהה' : 'סריקה לתמלול'
+        scanName: !hiSichosi && kind === 'handwriting' && purpose ? scanTitle : '',
+        detail: hiSichosi ? 'סריקה להיא שיחתי · ללא חיוב' : kind === 'audio' ? 'תמלול קולי' : purpose === 'proofread' ? 'סריקת הגהה' : 'סריקה לתמלול'
       }, sentAt);
-      if (kind === 'handwriting' && purpose) {
+      if (!hiSichosi && kind === 'handwriting' && purpose) {
         try {
           kdQueueAcceptedSubmission_(properties, requestId, studentId);
         } catch (quotaError) {
@@ -1364,7 +1381,8 @@ function getTranscriptionDestinationFolder_(parentFolder, studentId, requestedFo
  * משמש גם כדי להחריג את המיילים האלה מהמסלול הישן של קובצי Word.
  */
 function isTranscriptionModelSender(fromValue) {
-  return !!getTranscriptionModelType_(extractEmailAddress_(fromValue));
+  const sender = extractEmailAddress_(fromValue);
+  return !!sender && (sender === hiSichosiMailConfig_(PropertiesService.getScriptProperties()).email || !!getTranscriptionModelType_(sender));
 }
 
 
@@ -1632,7 +1650,7 @@ function kdStationManagement_(body) {
           'limitToDEOnly', 'studentLoginRestricted', 'spreadsheetId', 'personalCodeSpreadsheetId', 'studentTourEnabled', 'studentFeedbackEnabled', 'hiSichosiModelEnabled'],
         transcription: ['enabled', 'phoneUploadEnabled', 'audioFolderHidden', 'audioAccessRestricted', 'audioAllowedStudentIds',
           'handwritingAccessRestricted', 'handwritingAllowedStudentIds', 'allowedStudentIds', 'audioModelOneEmail',
-          'audioModelTwoEmail', 'handwritingModelOneEmail', 'handwritingModelTwoEmail', 'audioModelOneReplyEmail',
+          'audioModelTwoEmail', 'handwritingModelOneEmail', 'handwritingModelTwoEmail', 'hiSichosiEmail', 'audioModelOneReplyEmail',
           'audioModelTwoReplyEmail', 'handwritingModelOneReplyEmail', 'handwritingModelTwoReplyEmail', 'handwritingRootFolderId']
       };
       let settingsChanged = false;
@@ -2180,4 +2198,154 @@ function installKitveiDaatStudentMailDeliveryTrigger() {
   if (!installed.length) ScriptApp.newTrigger(handler).timeBased().everyMinutes(1).create();
   installed.slice(1).forEach(trigger => ScriptApp.deleteTrigger(trigger));
   console.log('Kitvei Daat mail delivery fallback trigger is installed.');
+}
+
+
+const HI_SICHOSI_CONFIG = 'TD_HI_SICHOSI_MAIL';
+const HI_SICHOSI_SCAN = 'TD_HI_SICHOSI_WINDOW:';
+const HI_SICHOSI_HANDLER = 'pollHiSichosiScanReplies';
+const HI_SICHOSI_CHECK_MS = 120000;
+const HI_SICHOSI_WINDOW_MS = 600000;
+
+function normalizeHiSichosiEmail_(value) {
+  const email = normalizeEmail_(value);
+  return /^[a-z0-9._%+-]+@[a-z0-9-]+(?:[.][a-z0-9-]+)+$/.test(email) ? email : '';
+}
+
+function hiSichosiMailConfig_(props) {
+  return JSON.parse(props.getProperty(HI_SICHOSI_CONFIG) || '{}');
+}
+
+function hiSichosiPollTriggers_() {
+  return ScriptApp.getProjectTriggers().filter(trigger => trigger.getHandlerFunction() === HI_SICHOSI_HANDLER);
+}
+
+function clearHiSichosiTracking_(props) {
+  props.getKeys().filter(key => key.startsWith(HI_SICHOSI_SCAN)).forEach(key => props.deleteProperty(key));
+  hiSichosiPollTriggers_().forEach(trigger => ScriptApp.deleteTrigger(trigger));
+}
+
+function configureHiSichosiMail_(body) {
+  if (!isAuthorizedTranscriptionToken_(body.token)) return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
+  const lock = LockService.getUserLock();
+  try {
+    if (typeof body.enabled !== 'boolean') throw new Error('מצב השליחה להיא שיחתי אינו תקין.');
+    const email = normalizeHiSichosiEmail_(body.email);
+    const own = normalizeHiSichosiEmail_(Session.getEffectiveUser().getEmail());
+    if (body.enabled && (!email || email === own || getTranscriptionReplySenders_().includes(email))) {
+      throw new Error('נדרשת כתובת ייעודית להיא שיחתי, השונה מחשבון הסקריפט ומכתובות התמלול הקולי.');
+    }
+    lock.waitLock(20000);
+    try {
+      const props = PropertiesService.getScriptProperties();
+      const previous = hiSichosiMailConfig_(props);
+      props.setProperty(HI_SICHOSI_CONFIG, JSON.stringify({ enabled: body.enabled, email: email || previous.email || '' }));
+      if (!body.enabled || (previous.email && previous.email !== email)) clearHiSichosiTracking_(props);
+      return transcriptionJsonOutput_({ ok: true, metric: 'characters', hiSichosiReady: true });
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (error) {
+    return transcriptionJsonOutput_({ ok: false, error: error.message });
+  }
+}
+
+function scheduleHiSichosiPoll_(delay, firedTriggerId) {
+  const triggers = hiSichosiPollTriggers_();
+  const next = triggers.filter(trigger => trigger.getUniqueId() !== firedTriggerId);
+  if (next.length === 0) ScriptApp.newTrigger(HI_SICHOSI_HANDLER).timeBased().after(Math.max(1000, delay)).create();
+  if (firedTriggerId) triggers.filter(trigger => trigger.getUniqueId() === firedTriggerId)
+    .forEach(trigger => ScriptApp.deleteTrigger(trigger));
+}
+
+function rememberHiSichosiScan_(props, requestId, studentId, folderId, monitorFrom, sentAt) {
+  if (!Number.isFinite(sentAt) || Date.now() - sentAt >= HI_SICHOSI_WINDOW_MS) return;
+  const key = HI_SICHOSI_SCAN + requestId;
+  if (!props.getProperty(key)) props.setProperty(key, JSON.stringify({ studentId, folderId, sentAt, monitorFrom }));
+  scheduleHiSichosiPoll_(Math.min(HI_SICHOSI_CHECK_MS, sentAt + HI_SICHOSI_WINDOW_MS - Date.now()));
+}
+
+function hiSichosiSubjectId_(subject) {
+  const ids = new Set([...String(subject || '').matchAll(/(?:^|\D)(\d{9})(?!\d)/g)].map(match => match[1]));
+  return ids.size === 1 ? [...ids][0] : '';
+}
+
+function hiSichosiReplyFolder_(windows, studentId, arrivedAt) {
+  const ids = new Set(windows.filter(w => w.studentId === studentId &&
+    arrivedAt >= (w.monitorFrom ?? w.sentAt) && arrivedAt <= w.sentAt + HI_SICHOSI_WINDOW_MS).map(w => w.folderId));
+  return ids.size === 1 ? [...ids][0] : '';
+}
+
+function saveHiSichosiReplyFile_(folder, attachment, messageId, index) {
+  const wanted = String(attachment.getName() || '').trim().replace(/[\r\n\\/:*?"<>|\x00-\x1f]/g, '_');
+  const extension = wanted.match(/\.(?:docx?|pdf)$/i)?.[0];
+  if (!extension || !/^[A-Za-z0-9_-]+$/.test(messageId)) return;
+  const marker = 'kitvei-hi-sichosi:' + messageId + ':' + index;
+  const tempName = marker.replace(/:/g, '-') + '.pending';
+  const base = wanted.slice(0, -extension.length);
+  let name = wanted;
+  for (let suffix = 2; ; suffix++) {
+    const files = folder.getFilesByName(name);
+    if (!files.hasNext()) break;
+    while (files.hasNext()) {
+      if (files.next().getDescription() === marker) return;
+    }
+    name = base + ' (' + suffix + ')' + extension;
+  }
+  const temporary = folder.getFilesByName(tempName);
+  const file = temporary.hasNext() ? temporary.next() : folder.createFile(attachment.copyBlob().setName(tempName));
+  file.setDescription(marker);
+  file.setName(name);
+}
+
+function pollHiSichosiScanReplies(event) {
+  const fired = event?.triggerUid;
+  const props = PropertiesService.getScriptProperties();
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(25000)) {
+    if (hiSichosiMailConfig_(props).enabled) scheduleHiSichosiPoll_(15000, fired);
+    return;
+  }
+  let windows = [];
+  try {
+    const configuration = hiSichosiMailConfig_(props);
+    if (!configuration.enabled || !configuration.email) return;
+    windows = props.getKeys().filter(key => key.startsWith(HI_SICHOSI_SCAN)).map(key =>
+      ({ key, ...JSON.parse(props.getProperty(key)) }));
+    if (!windows.length) return;
+    const start = Math.min(...windows.map(row => row.monitorFrom ?? row.sentAt));
+    const query = 'from:' + configuration.email + ' has:attachment after:' + Math.floor(start / 1000);
+    const folders = new Map();
+    const seen = new Set();
+    for (const thread of getAllThreads(query)) {
+      for (const message of thread.getMessages()) {
+        const messageId = message.getId();
+        if (seen.has(messageId) || extractEmailAddress_(message.getFrom()) !== configuration.email) continue;
+        const studentId = hiSichosiSubjectId_(message.getSubject());
+        const folderId = hiSichosiReplyFolder_(windows, studentId, message.getDate().getTime());
+        if (!folderId) continue;
+        seen.add(messageId);
+        try {
+          if (!folders.has(folderId)) folders.set(folderId, DriveApp.getFolderById(folderId));
+          message.getAttachments({ includeInlineImages: false, includeAttachments: true }).forEach((attachment, index) =>
+            saveHiSichosiReplyFile_(folders.get(folderId), attachment, messageId, index));
+        } catch (error) {
+          console.error('Hi Sichosi result could not be saved.', error.name || 'Error');
+        }
+      }
+    }
+  } finally {
+    try {
+      const now = Date.now();
+      const remaining = windows.filter(row => row.sentAt + HI_SICHOSI_WINDOW_MS > now);
+      windows.filter(row => row.sentAt + HI_SICHOSI_WINDOW_MS <= now).forEach(row => props.deleteProperty(row.key));
+      if (remaining.length && hiSichosiMailConfig_(props).enabled) {
+        scheduleHiSichosiPoll_(Math.min(HI_SICHOSI_CHECK_MS, ...remaining.map(row => row.sentAt + HI_SICHOSI_WINDOW_MS - now)), fired);
+      } else {
+        hiSichosiPollTriggers_().forEach(trigger => ScriptApp.deleteTrigger(trigger));
+      }
+    } finally {
+      lock.releaseLock();
+    }
+  }
 }

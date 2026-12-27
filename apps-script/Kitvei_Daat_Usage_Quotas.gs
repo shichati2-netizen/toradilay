@@ -1193,7 +1193,9 @@ function kdDetailedProviderReport_(workbook) {
   const jobColumns = [
     ['תאריך'], ['שעה'], ['חודש עברי'], ['פעולה'], ['קרדיטים שירדו'], ['קובץ'],
     ['תלמיד', 'שם תלמיד', 'שם התלמיד', 'שם מלא', 'שם משתמש', 'שם הלקוח', 'שם'], ['מספר עבודה', 'מזהה עבודה'],
-    ['תווים', 'מספר תווים'], ['עמודים', 'מספר עמודים'], ['קרדיטים שנוספו']
+    ['תווים', 'מספר תווים'], ['עמודים', 'מספר עמודים'], ['קרדיטים שנוספו'],
+    ['תאריך סריקה', 'תאריך הסריקה', 'תאריך שליחה', 'תאריך השליחה'],
+    ['שעת סריקה', 'שעת הסריקה', 'שעת שליחה', 'שעת השליחה']
   ];
   const balanceColumns = [
     ['חודש עברי'], ['יתרה בתחילת החודש'], ['קרדיטים שנוספו'], ['ירדו על פעולות'],
@@ -1223,7 +1225,7 @@ function kdDetailedProviderReport_(workbook) {
       if (headers.every(value => !value)) continue;
       const cells = columns => columns.map(column => String(row[column] ?? '').trim());
       if (job) {
-        const [date, time, monthLabel, action, debit, file, name, workNumber, characters, pages, added] = cells(job);
+        const [date, time, monthLabel, action, debit, file, name, workNumber, characters, pages, added, scanDate, scanTime] = cells(job);
         const isTotalRow = headers[job[0]] === 'סהכ' && !time && !monthLabel && !action && !file && !name && !workNumber;
         if (isTotalRow) continue;
         if (!action && !debit && !added) continue;
@@ -1232,7 +1234,7 @@ function kdDetailedProviderReport_(workbook) {
         const month = kdMonth_(monthLabel);
         const timestamp = kdProviderTimestamp_(date, time);
         if (!month || !timestamp || !action) throw new Error('בשורת חיוב הספק חסרים תאריך, שעה, חודש עברי או פעולה תקינים.');
-        jobs.push({ month, timestamp, action, name, file, workNumber, credits, addedCredits,
+        jobs.push({ month, timestamp, scanAt: kdProviderTimestamp_(scanDate, scanTime), action, name, file, workNumber, credits, addedCredits,
           characters: kdHistoryNumber_(characters), pages: kdHistoryNumber_(pages) });
       } else if (balance) {
         const [monthLabel, opening, added, charged, external, closing] = cells(balance);
@@ -1283,6 +1285,7 @@ function kdWriteDetailedProviderReport_(master, report, provider, roster) {
     'קרדיטים', 'יחידות', KD_ACCOUNTS_NAME_HEADER, 'מזהה חודש עברי', 'תווים', 'עמודים', 'מספר עבודה']];
   const totals = new Map();
   const occurrences = new Map();
+  const chargeLinks = [];
   for (const job of provider.jobs) {
     totals.set(job.month, (totals.get(job.month) || 0) + job.credits);
     const signature = JSON.stringify([job.timestamp, job.month, job.action, job.name, job.file,
@@ -1297,7 +1300,9 @@ function kdWriteDetailedProviderReport_(master, report, provider, roster) {
     const kind = job.credits ? 'provider-charge' : credited ? 'provider-credit' : 'provider-action';
     const detail = [job.action, job.file, job.name && !studentId ? 'טרם שויך' : '',
       credited ? 'נוספו ' + credited + ' קרדיטים אצל הספק' : ''].filter(Boolean).join(' · ');
-    charges.push(['provider:' + digest + ':' + occurrence, job.timestamp, kind,
+    const id = 'provider:' + digest + ':' + occurrence;
+    if (kind === 'provider-charge' && studentId && job.file) chargeLinks.push({ ...job, id, studentId });
+    charges.push([id, job.timestamp, kind,
       studentId, detail, job.credits ? job.credits / KD_MILLICREDITS_PER_CREDIT : credited || '',
       job.credits ? job.credits / KD_MILLICREDITS_PER_CREDIT / KD_CREDITS_PER_UNIT : '', job.name,
       job.month, job.characters, job.pages, job.workNumber]);
@@ -1312,6 +1317,11 @@ function kdWriteDetailedProviderReport_(master, report, provider, roster) {
   }
   const journal = kdWriteProviderTable_(master, KD_PROVIDER_CHARGES, charges);
   journal.getRange('F:G').setNumberFormat('#,##0.00#');
+  try {
+    kdReconcileScanCharges_(master.getSheetByName(KD_ACCOUNTS_JOURNAL), chargeLinks);
+  } catch (error) {
+    console.error('Kitvei Daat scan journal reconciliation:', error.message);
+  }
   [master, report].forEach(book => {
     const sheet = kdWriteProviderTable_(book, KD_PROVIDER_BALANCE, balances);
     sheet.getRange('B:H').setNumberFormat('#,##0.00#');
@@ -2870,13 +2880,15 @@ function kdFlushAccountsJournal_(props, master) {
     sheet.getRange(1, 8, values.length, 1).setValues(values);
   }
   const ids = new Set(sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().flat() : []);
+  const scanColumns = pending.some(event => event.scanName) && kdEnsureScanJournalColumns_(sheet);
   const rows = [];
   const processed = [];
   for (const event of pending) {
     if (!ids.has(event.id)) {
       const studentId = kdQuotaMappingId_(event.studentId);
       rows.push([event.id, event.at, event.kind, studentId, kdSafeCell_(event.detail || ''),
-        event.credits ?? '', event.units ?? '', kdSafeCell_(names.get(studentId) || '')]);
+        event.credits ?? '', event.units ?? '', kdSafeCell_(names.get(studentId) || ''),
+        ...(scanColumns ? [kdSafeCell_(event.scanName || '')] : [])]);
     }
     processed.push(event.key);
   }
@@ -2884,7 +2896,7 @@ function kdFlushAccountsJournal_(props, master) {
     const start = sheet.getLastRow() + 1;
     const end = start + rows.length - 1;
     if (end > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), end - sheet.getMaxRows());
-    sheet.getRange(start, 1, rows.length, 8).setValues(rows);
+    sheet.getRange(start, 1, rows.length, scanColumns ? 9 : 8).setValues(rows);
     SpreadsheetApp.flush();
   }
   processed.forEach(key => props.deleteProperty(key));
@@ -2898,20 +2910,22 @@ function kdReadAccountsJournal_(props, master, requestedMonth, offset) {
   months.add(month);
   const summary = { sent: 0, received: 0, creditPurchases: 0, credits: 0, quotaChanges: 0, unitsAdded: 0, resets: 0, providerJobs: 0, providerCredits: 0 };
   const entries = [];
+  const linkedColumns = sheet && kdHasScanJournalColumns_(sheet);
   const rows = sheet && sheet.getLastRow() > 1
-    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues() : [];
+    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, linkedColumns ? 12 : 8).getValues() : [];
+  const linked = new Set(rows.flatMap(row => row[9] ? [String(row[9])] : []));
   const provider = master.getSheetByName(KD_PROVIDER_CHARGES);
   if (provider && provider.getLastRow() > 1) {
     provider.getRange(2, 1, provider.getLastRow() - 1, 9).getValues().forEach(row => rows.push(row));
   }
-  rows.forEach(([id, at, kind, studentId, detail, credits, units, studentName, providerMonth]) => {
+  rows.forEach(([id, at, kind, studentId, detail, credits, units, studentName, providerMonth, providerId, transcriptAt]) => {
     if (kdIsPaymentJournalEvent_(kind)) return;
     const date = new Date(at);
     if (!Number.isFinite(date.getTime())) return;
-    const eventMonth = providerMonth || kdHebrewMonthForDate_(Utilities.formatDate(date, 'Asia/Jerusalem', 'yyyy-MM-dd'));
+    const eventMonth = (String(kind).startsWith('provider-') ? providerMonth : '') || kdHebrewMonthForDate_(Utilities.formatDate(date, 'Asia/Jerusalem', 'yyyy-MM-dd'));
     months.add(eventMonth);
     if (eventMonth !== month) return;
-    if (kind === 'sent') summary.sent++;
+    if (kind === 'sent' || kind === 'hi-sichosi-sent') summary.sent++;
     if (kind === 'received') summary.received++;
     if (kind === 'purchase') {
       summary.creditPurchases++;
@@ -2924,7 +2938,8 @@ function kdReadAccountsJournal_(props, master, requestedMonth, offset) {
       summary.providerJobs++;
       summary.providerCredits += credits;
     }
-    entries.push({ id: id, at: date.toISOString(), kind: kind, studentId: String(studentId),
+    if (kind === 'provider-charge' && linked.has(String(id))) return;
+    entries.push({ id: id, at: date.toISOString(), kind: kind, studentId: String(studentId), transcriptAt: transcriptAt || '',
       studentName: String(studentName || ''), detail: String(detail),
       credits: typeof credits === 'number' ? credits : null, units: typeof units === 'number' ? units : null });
   });
@@ -3257,6 +3272,101 @@ function installKitveiDaatNedarimPayments() {
     if (!installed.length) ScriptApp.newTrigger(handler).timeBased().everyHours(1).create();
     installed.slice(1).forEach(trigger => ScriptApp.deleteTrigger(trigger));
     console.log('Kitvei Daat Nedarim intake installed. Previous transactions are excluded.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+const KD_SCAN_JOURNAL_COLUMNS = ['שם המסמך שנשלח', 'מזהה חיוב תמלול', 'תאריך ושעת תמלול', 'חודש חיוב תמלול'];
+const KD_SCAN_MATCH_WINDOW_MS = 180000;
+
+function kdHasScanJournalColumns_(sheet) {
+  return sheet.getLastColumn() >= 12 && sheet.getRange(1, 9, 1, 4).getDisplayValues()[0]
+    .every((value, i) => value === KD_SCAN_JOURNAL_COLUMNS[i]);
+}
+
+function kdEnsureScanJournalColumns_(sheet) {
+  if (kdHasScanJournalColumns_(sheet)) return true;
+  if (sheet.getLastColumn() > 8) return false;
+  if (sheet.getMaxColumns() < 12) sheet.insertColumnsAfter(sheet.getMaxColumns(), 12 - sheet.getMaxColumns());
+  sheet.getRange(1, 9, 1, 4).setValues([KD_SCAN_JOURNAL_COLUMNS]);
+  sheet.getRange('I:L').setNumberFormat('@');
+  return true;
+}
+
+function kdScanJournalFilename_(value) {
+  return String(value || '').normalize('NFKC').replace(/[\u200e\u200f]/g, '').trim()
+    .replace(/^pdf[.](\d{9}(?:-\d+)?)$/i, '$1').replace(/\.(?:pdf|docx?)$/i, '').replace(/\s+/g, ' ').toLowerCase();
+}
+
+function kdUniqueScanChargeMatches_(scans, charges) {
+  const byStudent = new Map();
+  for (const scan of scans) {
+    if (!byStudent.has(scan.studentId)) byStudent.set(scan.studentId, []);
+    byStudent.get(scan.studentId).push(scan);
+  }
+  const candidateCounts = new Map();
+  const pairs = [];
+  for (const charge of charges) {
+    const observed = Date.parse(charge.scanAt || charge.timestamp);
+    const file = kdScanJournalFilename_(charge.file);
+    const proofread = /הגה/.test(charge.action);
+    if (!file || !Number.isFinite(observed) || (!proofread && !/תמלול|תימלול/.test(charge.action))) continue;
+    const candidates = (byStudent.get(charge.studentId) || []).filter(scan => {
+      const sent = Date.parse(scan.at);
+      return scan.proofread === proofread && Math.abs(observed - sent) <= KD_SCAN_MATCH_WINDOW_MS &&
+        ((scan.name && file === kdScanJournalFilename_(scan.name)) || file === charge.studentId ||
+          (file.startsWith(charge.studentId + '-') && /^\d+$/.test(file.slice(charge.studentId.length + 1))));
+    });
+    for (const scan of candidates) candidateCounts.set(scan.row, (candidateCounts.get(scan.row) || 0) + 1);
+    if (candidates.length === 1) pairs.push({ scan: candidates[0], charge });
+  }
+  return pairs.filter(pair => candidateCounts.get(pair.scan.row) === 1);
+}
+
+function kdReconcileScanCharges_(sheet, charges) {
+  if (!sheet || !charges.length || sheet.getLastRow() < 2 || !kdEnsureScanJournalColumns_(sheet)) return 0;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 12).getValues();
+  const linked = new Set(rows.flatMap(row => row[9] ? [String(row[9])] : []));
+  const scans = [];
+  rows.forEach(([id, at, kind, studentId, detail, credits, units, name, scanName, providerId], index) => {
+    if (kind !== 'sent' || !/^sent-/.test(String(id)) || !/^\d{9}$/.test(String(studentId)) || providerId ||
+        credits !== '' || units !== '' || !['סריקה לתמלול', 'סריקת הגהה'].includes(detail)) return;
+    scans.push({ row: index + 2, at, studentId: String(studentId), proofread: detail === 'סריקת הגהה', name: scanName });
+  });
+  const matches = kdUniqueScanChargeMatches_(scans, charges.filter(item => !linked.has(item.id)));
+  for (const { scan, charge } of matches) {
+    const existing = rows[scan.row - 2];
+    const credits = charge.credits / KD_MILLICREDITS_PER_CREDIT;
+    // The amounts and the identity of the source charge are written together.
+    sheet.getRange(scan.row, 6, 1, 7).setValues([[credits, credits / KD_CREDITS_PER_UNIT, existing[7], existing[8],
+      charge.id, charge.timestamp, charge.month]]);
+  }
+  return matches.length;
+}
+
+
+/** Run once from Apps Script to reconcile historical entries already present in the two journals. */
+function reconcileKitveiDaatPreviousScanCharges() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const master = kdQuotaMaster_(props);
+    const journal = kdFlushAccountsJournal_(props, master);
+    const report = master.getSheetByName(KD_PROVIDER_CHARGES);
+    if (!journal || !report || report.getLastRow() < 2) return 0;
+    const charges = report.getRange(2, 1, report.getLastRow() - 1, 9).getValues().flatMap(
+      ([id, timestamp, kind, studentId, detail, credits, , , month]) => {
+        if (kind !== 'provider-charge' || !id || !/^\d{9}$/.test(String(studentId)) || !/^[\d.]+$/.test(String(credits)) || !(Number(credits) > 0)) return [];
+        const [action, file] = String(detail).split(' · ');
+        if (!file || !/\.(?:pdf|docx?)$/i.test(file) && !/^pdf\.\d{9}(?:-\d+)?$/i.test(file)) return [];
+        return [{ id, timestamp, studentId: String(studentId), action, file, credits: kdCreditCount_(credits), month }];
+      });
+    const count = kdReconcileScanCharges_(journal, charges);
+    SpreadsheetApp.flush();
+    console.log('Kitvei Daat historical scans joined: ' + count);
+    return count;
   } finally {
     lock.releaseLock();
   }

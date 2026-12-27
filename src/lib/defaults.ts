@@ -87,6 +87,7 @@ export const DEFAULT_STORED_CONFIG: StoredConfig = {
   transcriptionAudioModelTwoEmail: "",
   transcriptionHandwritingModelOneEmail: "",
   transcriptionHandwritingModelTwoEmail: "",
+  transcriptionHiSichosiEmail: "",
   transcriptionAudioModelOneReplyEmail: "",
   transcriptionAudioModelTwoReplyEmail: "",
   transcriptionHandwritingModelOneReplyEmail: "",

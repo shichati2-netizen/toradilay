@@ -107,6 +107,7 @@ async function mergeStoredFields(patch: Record<string, unknown>): Promise<void> 
     transcriptionAudioModelTwoEmail: "",
     transcriptionHandwritingModelOneEmail: "",
     transcriptionHandwritingModelTwoEmail: "",
+    transcriptionHiSichosiEmail: "",
     transcriptionAudioModelOneReplyEmail: "",
     transcriptionAudioModelTwoReplyEmail: "",
     transcriptionHandwritingModelOneReplyEmail: "",
@@ -175,6 +176,7 @@ export async function getStoredConfig(): Promise<StoredConfig> {
       ),
       transcriptionHandwritingModelOneEmail: cleanConfiguredEmail(raw.transcriptionHandwritingModelOneEmail),
       transcriptionHandwritingModelTwoEmail: cleanConfiguredEmail(raw.transcriptionHandwritingModelTwoEmail),
+      transcriptionHiSichosiEmail: cleanConfiguredEmail(raw.transcriptionHiSichosiEmail),
       transcriptionAudioModelOneReplyEmail: typeof raw.transcriptionAudioModelOneReplyEmail === "string"
         ? raw.transcriptionAudioModelOneReplyEmail.trim().slice(0, 254) : "",
       transcriptionAudioModelTwoReplyEmail: typeof raw.transcriptionAudioModelTwoReplyEmail === "string"
@@ -219,6 +221,7 @@ export async function getStoredConfig(): Promise<StoredConfig> {
       transcriptionAudioModelTwoEmail: "",
       transcriptionHandwritingModelOneEmail: "",
       transcriptionHandwritingModelTwoEmail: "",
+      transcriptionHiSichosiEmail: "",
       transcriptionAudioModelOneReplyEmail: "",
       transcriptionAudioModelTwoReplyEmail: "",
       transcriptionHandwritingModelOneReplyEmail: "",
@@ -250,6 +253,7 @@ export async function getPublicConfig(): Promise<KioskConfig> {
     transcriptionAudioModelTwoEmail: _transcriptionAudioModelTwoEmail,
     transcriptionHandwritingModelOneEmail: _transcriptionHandwritingModelOneEmail,
     transcriptionHandwritingModelTwoEmail: _transcriptionHandwritingModelTwoEmail,
+    transcriptionHiSichosiEmail: _transcriptionHiSichosiEmail,
     transcriptionAudioModelOneReplyEmail: _transcriptionAudioModelOneReplyEmail,
     transcriptionAudioModelTwoReplyEmail: _transcriptionAudioModelTwoReplyEmail,
     transcriptionHandwritingModelOneReplyEmail: _transcriptionHandwritingModelOneReplyEmail,
@@ -276,6 +280,7 @@ export async function getPublicConfig(): Promise<KioskConfig> {
   void _transcriptionAudioModelTwoEmail;
   void _transcriptionHandwritingModelOneEmail;
   void _transcriptionHandwritingModelTwoEmail;
+  void _transcriptionHiSichosiEmail;
   void _transcriptionAudioModelOneReplyEmail;
   void _transcriptionAudioModelTwoReplyEmail;
   void _transcriptionHandwritingModelOneReplyEmail;
@@ -411,6 +416,7 @@ export async function getTranscriptionSettings(): Promise<TranscriptionSettings>
     audioModelTwoEmail: stored.transcriptionAudioModelTwoEmail,
     handwritingModelOneEmail: stored.transcriptionHandwritingModelOneEmail,
     handwritingModelTwoEmail: stored.transcriptionHandwritingModelTwoEmail,
+    hiSichosiEmail: stored.transcriptionHiSichosiEmail,
     audioModelOneReplyEmail: stored.transcriptionAudioModelOneReplyEmail,
     audioModelTwoReplyEmail: stored.transcriptionAudioModelTwoReplyEmail,
     handwritingModelOneReplyEmail: stored.transcriptionHandwritingModelOneReplyEmail,
@@ -502,6 +508,7 @@ export async function saveTranscriptionSettings(
     transcriptionAudioModelTwoEmail: validEmail(input.audioModelTwoEmail),
     transcriptionHandwritingModelOneEmail: validEmail(input.handwritingModelOneEmail),
     transcriptionHandwritingModelTwoEmail: validEmail(input.handwritingModelTwoEmail),
+    transcriptionHiSichosiEmail: input.hiSichosiEmail === undefined ? current.transcriptionHiSichosiEmail : validEmail(input.hiSichosiEmail),
     transcriptionAudioModelOneReplyEmail: validEmail(input.audioModelOneReplyEmail),
     transcriptionAudioModelTwoReplyEmail: validEmail(input.audioModelTwoReplyEmail),
     transcriptionHandwritingModelOneReplyEmail: validEmail(input.handwritingModelOneReplyEmail),

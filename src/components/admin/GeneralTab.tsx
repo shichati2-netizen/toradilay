@@ -68,8 +68,8 @@ export function GeneralTab({
           description="הצג כפתור פנייה בתיקייה. הפניות והמענים משותפים לעמדות שמחוברות לאותו גיליון ראשי."
           checked={draft.studentFeedbackEnabled}
           onChange={(studentFeedbackEnabled) => update({ studentFeedbackEnabled })} />
-        <ToggleRow title="בחירת מודל היא שיחתי"
-          description="הצג בחירה לפני סריקה חדשה לתלמידים שאישרת ברשימת התלמידים."
+        <ToggleRow title="שליחת סריקות ל„היא שיחתי”"
+          description="סריקות של תלמידים שאישרת ברשימת התלמידים יישלחו רק לכתובת „היא שיחתי” שבהגדרות התמלול."
           checked={draft.hiSichosiModelEnabled}
           onChange={(hiSichosiModelEnabled) => update({ hiSichosiModelEnabled })} />
       </SectionCard>
