@@ -64,7 +64,7 @@ export async function PATCH(req: Request) {
     if (typeof body.alertId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.alertId)) {
       return Response.json({ error: "מזהה ההתראה אינו תקין." }, { status: 400 });
     }
-    return adminRequest(req, "quota-read-alert", { alertId: body.alertId });
+    return adminRequest(req, "quota-read-alert", { alertId: body.alertId, handled: body.handled === true });
   }
   if (body?.action === "review-payment") {
     if (typeof body.id !== "string" || !/^5\d{3}-(0[1-9]|1[0-3]):\d{9}$/.test(body.id) ||

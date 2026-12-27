@@ -12,6 +12,7 @@ const buttonClass = "rounded-lg border border-white/15 px-3 py-2 text-sm font-bo
 const format = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 type Unlinked = QuotaAlerts["unlinked"][number];
 const alertKey = (row: Unlinked) => row.month + ":" + row.name;
+const isOpenAlert = (row: { unread?: boolean }) => row.unread !== false;
 
 type PaymentDeclaration = { id: string; studentId: string; name: string; at: string; alertId?: string; unread?: boolean };
 
@@ -23,7 +24,6 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   const runSave = useBackgroundSettingsSave();
   const [alerts, setAlerts] = useState<QuotaAlerts | null>(null);
   const [payments, setPayments] = useState<PaymentDeclaration[] | null>(null);
-  const [declarationBlocks, setDeclarationBlocks] = useState<PaymentDeclaration[]>([]);
   const [handlingPayment, setHandlingPayment] = useState("");
   const [updatingBlock, setUpdatingBlock] = useState(false);
   const [markingRead, setMarkingRead] = useState<string | null>(null);
@@ -39,6 +39,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
     const controller = new AbortController();
     const headers = managementHeaders(pin, station);
     let paymentLoading = false;
+    let quotaLoading = false;
     async function loadPaymentAlerts(reportError: boolean) {
       if (paymentLoading || controller.signal.aborted) return;
       paymentLoading = true;
@@ -49,8 +50,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "טעינת הצהרות התשלום נכשלה.");
         if (!controller.signal.aborted) {
-          setPayments(data.paymentDeclarations ?? []);
-          setDeclarationBlocks(data.declarationBlocks ?? []);
+          setPayments((data.paymentDeclarations ?? []).filter(isOpenAlert));
           onAlertCount(data.alertCount ?? data.count ?? 0);
         }
       } catch (error) {
@@ -59,21 +59,26 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
         paymentLoading = false;
       }
     }
+    async function loadQuotaAlerts(reportError: boolean) {
+      if (quotaLoading || controller.signal.aborted) return;
+      quotaLoading = true;
+      try {
+        const response = await fetch("/api/usage-quotas?view=alerts", { headers, cache: "no-store", signal: controller.signal });
+        const data = await response.json() as QuotaAlerts & { error?: string };
+        if (!response.ok) throw new Error(data.error || "טעינת ההתראות נכשלה.");
+        if (!controller.signal.aborted) setAlerts({ ...data, overages: data.overages.filter(isOpenAlert), unlinked: data.unlinked.filter(isOpenAlert) });
+      } catch (error) {
+        if (reportError && !controller.signal.aborted) setError(error instanceof Error ? error.message : "טעינת ההתראות נכשלה.");
+      } finally {
+        quotaLoading = false;
+      }
+    }
     void loadPaymentAlerts(true);
-    const polling = window.setInterval(() => void loadPaymentAlerts(false), 20_000);
-    Promise.all([
-      fetch("/api/usage-quotas?view=alerts", {
-        headers: managementHeaders(pin, station), cache: "no-store", signal: controller.signal,
-      }).then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "טעינת ההתראות נכשלה.");
-        return result as QuotaAlerts;
-      }),
-      fetchRegisteredStudents(pin, station, controller.signal),
-    ]).then(([data, roster]) => {
+    void loadQuotaAlerts(true);
+    const polling = window.setInterval(() => { void loadPaymentAlerts(false); void loadQuotaAlerts(false); }, 20_000);
+    fetchRegisteredStudents(pin, station, controller.signal).then(roster => {
       if (controller.signal.aborted) return;
       if (!roster.students) throw new Error(roster.error || "טעינת רשימת התלמידים נכשלה.");
-      setAlerts(data);
       setStudents(roster.students);
     }).catch((error) => { if (!controller.signal.aborted) setError(error.message); });
     return () => { controller.abort(); window.clearInterval(polling); };
@@ -85,21 +90,21 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
     setVersion((value) => value + 1);
   }
 
-  async function markAlertRead(alertId: string) {
+  async function markAlertRead(alertId: string, handled = false) {
     setMarkingRead(alertId);
     setError("");
     try {
       const response = await fetch("/api/usage-quotas", {
         method: "PATCH",
         headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "read-alert", alertId }),
+        body: JSON.stringify({ action: "read-alert", alertId, handled }),
       });
       const result = await response.json();
       if (!response.ok || typeof result.alertCount !== "number") throw new Error(result.error || "סימון הקריאה נכשל.");
-      const update = <T extends { alertId?: string; unread?: boolean }>(row: T) =>
-        row.alertId === alertId ? { ...row, unread: false } : row;
-      setPayments(current => current?.map(update) ?? null);
-      setAlerts(current => current && ({ ...current, overages: current.overages.map(update), unlinked: current.unlinked.map(update) }));
+      const keep = (row: { alertId?: string }) => row.alertId !== alertId;
+      setPayments(current => current?.filter(keep) ?? null);
+      setAlerts(current => current && ({ ...current, overages: current.overages.filter(keep), unlinked: current.unlinked.filter(keep) }));
+      setLinking(current => current?.alertId === alertId ? null : current);
       onAlertCount(result.alertCount);
       setVersion(current => current + 1);
     } catch (reason) {
@@ -139,7 +144,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
     }
   }
 
-  async function setBlock(student: RegisteredStudent, blocked: boolean) {
+  async function setBlock(student: RegisteredStudent, blocked: boolean, alertId?: string) {
     const success = blocked ? "שליחת סריקות והגהות נחסמה לתלמיד." : "חסימת השליחה הוסרה.";
     const failure = blocked ? "חסימת התלמיד נכשלה." : "ביטול החסימה נכשל.";
     setUpdatingBlock(true);
@@ -152,6 +157,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
       });
       setStudents((current) => current.map((row) => row.id === student.id ? { ...row, blocked } : row));
       setNotice(success);
+      if (alertId) await markAlertRead(alertId, true);
     } catch (error) {
       setError(error instanceof Error ? error.message : failure);
     } finally {
@@ -175,7 +181,8 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
       });
       setLinking(null);
       setNotice(result.synced ? "השיוך נשמר והדוח עודכן." : "השיוך נשמר. הדוח יתעדכן בסנכרון הבא.");
-      if (result.synced) refresh();
+      setAlerts(current => current && ({ ...current, unlinked: current.unlinked.filter(item => alertKey(item) !== alertKey(row)) }));
+      setVersion(current => current + 1);
     } catch (error) {
       setError(error instanceof Error ? error.message : "שמירת השיוך נכשלה.");
     }
@@ -196,6 +203,45 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
       </div>
       {error && <p role="alert" className="text-red-300">{error}</p>}
       {notice && <p role="status" className="text-emerald-300">{notice}</p>}
+      {alerts?.enabled && (
+        <SectionCard title="שימוש שטרם שויך" icon={<Link2 className="h-4 w-4 text-sky-300" />}>
+          {!alerts.unlinked.length && <p>אין שורות שימוש שממתינות לשיוך.</p>}
+          <ul className="divide-y divide-white/10">
+            {alerts.unlinked.map((row) => (
+              <li key={alertKey(row)} className="space-y-2 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold">{row.name}</p>
+                    <p>{row.monthLabel} · {amount(row.used)} {unit}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                  {readButton(row)}
+                  {row.duplicate ? <span className="text-amber-300">כפילות בדוח המקור</span> :
+                    <button type="button" className={buttonClass}
+                      onClick={() => { setLinking(row); setStudentId(""); setQuery(""); setError(""); }}>בחר תלמיד לשיוך</button>}
+                  </div>
+                </div>
+                {linking && alertKey(linking) === alertKey(row) && (
+                  <form className="grid gap-2 rounded-xl border border-white/10 p-3"
+                    onSubmit={(event) => { event.preventDefault(); void link(row); }}>
+                    <input aria-label="חיפוש תלמיד לשיוך" placeholder="חיפוש לפי שם או תעודת זהות" className={inputClass}
+                      value={query} onChange={(event) => { setQuery(event.target.value); setStudentId(""); }} />
+                    <select aria-label="תלמיד לשיוך" className={inputClass} required value={studentId}
+                      onChange={(event) => setStudentId(event.target.value)}>
+                      <option value="">בחר תלמיד</option>
+                      {matches.map(({ id, fullName }, index) => <option key={id + ":" + index} value={id}>{fullName} · {id}</option>)}
+                    </select>
+                    <div className="flex gap-2">
+                      <button type="submit" className={buttonClass} disabled={!studentId}>שמור שיוך</button>
+                      <button type="button" className={buttonClass} onClick={() => setLinking(null)}>ביטול</button>
+                    </div>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
       {!station && !payments && !error && <p role="status">טוען הצהרות תשלום…</p>}
       {!station && payments?.length === 0 && <p>אין הצהרות תשלום שממתינות לבדיקה.</p>}
       {payments && payments.length > 0 && (
@@ -214,33 +260,10 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
                   {studentsById.get(payment.studentId)?.blocked
                     ? <button type="button" className={buttonClass} disabled={busy} onClick={() => {
                       const student = studentsById.get(payment.studentId);
-                      if (student?.blocked) void setBlock(student, false);
+                      if (student?.blocked) void setBlock(student, false, payment.alertId);
                     }}>בטל חסימה</button>
                     : <button type="button" className={buttonClass} disabled={busy}
                       onClick={() => void reviewPayment(payment, true)}>חסום שליחה</button>}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </SectionCard>
-      )}
-      {declarationBlocks.length > 0 && (
-        <SectionCard title="חסימות בעקבות הצהרות תשלום" icon={<Bell className="h-4 w-4 text-red-400" />}>
-          <ul className="divide-y divide-white/10">
-            {declarationBlocks.map((payment) => (
-              <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <div>
-                  <p className="font-bold">{payment.name || "תלמיד"} <bdi>{payment.studentId}</bdi></p>
-                  <time dateTime={payment.at}>{new Date(payment.at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</time>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-amber-300">השליחה נחסמה בעקבות הצהרת תשלום</span>
-                  {studentsById.get(payment.studentId)?.blocked && (
-                    <button type="button" className={buttonClass} disabled={busy} onClick={() => {
-                      const student = studentsById.get(payment.studentId);
-                      if (student?.blocked) void setBlock(student, false);
-                    }}>בטל חסימה</button>
-                  )}
                 </div>
               </li>
             ))}
@@ -266,50 +289,13 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
                       {student?.blocked && <span className="text-amber-300">השליחה חסומה</span>}
                       {readButton(row)}
                       <button type="button" className={buttonClass} disabled={busy || !student}
-                        onClick={() => student && void setBlock(student, !student.blocked)}>
+                        onClick={() => student && void setBlock(student, !student.blocked, row.alertId)}>
                         {student?.blocked ? "בטל חסימה" : "חסום שליחה"}
                       </button>
                     </div>
                   </li>
                 );
               })}
-            </ul>
-          </SectionCard>
-          <SectionCard title="שימוש שטרם שויך" icon={<Link2 className="h-4 w-4 text-sky-300" />}>
-            {!alerts.unlinked.length && <p>אין שורות שימוש שממתינות לשיוך.</p>}
-            <ul className="divide-y divide-white/10">
-              {alerts.unlinked.map((row) => (
-                <li key={alertKey(row)} className="space-y-2 py-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="font-bold">{row.name}</p>
-                      <p>{row.monthLabel} · {amount(row.used)} {unit}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                    {readButton(row)}
-                    {row.duplicate ? <span className="text-amber-300">כפילות בדוח המקור</span> :
-                      <button type="button" className={buttonClass}
-                        onClick={() => { setLinking(row); setStudentId(""); setQuery(""); setError(""); }}>בחר תלמיד לשיוך</button>}
-                    </div>
-                  </div>
-                  {linking && alertKey(linking) === alertKey(row) && (
-                    <form className="grid gap-2 rounded-xl border border-white/10 p-3"
-                      onSubmit={(event) => { event.preventDefault(); void link(row); }}>
-                      <input aria-label="חיפוש תלמיד לשיוך" placeholder="חיפוש לפי שם או תעודת זהות" className={inputClass}
-                        value={query} onChange={(event) => { setQuery(event.target.value); setStudentId(""); }} />
-                      <select aria-label="תלמיד לשיוך" className={inputClass} required value={studentId}
-                        onChange={(event) => setStudentId(event.target.value)}>
-                        <option value="">בחר תלמיד</option>
-                        {matches.map(({ id, fullName }, index) => <option key={id + ":" + index} value={id}>{fullName} · {id}</option>)}
-                      </select>
-                      <div className="flex gap-2">
-                        <button type="submit" className={buttonClass} disabled={!studentId}>שמור שיוך</button>
-                        <button type="button" className={buttonClass} onClick={() => setLinking(null)}>ביטול</button>
-                      </div>
-                    </form>
-                  )}
-                </li>
-              ))}
             </ul>
           </SectionCard>
         </>

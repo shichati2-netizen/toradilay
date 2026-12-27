@@ -26,6 +26,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ id: string; students: { id: string; fullName: string }[] } | null>(null);
   const [recipient, setRecipient] = useState("");
+  const [recipientQuery, setRecipientQuery] = useState("");
   const [noticeSubject, setNoticeSubject] = useState("");
   const [noticeMessage, setNoticeMessage] = useState("");
   const [status, setStatus] = useState("");
@@ -91,6 +92,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "טעינת רשימת התלמידים נכשלה.");
       setRecipient("");
+      setRecipientQuery("");
       setNoticeSubject("");
       setNoticeMessage("");
       setNotice({ id: crypto.randomUUID(), students: result.students });
@@ -100,6 +102,12 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
       setBusy(false);
     }
   }
+
+  const recipientTerms = recipientQuery.normalize("NFKC").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matchingRecipients = notice?.students.filter(({ id, fullName }) => {
+    const searchText = (fullName + " " + id).normalize("NFKC").toLowerCase();
+    return recipientTerms.every(term => searchText.includes(term));
+  });
 
   return <SectionCard title={trash ? "אשפת פניות" : "פניות למערכת"} icon={<MessageSquareText className="size-5" aria-hidden="true" />}
     hint={data ? `${data.pendingCount} פניות חדשות שלא נקראו` : undefined}
@@ -157,10 +165,15 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
           <h3 id="feedback-notice-title" className="text-lg font-bold">הודעה יזומה לתלמידים</h3>
           <button type="button" className={button} disabled={busy} onClick={() => setNotice(null)} aria-label="סגור הודעה"><X className="size-4" /></button>
         </div>
+        <label className="block">חיפוש נמען
+          <input type="search" value={recipientQuery} placeholder="שם או תעודת זהות" disabled={busy}
+            onChange={event => { setRecipientQuery(event.target.value); setRecipient(""); }} className={inputClass + " mt-1 block w-full"} />
+        </label>
         <label className="block">נמען
           <select value={recipient} onChange={event => setRecipient(event.target.value)} required disabled={busy} className={inputClass + " mt-1 block w-full"}>
-            <option value="">בחר נמען</option><option value="all">כל התלמידים</option>
-            {notice.students.map(student => <option value={student.id} key={student.id}>{student.fullName} · {student.id}</option>)}
+            <option value="">{matchingRecipients?.length ? "בחר נמען" : "לא נמצאו נמענים"}</option>
+            {!recipientTerms.length && <option value="all">כל התלמידים</option>}
+            {matchingRecipients?.map(student => <option value={student.id} key={student.id}>{student.fullName} · {student.id}</option>)}
           </select>
         </label>
         <label className="block">נושא

@@ -480,7 +480,7 @@ export function StudentFilesScreen({
             <MessageSquare className="size-4" aria-hidden="true" /> שליחת פנייה
           </button>}
           <button type="button" disabled={mailBusy} onClick={() => void openMail()} className={studentToolClass}>
-            <Mail className="size-4" aria-hidden="true" /> שלח למייל
+            <Mail className="size-4" aria-hidden="true" /> שליחת הקבצים למייל
           </button>
           <button type="button" disabled={mailBusy} onClick={() => void openMail(true)} className={studentToolClass}>
             <Mail className="size-4" aria-hidden="true" /> עדכון מייל
@@ -503,7 +503,7 @@ export function StudentFilesScreen({
           {mailDialog === "send" && !savedMailAddress && <p className="text-sm">הכתובת תישמר לשליחות הבאות.</p>}
           {mailError && <p role="alert" className="text-[#9b3026]">{mailError}</p>}
           <button type="submit" disabled={mailBusy || (mailDialog === "send" && !eligibleMailIds.length)} className={studentToolClass}>
-            {mailDialog === "update" ? mailBusy ? "שומר…" : "שמירת כתובת" : mailBusy ? "שולח…" : "שלח למייל"}
+            {mailDialog === "update" ? mailBusy ? "שומר…" : "שמירת כתובת" : mailBusy ? "שולח…" : "שליחת הקבצים למייל"}
           </button>
         </form>
       </ScanModal>}
@@ -530,7 +530,7 @@ export function StudentFilesScreen({
             {eligibleMailIds.length === mailFiles.length && mailFiles.length ? "בטל בחירה" : "בחר הכל"}
           </button>
           <button type="button" className={studentToolClass} disabled={!eligibleMailIds.length || mailBusy}
-            onClick={() => { setMailError(""); setMailAddress(savedMailAddress); setMailDialog("send"); }}>שלח למייל ({eligibleMailIds.length})</button>
+            onClick={() => { setMailError(""); setMailAddress(savedMailAddress); setMailDialog("send"); }}>שליחת הקבצים למייל ({eligibleMailIds.length})</button>
           <button type="button" className={studentToolClass} disabled={mailBusy}
             onClick={() => { setMailMode(false); setMailStatus("אפשר לשלוח קובצי מקור למייל פעם אחת ביום."); }}>חזרה למסמכים</button>
         </div>

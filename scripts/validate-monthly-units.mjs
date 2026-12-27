@@ -362,8 +362,19 @@ const managementBadgeCount = vm.runInNewContext(source + `
       unlinked: [{name: 'ללא שיוך', month: '5787-04'}]});
     const rows = [['ת.ז.', 'שם', 'חסימת כניסה'], ['012345678', 'תלמיד', 'חסום']];
     const sheet = {getDataRange: () => ({getDisplayValues: () => rows})};
-    const master = {getSheetByName: () => sheet};
-    const props = {getProperties: () => Object.fromEntries(saved), setProperty: (key, value) => saved.set(key, value)};
+    const history = [];
+    const journal = {
+      setRightToLeft() { return this; }, setFrozenRows() { return this; },
+      getLastRow: () => history.length,
+      getRange: () => ({ setNumberFormat() {}, createTextFinder: id => ({
+        matchEntireCell() { return this; }, findNext: () => history.find(row => row[0] === id)
+      }) }),
+      appendRow: row => history.push(row)
+    };
+    const master = {getSheetByName: name => name === KD_MANAGEMENT_ALERT_HISTORY ? (history.length ? journal : null) : sheet,
+      insertSheet: () => journal};
+    const props = {getProperties: () => Object.fromEntries(saved), getProperty: key => saved.get(key),
+      setProperty: (key, value) => saved.set(key, value)};
     const document = {id: '5787-04:123456789', studentId: '123456789', name: 'תלמיד', at: '2026-12-23T05:00:00Z'};
     kdQuotaConfig_ = () => ({ enabled: true, requireScanOverageDeclaration: true });
     kdQuotaShareId_ = () => null;
@@ -383,10 +394,12 @@ const managementBadgeCount = vm.runInNewContext(source + `
     document.at = '2026-12-23T06:00:00Z';
     const next = make();
     return { before: before.alertCount, after: after.alertCount, repeated: repeated.alertCount,
-      reopened: reopened.paymentDeclarations[0].unread, next: next.alertCount, keys: saved.size };
+      reopened: reopened.paymentDeclarations[0].unread, next: next.alertCount, keys: saved.size,
+      archived: history.length - 1, status: history[1]?.[3] };
   })()
 `, {
   TORADELIA_HANDWRITING_MAPPING_TAB: 'מיפוי תמלול כתב יד', saved: new Map(), PropertiesService: {},
+  SpreadsheetApp: {flush() {}},
   LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock() {}})},
   Utilities: {
     DigestAlgorithm: {SHA_256: 'sha256'},
@@ -400,4 +413,6 @@ assert.equal(managementBadgeCount.repeated, 2);
 assert.equal(managementBadgeCount.reopened, false);
 assert.equal(managementBadgeCount.next, 3);
 assert.equal(managementBadgeCount.keys, 1);
+assert.equal(managementBadgeCount.archived, 1);
+assert.equal(managementBadgeCount.status, "נקראה");
 console.log("Marking a management alert read lowers the badge once, and a new declaration is unread.");
