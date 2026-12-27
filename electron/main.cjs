@@ -645,15 +645,23 @@ function createStartupSplash() {
     skipTaskbar: true, hasShadow: false, webPreferences: { sandbox: true, contextIsolation: true },
   });
   const minimumDisplay = new Promise(resolve => {
-    const timeout = setTimeout(resolve, 1800);
-    splash.once("ready-to-show", () => {
-      if (splash.isDestroyed()) return;
+    const showSplash = () => {
+      clearTimeout(loadTimeout);
+      if (splash.isDestroyed()) {
+        resolve();
+        return;
+      }
       splash.showInactive();
-      clearTimeout(timeout);
       setTimeout(resolve, 3500);
-    });
+    };
+    const loadTimeout = setTimeout(() => {
+      splash.removeListener("ready-to-show", showSplash);
+      resolve();
+    }, 5000);
+    splash.once("ready-to-show", showSplash);
     splash.loadFile(path.join(app.getAppPath(), "electron", "startup-splash.html")).catch(error => {
-      clearTimeout(timeout);
+      clearTimeout(loadTimeout);
+      splash.removeListener("ready-to-show", showSplash);
       writeDiagnosticLog("warn", "window.splash.failed", { error });
       resolve();
     });
