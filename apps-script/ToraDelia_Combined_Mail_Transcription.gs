@@ -1667,6 +1667,81 @@ function kdFeedbackCell_(value) {
   return /^[=+@\-]/.test(value.trimStart()) ? "'" + value : value;
 }
 
+function kdFeedbackNoticeSummary_(entry) {
+  return ['', entry[1], '', 'הודעה לכל הנמענים', kdFeedbackCell_(entry[4]), kdFeedbackCell_(entry[6]),
+    '', '', '', '', '', 'notice-summary', entry[12]];
+}
+
+function kdFoldFeedbackNotice_(sheet, summaryRow, count) {
+  const first = summaryRow + 1;
+  const depth = sheet.getRowGroupDepth(first);
+  let group = depth ? sheet.getRowGroup(first, depth) : null;
+  if (group) {
+    const range = group.getRange();
+    if (range.getRow() !== first || range.getNumRows() !== count) return false;
+  } else {
+    for (let row = first + 1; row < first + count; row++) {
+      if (sheet.getRowGroupDepth(row)) return false;
+    }
+    sheet.getRange(first, 1, count).shiftRowGroupDepth(1);
+    group = sheet.getRowGroup(first, 1);
+  }
+  if (!group) return false;
+  const last = first + count - 1;
+  sheet.getRange(summaryRow, 7).setFormula('="נקראו "&COUNTIF(I' + first + ':I' + last + ',"<>")&" מתוך ' + count + '"');
+  sheet.getRange(summaryRow, 2, 1, 6).setFontWeight('bold');
+  group.collapse();
+  return true;
+}
+
+function groupKitveiDaatManagementNotices() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(4000)) throw new Error('הגיליון מתעדכן. נסה שוב בעוד מספר רגעים.');
+  try {
+    const sheet = kdQuotaMaster_(PropertiesService.getScriptProperties()).getSheetByName(KD_FEEDBACK_SHEET);
+    const last = sheet ? sheet.getLastRow() : 0;
+    if (last < 2) return { grouped: 0, skipped: 0 };
+    const rows = sheet.getRange(2, 1, last - 1, KD_FEEDBACK_COLUMNS.length).getDisplayValues();
+    const dispatches = new Map();
+    const summaries = new Map();
+    rows.forEach((entry, index) => {
+      const dispatch = entry[12];
+      if (!dispatch) return;
+      if (entry[11] === 'notice-summary') summaries.set(dispatch, index + 2);
+      if (entry[11] === 'notice') {
+        if (!dispatches.has(dispatch)) dispatches.set(dispatch, []);
+        dispatches.get(dispatch).push(index + 2);
+      }
+    });
+    let grouped = 0;
+    let skipped = 0;
+    for (const [dispatch, range] of [...dispatches].reverse()) {
+      if (range.length < 2) continue;
+      const first = range[0];
+      const summary = summaries.get(dispatch);
+      if (range.some((row, index) => row !== first + index) || (summary && summary !== first - 1)) {
+        skipped++;
+        continue;
+      }
+      if (!summary) {
+        if (range.some(row => sheet.getRowGroupDepth(row))) {
+          skipped++;
+          continue;
+        }
+        sheet.insertRowsBefore(first, 1);
+        sheet.getRange(first, 1, 1, KD_FEEDBACK_COLUMNS.length).setValues([kdFeedbackNoticeSummary_(rows[first - 2])]);
+      }
+      if (kdFoldFeedbackNotice_(sheet, summary || first, range.length)) grouped++;
+      else skipped++;
+    }
+    SpreadsheetApp.flush();
+    console.log('Kitvei Daat management notices: grouped=%s skipped=%s', grouped, skipped);
+    return { grouped, skipped };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function kdStudentFeedback_(body) {
   if (!isAuthorizedTranscriptionToken_(body.token)) {
     return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
@@ -1740,7 +1815,7 @@ function kdStudentFeedback_(body) {
         const dispatchId = String(body.id || '');
         if (!subject || !message || !/^[0-9a-f-]{36}$/i.test(dispatchId)) throw new Error('פרטי ההודעה אינם תקינים.');
         const existing = rowCount > 1 ? read(2, rowCount - 1).map(record)
-          .filter(item => item.dispatchId === dispatchId) : [];
+          .filter(item => item.kind === 'notice' && item.dispatchId === dispatchId) : [];
         if (existing.length) return send({ recipientCount: existing.length });
         const mapping = master.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB);
         const display = mapping.getDataRange().getDisplayValues().slice(1);
@@ -1753,9 +1828,15 @@ function kdStudentFeedback_(body) {
         const at = new Date().toISOString();
         const rows = [...recipients].map(([id, name]) => [Utilities.getUuid(), at, id, kdFeedbackCell_(name),
           kdFeedbackCell_(subject), '', kdFeedbackCell_(message), at, '', at, '', 'notice', dispatchId]);
-        const missingRows = rowCount + rows.length - sheet.getMaxRows();
+        const grouped = body.all === true && rows.length > 1;
+        const output = grouped ? [kdFeedbackNoticeSummary_(rows[0]), ...rows] : rows;
+        const missingRows = rowCount + output.length - sheet.getMaxRows();
         if (missingRows > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missingRows);
-        sheet.getRange(rowCount + 1, 1, rows.length, KD_FEEDBACK_COLUMNS.length).setNumberFormat('@').setValues(rows);
+        sheet.getRange(rowCount + 1, 1, output.length, KD_FEEDBACK_COLUMNS.length).setNumberFormat('@').setValues(output);
+        if (grouped) {
+          try { kdFoldFeedbackNotice_(sheet, rowCount + 1, rows.length); }
+          catch (failure) { console.error('Management notices could not be folded.', failure.name || 'Error'); }
+        }
         SpreadsheetApp.flush();
         return send({ recipientCount: rows.length });
       }
@@ -1858,7 +1939,17 @@ function kdStudentFilesMail_(body) {
       const now = new Date();
       const day = Utilities.formatDate(now, 'Asia/Jerusalem', 'yyyy-MM-dd');
       const blocked = kdStudentMailBlocked_(sheet, studentId, day);
-      if (!lock) return result({ blocked, email: savedEmail });
+      const requestId = String(body.requestId || '');
+      if (requestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
+        throw new Error('מזהה השליחה אינו תקין.');
+      }
+      if (!lock) {
+        if (requestId) {
+          try { kdCheckStudentMailDelivery_(props, requestId, studentId); }
+          catch (failure) { console.error('Mail delivery check failed.', failure.name || 'Error'); }
+        }
+        return result({ blocked, email: savedEmail });
+      }
       if (blocked) throw new Error('כבר נרשמה שליחה היום. ניתן לשלוח שוב אחרי חצות.');
       if (savedEmail && savedEmail !== email) throw new Error('כתובת המייל השתנתה. פתח מחדש את השליחה לאישור הכתובת.');
 
@@ -1911,9 +2002,10 @@ function kdStudentFilesMail_(body) {
         '<img src="cid:kitveiLogo" alt="כתבי דעת" width="132" style="display:block">' +
         '<div style="font-family:Georgia,serif;font-size:13px;font-weight:bold;line-height:1.2;color:#825719">ישיבת דעת אהרן</div>' +
         '</td></tr></table></div>';
+      let sentMessage;
       try {
-        GmailApp.sendEmail(email, subject, ['בס״ד', date, greeting, intro, closing, 'כתבי דעת', signature, 'ישיבת דעת אהרן'].join('\n'),
-          { htmlBody, attachments, inlineImages: { kitveiLogo: logo } });
+        sentMessage = GmailApp.createDraft(email, subject, ['בס״ד', date, greeting, intro, closing, 'כתבי דעת', signature, 'ישיבת דעת אהרן'].join('\n'),
+          { htmlBody, attachments, inlineImages: { kitveiLogo: logo } }).send();
       } catch (error) {
         // Delivery may have succeeded before the caller received the error.
         sheet.getRange(logRow, 7, 1, 2).setValues([['נדרשת בדיקה', kdFeedbackCell_(String(error.message || error).slice(0, 500))]]);
@@ -1922,6 +2014,14 @@ function kdStudentFilesMail_(body) {
       }
       sheet.getRange(logRow, 7).setValue('נשלח');
       SpreadsheetApp.flush();
+      try {
+        const id = requestId || Utilities.getUuid();
+        props.setProperty(KD_MAIL_DELIVERY_PREFIX + id, JSON.stringify({
+          studentId, name, email, gmailId: sentMessage.getId(), sentAt: sentMessage.getDate().valueOf(), step: 0,
+        }));
+      } catch (trackingError) {
+        console.error('Kitvei Daat could not start delivery monitoring.', trackingError.name || 'Error');
+      }
       return result({ sent: true });
     } finally {
       if (lock) lock.releaseLock();
@@ -1929,4 +2029,137 @@ function kdStudentFilesMail_(body) {
   } catch (error) {
     return transcriptionJsonOutput_({ ok: false, error: error.message });
   }
+}
+
+const KD_MAIL_DELIVERY_PREFIX = 'KD_MAIL_DELIVERY_';
+const KD_MAIL_DELIVERY_CHECKS = [15000, 180000, 360000, 540000];
+const KD_MAIL_DELIVERY_WINDOW = 600000;
+
+function kdMailBadAddressReport_(raw) {
+  const unfolded = raw.replace(/\r\n/g, '\n').replace(/\n[ \t]+/g, ' ');
+  if (!/^Content-Type:\s*message\/delivery-status\b/im.test(unfolded)) return null;
+  const ids = new Set();
+  for (const line of unfolded.matchAll(/^(?:Original-Message-ID|Message-ID|In-Reply-To|References):([^\n]*)$/gim)) {
+    for (const id of line[1].matchAll(/<([^<>\s]+)>/g)) ids.add(id[1]);
+  }
+  if (!ids.size) return null;
+  const recipients = new Set();
+  for (const block of unfolded.split(/\n\n+|\n--[^\n]+/)) {
+    if (!/^Action:[ \t]*failed[ \t]*$/im.test(block) || !/^Status:[ \t]*5\.1\.(?:1|3)[ \t]*$/im.test(block)) continue;
+    const recipient = block.match(/^Final-Recipient:[ \t]*rfc822;[ \t]*<?([^<>\s]+)>?[ \t]*$/im);
+    if (recipient) recipients.add(recipient[1].toLowerCase());
+  }
+  return recipients.size ? { ids, recipients } : null;
+}
+
+function kdNotifyStudentMailFailure_(props, id, item) {
+  const master = kdQuotaMaster_(props);
+  let sheet = master.getSheetByName(KD_FEEDBACK_SHEET);
+  if (!sheet) sheet = master.insertSheet(KD_FEEDBACK_SHEET);
+  if (!sheet.getLastRow()) {
+    sheet.setRightToLeft(true).setFrozenRows(1);
+    sheet.getRange('A:M').setNumberFormat('@');
+    sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).setValues([KD_FEEDBACK_COLUMNS]);
+    sheet.hideColumns(1);
+  }
+  const headers = sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).getDisplayValues()[0];
+  if (headers.some((heading, index) => heading !== KD_FEEDBACK_COLUMNS[index] && (index < 9 || heading))) {
+    throw new Error('Feedback sheet headers are invalid.');
+  }
+  if (!headers[11]) sheet.getRange(1, 12, 1, 2).setValues([KD_FEEDBACK_COLUMNS.slice(11)]);
+  if (sheet.getLastRow() > 1 && sheet.getRange(2, 1, sheet.getLastRow() - 1)
+    .createTextFinder(id).matchEntireCell(true).findNext()) return;
+  const now = new Date().toISOString();
+  sheet.appendRow([id, now, item.studentId, kdFeedbackCell_(item.name),
+    'שליחת הקבצים למייל לא הושלמה', '',
+    'הקבצים לא נמסרו לכתובת ' + item.email + '. בדוק את הכתובת באפשרות „עדכון מייל” או פנה למנהל העמדה.',
+    now, '', now, '', 'notice', '']);
+}
+
+function kdCheckStudentMailDelivery_(props, requestedId, studentId) {
+  const now = Date.now();
+  const keys = requestedId ? [KD_MAIL_DELIVERY_PREFIX + requestedId] :
+    props.getKeys().filter(key => key.startsWith(KD_MAIL_DELIVERY_PREFIX));
+  const due = [];
+  const expired = [];
+  for (const key of keys) {
+    const stored = props.getProperty(key);
+    if (!stored) continue;
+    const item = JSON.parse(stored);
+    if (studentId && item.studentId !== studentId) continue;
+    const elapsed = now - item.sentAt;
+    if (elapsed >= KD_MAIL_DELIVERY_WINDOW || item.step >= KD_MAIL_DELIVERY_CHECKS.length) {
+      expired.push({ key, stored });
+    } else if (elapsed >= KD_MAIL_DELIVERY_CHECKS[item.step]) {
+      due.push({ key, stored, item, elapsed });
+    }
+  }
+  if (!due.length && !expired.length) return;
+
+  const reports = [];
+  if (due.length) {
+    const earliest = Math.min(...due.map(entry => entry.item.sentAt));
+    const query = 'in:anywhere after:' + Math.floor(earliest / 1000) + ' {from:mailer-daemon from:postmaster}';
+    const batch = 50;
+    for (let start = 0; ; start += batch) {
+      const threads = GmailApp.search(query, start, batch);
+      if (!threads.length) break;
+      for (const messages of GmailApp.getMessagesForThreads(threads)) {
+        for (const message of messages) {
+          const time = message.getDate().valueOf();
+          if (time < earliest || !/\b(?:mailer-daemon|postmaster)@/i.test(message.getFrom())) continue;
+          const report = kdMailBadAddressReport_(message.getRawContent());
+          if (report) reports.push({ ...report, time });
+        }
+      }
+      if (threads.length < batch) break;
+    }
+    for (const entry of due) {
+      let id;
+      try {
+        const sent = GmailApp.getMessageById(entry.item.gmailId);
+        id = sent.getHeader('Message-ID').match(/<([^<>\s]+)>/)?.[1];
+      } catch (failure) {
+        console.error('Could not read the sent mail identifier.', failure.name || 'Error');
+        continue;
+      }
+      entry.badAddress = Boolean(id && reports.some(report => report.time >= entry.item.sentAt &&
+        report.time - entry.item.sentAt < KD_MAIL_DELIVERY_WINDOW &&
+        report.ids.has(id) && report.recipients.has(entry.item.email.toLowerCase())));
+    }
+  }
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try {
+    for (const { key, stored } of expired) {
+      if (props.getProperty(key) === stored) props.deleteProperty(key);
+    }
+    for (const { key, stored, item, elapsed, badAddress } of due) {
+      if (props.getProperty(key) !== stored) continue;
+      if (badAddress) {
+        kdNotifyStudentMailFailure_(props, key.slice(KD_MAIL_DELIVERY_PREFIX.length), item);
+        SpreadsheetApp.flush();
+        props.deleteProperty(key);
+        continue;
+      }
+      if (badAddress === undefined) continue;
+      const next = KD_MAIL_DELIVERY_CHECKS.findIndex(at => at > elapsed);
+      if (next === -1) props.deleteProperty(key);
+      else props.setProperty(key, JSON.stringify({ ...item, step: next }));
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function monitorKitveiDaatStudentMailDelivery() {
+  kdCheckStudentMailDelivery_(PropertiesService.getScriptProperties(), null, null);
+}
+
+function installKitveiDaatStudentMailDeliveryTrigger() {
+  const handler = 'monitorKitveiDaatStudentMailDelivery';
+  const installed = ScriptApp.getProjectTriggers().filter(trigger => trigger.getHandlerFunction() === handler);
+  if (!installed.length) ScriptApp.newTrigger(handler).timeBased().everyMinutes(1).create();
+  installed.slice(1).forEach(trigger => ScriptApp.deleteTrigger(trigger));
+  console.log('Kitvei Daat mail delivery fallback trigger is installed.');
 }

@@ -18,6 +18,8 @@ import { ScannerPageReview } from "./ScannerPageReview";
 import { StudentUsageQuota } from "./StudentUsageQuota";
 
 const studentToolClass = "inline-flex min-h-10 max-w-full items-center gap-2 rounded-full border border-[#c8ac82] bg-[#fff9ef] px-4 py-2 text-sm font-semibold leading-snug text-[#543722] hover:bg-[#f3e3c7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8d6122]";
+const defaultMailSuffix = "@gmail.com";
+const mailCheckTimes = [15_000, 180_000, 360_000, 540_000];
 const choiceClass = "aspect-square w-full flex-col gap-3 px-2 text-sm leading-tight";
 
 function CountdownRing({ timeLeft, total }: { timeLeft: number; total: number }) {
@@ -188,6 +190,8 @@ export function StudentFilesScreen({
   const [mailBlocked, setMailBlocked] = useState(false);
   const [savedMailAddress, setSavedMailAddress] = useState("");
   const [mailBusy, setMailBusy] = useState(false);
+  const mailDelivery = useRef<AbortController | null>(null);
+  useEffect(() => () => mailDelivery.current?.abort(), [studentId]);
   const [mailError, setMailError] = useState("");
   const [mailStatus, setMailStatus] = useState("");
   const [proofreadPrint, setProofreadPrint] = useState<TranscriptionDriveFile | null>(null);
@@ -271,7 +275,7 @@ export function StudentFilesScreen({
       if (!response.ok) throw new Error(data.error || "שירות השליחה אינו זמין.");
       const savedEmail = typeof data.email === "string" ? data.email : "";
       setSavedMailAddress(savedEmail);
-      setMailAddress(savedEmail);
+      setMailAddress(savedEmail || defaultMailSuffix);
       setMailError("");
       if (updateAddress) {
         setMailStatus("");
@@ -333,17 +337,32 @@ export function StudentFilesScreen({
     }
   }
 
+  function scheduleMailDeliveryChecks(requestId: string) {
+    mailDelivery.current?.abort();
+    const controller = new AbortController();
+    mailDelivery.current = controller;
+    const timers = mailCheckTimes.map(delay => window.setTimeout(() => {
+      void fetch("/api/student-mail?" + new URLSearchParams({ requestId }), {
+        cache: "no-store",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+      }).catch(() => {});
+    }, delay));
+    controller.signal.addEventListener("abort", () => timers.forEach(timer => window.clearTimeout(timer)), { once: true });
+  }
+
   async function sendMail() {
+    const requestId = crypto.randomUUID();
     setMailBusy(true);
     setMailError("");
     try {
       const response = await fetch("/api/student-mail", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: activeFolder, fileIds: eligibleMailIds, email: mailAddress }),
+        body: JSON.stringify({ source: activeFolder, fileIds: eligibleMailIds, email: mailAddress, requestId }),
       });
       const result = await response.json();
       if (!response.ok || !result.sent) throw new Error(result.error || "השליחה נכשלה.");
+      scheduleMailDeliveryChecks(requestId);
       setMailMode(false);
       setMailDialog(null);
       setSavedMailAddress(mailAddress.trim());
@@ -538,7 +557,9 @@ export function StudentFilesScreen({
           if (!mailBusy) void (mailDialog === "update" ? saveMailAddress() : sendMail());
         }}>
           <label className="block">כתובת מייל
-            <input type="email" name="email" dir="ltr" value={mailAddress} maxLength={254} required disabled={mailBusy}
+            <input type="text" inputMode="email" autoComplete="email" name="email" dir="ltr" value={mailAddress}
+              pattern={String.raw`[^\s@]+@[^\s@]+\.[^\s@]+`} maxLength={254} required disabled={mailBusy}
+              onFocus={event => { if (event.currentTarget.value === defaultMailSuffix) event.currentTarget.setSelectionRange(0, 0); }}
               readOnly={mailDialog === "send" && Boolean(savedMailAddress)}
               className="mt-2 block w-full rounded-lg border border-[#baa17a] bg-[#fff9ee] p-2 text-[#46331c]"
               onChange={event => setMailAddress(event.target.value)} />
@@ -573,7 +594,7 @@ export function StudentFilesScreen({
             {eligibleMailIds.length === mailFiles.length && mailFiles.length ? "בטל בחירה" : "בחר הכל"}
           </button>
           <button type="button" className={studentToolClass} disabled={!eligibleMailIds.length || mailBusy}
-            onClick={() => { setMailError(""); setMailAddress(savedMailAddress); setMailDialog("send"); }}>שליחת הקבצים למייל ({eligibleMailIds.length})</button>
+            onClick={() => { setMailError(""); setMailAddress(savedMailAddress || defaultMailSuffix); setMailDialog("send"); }}>שליחת הקבצים למייל ({eligibleMailIds.length})</button>
           <button type="button" className={studentToolClass} disabled={mailBusy}
             onClick={() => { setMailMode(false); setMailStatus(""); }}>חזרה למסמכים</button>
         </div>

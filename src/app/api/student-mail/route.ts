@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const maxBytes = 18 * 1024 * 1024;
 const fileIdPattern = /^(?:[A-Za-z0-9_-]{5,120}|local:[a-f0-9]{18})$/;
+const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 const error = (message: string, status: number) => Response.json({ error: message }, { status });
 
@@ -52,8 +53,10 @@ type MailStatus = { mailReady: boolean; blocked: boolean; email?: string };
 export async function GET(req: Request) {
   const student = getFeedbackStudent(req);
   if (!student) return error("יש להיכנס מחדש לחשבון הרשום.", 401);
+  const requestId = new URL(req.url).searchParams.get("requestId");
+  if (requestId !== null && !requestIdPattern.test(requestId)) return error("מזהה השליחה אינו תקין.", 400);
   try {
-    const result = await quotaScript<MailStatus>("student-files-mail-status", { studentId: student.studentId });
+    const result = await quotaScript<MailStatus>("student-files-mail-status", { studentId: student.studentId, requestId });
     if (result?.mailReady !== true) return error("שירות השליחה למייל טרם הוגדר בעמדה.", 503);
     return Response.json(result);
   } catch (reason) {
@@ -87,6 +90,10 @@ export async function POST(req: Request) {
     body.fileIds.some((id: unknown) => typeof id !== "string" || !fileIdPattern.test(id))) {
     return error("יש לבחור עד 30 קובצי מקור.", 400);
   }
+  const requestId = body.requestId;
+  if (requestId != null && (typeof requestId !== "string" || !requestIdPattern.test(requestId))) {
+    return error("מזהה השליחה אינו תקין.", 400);
+  }
   const ids = [...new Set<string>(body.fileIds)];
   try {
     const status = await quotaScript<MailStatus>("student-files-mail-status", { studentId: student.studentId });
@@ -109,7 +116,7 @@ export async function POST(req: Request) {
     }
     const logo = await readFile(path.join(process.cwd(), "public", "kitvei-daat-original.png"));
     const result = await quotaScript<{ sent?: boolean }>("student-files-mail-send", {
-      studentId: student.studentId, name: student.name, email, files: attachments, logo: logo.toString("base64"),
+      studentId: student.studentId, name: student.name, email, requestId, files: attachments, logo: logo.toString("base64"),
     });
     return result?.sent === true ? Response.json({ sent: true }) : error("שליחת הקבצים נכשלה.", 503);
   } catch (reason) {
