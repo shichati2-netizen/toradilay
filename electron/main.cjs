@@ -644,13 +644,13 @@ function createStartupSplash() {
     backgroundColor: "#00000000", alwaysOnTop: true, focusable: false, resizable: false,
     skipTaskbar: true, hasShadow: false, webPreferences: { sandbox: true, contextIsolation: true },
   });
-  const animated = new Promise(resolve => {
+  const minimumDisplay = new Promise(resolve => {
     const timeout = setTimeout(resolve, 1800);
     splash.once("ready-to-show", () => {
       if (splash.isDestroyed()) return;
       splash.showInactive();
       clearTimeout(timeout);
-      setTimeout(resolve, 850);
+      setTimeout(resolve, 3500);
     });
     splash.loadFile(path.join(app.getAppPath(), "electron", "startup-splash.html")).catch(error => {
       clearTimeout(timeout);
@@ -658,7 +658,7 @@ function createStartupSplash() {
       resolve();
     });
   });
-  return { splash, animated };
+  return { splash, minimumDisplay };
 }
 
 async function findStartupUpdate() {
@@ -672,7 +672,7 @@ async function findStartupUpdate() {
   }
 }
 
-function createWindow(url, splash) {
+function createWindow(url, startup) {
   Menu.setApplicationMenu(null);
   mainWindow = new BrowserWindow({
     width: 1366, height: 850, minWidth: 1024, minHeight: 640,
@@ -687,10 +687,12 @@ function createWindow(url, splash) {
       backgroundThrottling: true,
     }
   });
-  mainWindow.once("ready-to-show", () => {
+  mainWindow.once("ready-to-show", async () => {
+    if (startup) await startup.minimumDisplay;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     writeDiagnosticLog("info", "window.ready-to-show", { url });
     mainWindow.show();
-    if (splash && !splash.isDestroyed()) splash.destroy();
+    if (startup && !startup.splash.isDestroyed()) startup.splash.destroy();
     mainWindow.focus();
   });
   mainWindow.webContents.on("did-finish-load", () => {
@@ -798,10 +800,10 @@ app.whenReady().then(async () => {
       electronNet.fetch(url, { ...options, credentials: "omit", bypassCustomProtocolHandlers: true });
     require(serverScript);
     const appUrl = `http://localhost:${activePort}`;
-    const [, available] = await Promise.all([waitForServer(appUrl), update, startup?.animated]);
+    const [, available] = await Promise.all([waitForServer(appUrl), update]);
     startupUpdateVersion = available;
     writeDiagnosticLog("info", "server.ready", { url: appUrl });
-    createWindow(startupUpdateVersion ? appUrl + "/?startupUpdate=1" : appUrl, startup?.splash);
+    createWindow(startupUpdateVersion ? appUrl + "/?startupUpdate=1" : appUrl, startup);
   } catch (err) {
     writeDiagnosticLog("fatal", "application.startup-failed", { error: err, port: activePort, cwd: process.cwd() });
     if (!portableUpdateReadyFile) dialog.showErrorBox("שגיאה בהפעלת כתבי דעת", err instanceof Error ? err.stack || err.message : String(err));
