@@ -46,6 +46,14 @@ async function verifyReleaseDiscovery() {
   assert.equal(requests, 4);
   const failed = { fetch: async () => Response.json({}, { status: 503 }) };
   await assert.rejects(checkPortableUpdate(installedVersion, failed), /עדכונים/);
+  const cancelled = AbortSignal.abort();
+  let cancelledRequests = 0;
+  const offline = { fetch: async (_url, options) => {
+    cancelledRequests++;
+    options.signal.throwIfAborted();
+  } };
+  await assert.rejects(checkPortableUpdate(installedVersion, offline, undefined, cancelled), /עדכונים/);
+  assert.equal(cancelledRequests, 2);
 }
 
 async function runUpdate(root, zip, incremental) {
@@ -165,7 +173,7 @@ async function verify(incremental) {
     console.log(`${incremental ? "Incremental" : "Full"} update download, installer handoff and rollback passed.`);
   } finally {
     // The detached installer may still be exiting after it removes its staging folder.
-    fs.rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    await fs.promises.rm(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 }
 

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("toradeliaDesktop", {
   getPortableVersion: () => ipcRenderer.invoke("toradelia:update-version"),
   checkPortableUpdate: () => ipcRenderer.invoke("toradelia:update-check"),
   installPortableUpdate: (pin) => ipcRenderer.invoke("toradelia:update-install", pin),
+  installStartupUpdate: () => ipcRenderer.invoke("toradelia:startup-update-install"),
   syncStation: (idle, startup) => ipcRenderer.invoke("toradelia:stations-sync", idle, startup),
   installStationUpdate: () => ipcRenderer.invoke("toradelia:stations-install"),
   onPortableUpdateStatus: (listener) => {

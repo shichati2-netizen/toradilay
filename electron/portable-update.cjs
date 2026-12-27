@@ -181,11 +181,12 @@ async function startInstaller(script, stage, root, version, logPath, onProgress)
   );
 }
 
-async function checkPortableUpdate(version, network, targetVersion) {
+async function checkPortableUpdate(version, network, targetVersion, signal) {
   const get = async (url, single) => {
     const response = await network.fetch(url, {
       headers: { Accept: "application/vnd.github+json", "Cache-Control": "no-cache" },
-      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20000),
+      cache: "no-store", redirect: "error",
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
     });
     if (!response.ok) {
       const error = new Error(`HTTP ${response.status}`);
@@ -216,7 +217,7 @@ async function checkPortableUpdate(version, network, targetVersion) {
     (result.reason?.status >= 500 ||
      ["TypeError", "TimeoutError", "AbortError"].includes(result.reason?.name));
   let [latest, list] = await fetchReleases();
-  if (retryable(latest) && retryable(list)) {
+  if (!signal?.aborted && retryable(latest) && retryable(list)) {
     await delay(1000);
     [latest, list] = await fetchReleases();
   }

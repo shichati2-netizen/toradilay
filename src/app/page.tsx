@@ -5,7 +5,7 @@ import { stationUpdateOnStartup } from "@/lib/server/stations";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
-  const config = await getPublicConfig();
-  return <KioskApp initialConfig={config} updateOnStartup={stationUpdateOnStartup()} />;
+export default async function Home({ searchParams }: { searchParams: Promise<{ startupUpdate?: string }> }) {
+  const [config, params] = await Promise.all([getPublicConfig(), searchParams]);
+  return <KioskApp initialConfig={config} updateOnStartup={stationUpdateOnStartup()} startupUpdateReady={params.startupUpdate === "1"} />;
 }

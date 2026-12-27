@@ -29,6 +29,7 @@ let activePort = 3210;
 let diagnosticLogDirectory = null;
 let diagnosticLogFile = null;
 let portableUpdateRunning = false;
+let startupUpdateVersion = "";
 
 const DIAGNOSTIC_LOG_MAX_BYTES = 5 * 1024 * 1024;
 const DIAGNOSTIC_LOG_ARCHIVES = 4;
@@ -340,6 +341,39 @@ async function reportFleetStatus(state, apply = false, timeout = 50000) {
   return response.json();
 }
 
+ipcMain.handle("toradelia:startup-update-install", async (event) => {
+  assertTrustedMainFrame(event);
+  const targetVersion = startupUpdateVersion;
+  if (!targetVersion || portableUpdateRunning || fleetRetryPending(targetVersion)) return false;
+  startupUpdateVersion = "";
+  portableUpdateRunning = true;
+  let restarting = false;
+  try {
+    fs.writeFileSync(fleetRetryFile(), JSON.stringify({ targetVersion, at: Date.now() }), { mode: 0o600 });
+    const version = await preparePortableUpdate({
+      executable: process.execPath,
+      appPath: app.getAppPath(),
+      version: app.getVersion(),
+      targetVersion,
+      logPath: path.join(diagnosticLogDirectory, "portable-update.log"),
+      onStatus: (phase, version, percent) => {
+        if (!event.sender.isDestroyed()) event.sender.send("toradelia:update-status", { phase, version, percent });
+      },
+      network: electronNet,
+    });
+    if (!version) return false;
+    restarting = true;
+    writeDiagnosticLog("info", "update.startup.restarting", { version });
+    setTimeout(() => app.quit(), 300);
+    return true;
+  } catch (error) {
+    writeDiagnosticLog("warn", "update.startup.failed", { error });
+    return false;
+  } finally {
+    if (!restarting) portableUpdateRunning = false;
+  }
+});
+
 ipcMain.handle("toradelia:stations-sync", async (event, idle, startup) => {
   assertTrustedMainFrame(event);
   if (process.platform !== "win32" || !app.isPackaged || portableUpdateRunning) return null;
@@ -583,7 +617,41 @@ ipcMain.handle("toradelia:print-original", async (event, payload) => {
   }
 });
 
-function createWindow(url) {
+function createStartupSplash() {
+  const splash = new BrowserWindow({
+    width: 420, height: 360, show: false, center: true, frame: false, transparent: true,
+    backgroundColor: "#00000000", alwaysOnTop: true, focusable: false, resizable: false,
+    skipTaskbar: true, hasShadow: false, webPreferences: { sandbox: true, contextIsolation: true },
+  });
+  const animated = new Promise(resolve => {
+    const timeout = setTimeout(resolve, 1800);
+    splash.once("ready-to-show", () => {
+      if (splash.isDestroyed()) return;
+      splash.showInactive();
+      clearTimeout(timeout);
+      setTimeout(resolve, 850);
+    });
+    splash.loadFile(path.join(app.getAppPath(), "electron", "startup-splash.html")).catch(error => {
+      clearTimeout(timeout);
+      writeDiagnosticLog("warn", "window.splash.failed", { error });
+      resolve();
+    });
+  });
+  return { splash, animated };
+}
+
+async function findStartupUpdate() {
+  if (process.platform !== "win32" || !app.isPackaged || portableUpdateReadyFile) return "";
+  try {
+    const available = await checkPortableUpdate(app.getVersion(), electronNet, undefined, AbortSignal.timeout(8000));
+    return available && !fleetRetryPending(available.version) ? available.version : "";
+  } catch (error) {
+    writeDiagnosticLog("warn", "update.startup.check-failed", { error });
+    return "";
+  }
+}
+
+function createWindow(url, splash) {
   Menu.setApplicationMenu(null);
   mainWindow = new BrowserWindow({
     width: 1366, height: 850, minWidth: 1024, minHeight: 640,
@@ -601,6 +669,7 @@ function createWindow(url) {
   mainWindow.once("ready-to-show", () => {
     writeDiagnosticLog("info", "window.ready-to-show", { url });
     mainWindow.show();
+    if (splash && !splash.isDestroyed()) splash.destroy();
     mainWindow.focus();
   });
   mainWindow.webContents.on("did-finish-load", () => {
@@ -691,6 +760,8 @@ app.whenReady().then(async () => {
   // קובץ הרישומים נגיש למשתמש בתיקיית המסמכים, ונותר גם אחרי עדכון התוכנה.
   process.env.KIOSK_REGISTRATIONS_FILE = path.join(app.getPath("documents"), "ToraDelia-Registrations.csv");
   try {
+    const startup = process.platform === "win32" && app.isPackaged ? createStartupSplash() : null;
+    const update = findStartupUpdate();
     const standaloneDir = path.join(app.getAppPath(), "standalone");
     const serverScript = path.join(standaloneDir, "server.js");
     if (!fs.existsSync(serverScript)) throw new Error(`קובץ השרת לא נמצא: ${serverScript}`);
@@ -706,9 +777,10 @@ app.whenReady().then(async () => {
       electronNet.fetch(url, { ...options, credentials: "omit", bypassCustomProtocolHandlers: true });
     require(serverScript);
     const appUrl = `http://localhost:${activePort}`;
-    await waitForServer(appUrl);
+    const [, available] = await Promise.all([waitForServer(appUrl), update, startup?.animated]);
+    startupUpdateVersion = available;
     writeDiagnosticLog("info", "server.ready", { url: appUrl });
-    createWindow(appUrl);
+    createWindow(startupUpdateVersion ? appUrl + "/?startupUpdate=1" : appUrl, startup?.splash);
   } catch (err) {
     writeDiagnosticLog("fatal", "application.startup-failed", { error: err, port: activePort, cwd: process.cwd() });
     if (!portableUpdateReadyFile) dialog.showErrorBox("שגיאה בהפעלת כתבי דעת", err instanceof Error ? err.stack || err.message : String(err));

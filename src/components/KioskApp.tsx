@@ -77,7 +77,9 @@ function printProofreadInstructions() {
   return printOriginalFileFromUrl("/" + encodeURIComponent(PROOFREAD_INSTRUCTIONS_FILE), PROOFREAD_INSTRUCTIONS_FILE, "application/pdf");
 }
 
-export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: KioskConfig; updateOnStartup: boolean }) {
+export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }: {
+  initialConfig: KioskConfig; updateOnStartup: boolean; startupUpdateReady: boolean;
+}) {
   const [config, setConfig] = useState<KioskConfig>(initialConfig);
   const [preview, setPreview] = useState<KioskConfig | null>(null);
   const active = preview ?? config;
@@ -232,7 +234,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
 
   // חלונות
   const [adminOpen, setAdminOpen] = useState(false);
-  const [fleetInstalling, setFleetInstalling] = useState(updateOnStartup);
+  const [fleetInstalling, setFleetInstalling] = useState(startupUpdateReady);
   const [fleetProgress, setFleetProgress] = useState<number>();
   const [stationMode, setStationMode] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
@@ -981,7 +983,7 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
   useEffect(() => {
     const desktop = window.toradeliaDesktop;
     if (!desktop?.syncStation) {
-      if (updateOnStartup) window.queueMicrotask(() => setFleetInstalling(false));
+      if (startupUpdateReady) window.queueMicrotask(() => setFleetInstalling(false));
       return;
     }
     const unsubscribe = desktop.onPortableUpdateStatus?.(({ phase, percent }) => {
@@ -1013,13 +1015,22 @@ export function KioskApp({ initialConfig, updateOnStartup }: { initialConfig: Ki
       }
       if (active) timer = window.setTimeout(heartbeat, 60000);
     };
-    timer = window.setTimeout(() => void heartbeat(updateOnStartup), updateOnStartup ? 0 : 10000);
+    async function start() {
+      if (startupUpdateReady) {
+        try { if (await desktop?.installStartupUpdate?.()) return; }
+        catch { /* The normal screen remains available after a startup update failure. */ }
+        if (!active) return;
+        setFleetInstalling(false);
+      }
+      await heartbeat(updateOnStartup || startupUpdateReady);
+    }
+    timer = window.setTimeout(() => void start(), updateOnStartup || startupUpdateReady ? 0 : 10000);
     return () => {
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
       unsubscribe?.();
     };
-  }, [updateOnStartup]);
+  }, [updateOnStartup, startupUpdateReady]);
 
   return (
     <FxProvider effects={effects}>
