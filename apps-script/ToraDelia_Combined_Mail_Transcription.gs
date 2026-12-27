@@ -754,7 +754,7 @@ function doPost(e) {
   if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-count', 'feedback-answer', 'feedback-admin-seen', 'feedback-admin-bulk', 'feedback-send-notice'].includes(body.action)) {
     return kdStudentFeedback_(body);
   }
-  if (body && ['student-files-mail-status', 'student-files-mail-send'].includes(body.action)) {
+  if (body && ['student-files-mail-status', 'student-files-mail-save', 'student-files-mail-send'].includes(body.action)) {
     return kdStudentFilesMail_(body);
   }
   if (body && body.action === 'scan-check') {
@@ -1707,7 +1707,11 @@ function kdStudentFeedback_(body) {
         const start = page * KD_FEEDBACK_PAGE_SIZE;
         const priority = item => item.reply ? 2 : item.adminReadAt ? 1 : 0;
         const entries = rowCount > 1 ? read(2, rowCount - 1).reverse().map(record)
-          .filter(item => item.id && item.kind !== 'notice' && Boolean(item.trashedAt) === (body.trash === true)) : [];
+          .filter(item => {
+            if (!item.id || item.kind === 'notice' || Boolean(item.trashedAt) !== (body.trash === true)) return false;
+            const read = Boolean(item.adminReadAt || item.reply);
+            return item.trashedAt || !['read', 'unread'].includes(body.readState) || read === (body.readState === 'read');
+          }) : [];
         entries.sort((left, right) => priority(left) - priority(right));
         return send({ entries: entries.slice(start, start + KD_FEEDBACK_PAGE_SIZE), pendingCount,
           hasMore: entries.length > start + KD_FEEDBACK_PAGE_SIZE });
@@ -1814,6 +1818,7 @@ function kdStudentFeedback_(body) {
 }
 
 const KD_STUDENT_MAIL_LOG = 'לוג שליחת קבצים למייל';
+const KD_STUDENT_MAIL_ADDRESS = 'KD_STUDENT_MAIL_ADDRESS_';
 const KD_STUDENT_MAIL_HEADERS = ['תאריך ושעה', 'שם', 'תעודת זהות', 'כתובת יעד', 'כמות קבצים', 'שמות קבצים', 'סטטוס', 'שגיאה', 'יום ישראל'];
 
 function kdStudentMailBlocked_(sheet, studentId, day) {
@@ -1832,23 +1837,33 @@ function kdStudentFilesMail_(body) {
     return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
   }
   const result = data => transcriptionJsonOutput_(Object.assign({ ok: true, metric: 'characters', mailReady: true }, data));
-  const lock = body.action === 'student-files-mail-send' ? LockService.getScriptLock() : null;
+  const lock = body.action === 'student-files-mail-status' ? null : LockService.getScriptLock();
   try {
     if (lock && !lock.tryLock(4000)) throw new Error('השירות תפוס. נסה שוב בעוד רגע.');
     try {
       const studentId = String(body.studentId || '');
       if (!/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
-      const master = kdQuotaMaster_(PropertiesService.getScriptProperties());
+      const props = PropertiesService.getScriptProperties();
+      const addressKey = KD_STUDENT_MAIL_ADDRESS + studentId;
+      const savedEmail = props.getProperty(addressKey) || '';
+      const email = kdFeedbackText_(body.email, 254);
+      const validEmail = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email);
+      if (body.action === 'student-files-mail-save') {
+        if (!validEmail) throw new Error('כתובת המייל אינה תקינה.');
+        props.setProperty(addressKey, email);
+        return result({ email });
+      }
+      const master = kdQuotaMaster_(props);
       let sheet = master.getSheetByName(KD_STUDENT_MAIL_LOG);
       const now = new Date();
       const day = Utilities.formatDate(now, 'Asia/Jerusalem', 'yyyy-MM-dd');
       const blocked = kdStudentMailBlocked_(sheet, studentId, day);
-      if (!lock) return result({ blocked });
+      if (!lock) return result({ blocked, email: savedEmail });
       if (blocked) throw new Error('כבר נרשמה שליחה היום. ניתן לשלוח שוב אחרי חצות.');
+      if (savedEmail && savedEmail !== email) throw new Error('כתובת המייל השתנתה. פתח מחדש את השליחה לאישור הכתובת.');
 
       const name = kdFeedbackText_(body.name, 200);
-      const email = kdFeedbackText_(body.email, 254);
-      if (!name || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email) ||
+      if (!name || !validEmail ||
           !Array.isArray(body.files) || !body.files.length || body.files.length > 30) {
         throw new Error('כתובת המייל או רשימת הקבצים אינה תקינה.');
       }
@@ -1876,6 +1891,7 @@ function kdStudentFilesMail_(body) {
       }
       if (sheet.getRange(1, 1, 1, KD_STUDENT_MAIL_HEADERS.length).getDisplayValues()[0]
         .some((value, column) => value !== KD_STUDENT_MAIL_HEADERS[column])) throw new Error('כותרות יומן המייל אינן תקינות.');
+      if (!savedEmail) props.setProperty(addressKey, email);
       const logRow = sheet.getLastRow() + 1;
       sheet.appendRow([Utilities.formatDate(now, 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm:ss'), kdFeedbackCell_(name), studentId,
         kdFeedbackCell_(email), attachments.length, kdFeedbackCell_(attachments.map(blob => blob.getName()).join(', ')),
@@ -1888,10 +1904,13 @@ function kdStudentFilesMail_(body) {
       const intro = 'מצורפים בזאת הקבצים שבחרת לשלוח באמצעות מערכת כתבי דעת.';
       const closing = 'בברכת הצלחה רבה בהמשך עמל התורה, בשקידה ובעלייה.';
       const signature = 'מערכת כתבי דעת - סריקת ותימלול כתבי יד';
-      const htmlBody = '<div dir="rtl" style="font-family:Arial,sans-serif;color:#40321d"><div style="text-align:left">בס״ד<br>' + date +
+      const htmlBody = '<div dir="rtl" style="font-family:Arial,sans-serif;color:#40321d"><div dir="rtl" style="text-align:right">בס״ד<br>' + date +
         '</div><p>' + kdStudentMailEscape_(greeting) + '</p><p><strong>' + intro + '</strong></p><p>' + closing +
         '</p><p><strong>כתבי דעת</strong><br>' + signature + '<br>ישיבת דעת אהרן</p>' +
-        '<img src="cid:kitveiLogo" alt="כתבי דעת" width="132"></div>';
+        '<table dir="rtl" role="presentation" cellspacing="0" cellpadding="0"><tr><td align="center">' +
+        '<img src="cid:kitveiLogo" alt="כתבי דעת" width="132" style="display:block">' +
+        '<div style="font-family:Georgia,serif;font-size:13px;font-weight:bold;line-height:1.2;color:#825719">ישיבת דעת אהרן</div>' +
+        '</td></tr></table></div>';
       try {
         GmailApp.sendEmail(email, subject, ['בס״ד', date, greeting, intro, closing, 'כתבי דעת', signature, 'ישיבת דעת אהרן'].join('\n'),
           { htmlBody, attachments, inlineImages: { kitveiLogo: logo } });

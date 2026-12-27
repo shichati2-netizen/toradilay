@@ -48,7 +48,7 @@ async function getHandwritingAttachment(req: Request, studentId: string, id: str
   return { name, mime, bytes: Buffer.from(await result.arrayBuffer()) };
 }
 
-type MailStatus = { mailReady: boolean; blocked: boolean };
+type MailStatus = { mailReady: boolean; blocked: boolean; email?: string };
 export async function GET(req: Request) {
   const student = getFeedbackStudent(req);
   if (!student) return error("יש להיכנס מחדש לחשבון הרשום.", 401);
@@ -58,6 +58,21 @@ export async function GET(req: Request) {
     return Response.json(result);
   } catch (reason) {
     return error(reason instanceof Error ? reason.message : "בדיקת השליחה נכשלה.", 503);
+  }
+}
+
+export async function PUT(req: Request) {
+  const student = getFeedbackStudent(req);
+  if (!student) return error("יש להיכנס מחדש לחשבון הרשום.", 401);
+  const body = await req.json().catch(() => null);
+  const email = typeof body?.email === "string" ? body.email.trim() : "";
+  if (email.length > 254 || !emailPattern.test(email)) return error("כתובת המייל אינה תקינה.", 400);
+  try {
+    const result = await quotaScript<MailStatus>("student-files-mail-save", { studentId: student.studentId, email });
+    if (result?.mailReady !== true || result.email !== email) return error("לא ניתן לשמור את כתובת המייל בעמדה.", 503);
+    return Response.json({ email: result.email });
+  } catch (reason) {
+    return error(reason instanceof Error ? reason.message : "שמירת הכתובת נכשלה.", 503);
   }
 }
 
@@ -77,6 +92,7 @@ export async function POST(req: Request) {
     const status = await quotaScript<MailStatus>("student-files-mail-status", { studentId: student.studentId });
     if (status?.mailReady !== true) return error("שירות השליחה למייל טרם הוגדר בעמדה.", 503);
     if (status.blocked) return error("כבר נרשמה שליחה היום. ניתן לשלוח שוב אחרי חצות.", 409);
+    if (status.email && status.email !== email) return error("כתובת המייל השתנתה. פתח מחדש את השליחה לאישור הכתובת.", 409);
     const files = body.source === "audio" ? await audioDocuments(student.studentId) : [];
     let size = 0;
     const attachments = [];

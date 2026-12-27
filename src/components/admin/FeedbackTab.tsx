@@ -17,7 +17,8 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
   const [data, setData] = useState<Inbox | null>(null);
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [trash, setTrash] = useState(false);
+  const [view, setView] = useState<"unread" | "read" | "trash">("unread");
+  const trash = view === "trash";
   const [selected, setSelected] = useState<string[]>([]);
   const [opened, setOpened] = useState<Entry | null>(null);
   const [reply, setReply] = useState("");
@@ -31,7 +32,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
 
   useEffect(() => {
     const controller = new AbortController();
-    const query = new URLSearchParams({ page: String(page), view: trash ? "trash" : "inbox" });
+    const query = new URLSearchParams({ page: String(page), view });
     void fetch("/api/feedback?" + query, { headers: managementHeaders(pin, station), signal: controller.signal })
       .then(async response => {
         const result = await response.json();
@@ -42,7 +43,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
         }
       }).catch(reason => { if (!controller.signal.aborted) setError(reason.message); });
     return () => controller.abort();
-  }, [page, pin, station, revision, onCount, trash]);
+  }, [page, pin, station, revision, onCount, view]);
 
   function load(next = page) {
     setSelected([]);
@@ -74,7 +75,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
     setOpened(item);
     setError("");
     setReply("");
-    if (!trash && !item.adminReadAt) void submit({ operation: "read", ids: [item.id] }, () => load());
+    if (view === "unread" && !item.adminReadAt) void submit({ operation: "read", ids: [item.id] }, () => load(0));
   }
 
   function bulk(operation: Operation) {
@@ -107,14 +108,19 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
     {error && !opened && !notice && <p role="alert" className="mb-3 text-red-700">{error}</p>}
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <button type="button" className={button} disabled={busy} onClick={() => void compose()}>הודעה חדשה</button>
-      <button type="button" className={button} disabled={busy} onClick={() => { setTrash(!trash); setError(""); setData(null); load(0); }}>
-        {trash ? "חזרה לפניות" : "אשפה"}
-      </button>
+      {([["unread", "פניות חדשות"], ["read", "פניות שנקראו"], ["trash", "אשפה"]] as const).map(([nextView, label]) => (
+        <button key={nextView} type="button" className={button + (view === nextView ? " bg-[#c6a778]/25" : "")}
+          aria-pressed={view === nextView} disabled={busy} onClick={() => {
+            if (view !== nextView) { setView(nextView); setError(""); setData(null); load(0); }
+          }}>{label}</button>
+      ))}
       {trash
         ? <button type="button" className={button} disabled={!selected.length || busy} onClick={() => bulk("restore")}>שחזר לפניות</button>
         : <>
-          <button type="button" className={button} disabled={!selected.length || busy} onClick={() => bulk("read")}>סמן כנקרא</button>
-          <button type="button" className={button} disabled={!selected.length || busy} onClick={() => bulk("unread")}>סמן כלא נקרא</button>
+          {view === "unread"
+            ? <button type="button" className={button} disabled={!selected.length || busy} onClick={() => bulk("read")}>סמן כנקרא</button>
+            : <button type="button" className={button} disabled={!selected.length || busy || !data?.entries.some(item => selected.includes(item.id) && !item.reply)}
+              onClick={() => void submit({ ids: selected.filter(id => !data?.entries.find(item => item.id === id)?.reply), operation: "unread" }, () => load(0))}>סמן כלא נקרא</button>}
           <button type="button" className={button} disabled={!selected.length || busy} onClick={() => bulk("trash")}>העבר לאשפה</button>
         </>}
     </div>

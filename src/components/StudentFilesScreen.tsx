@@ -178,7 +178,8 @@ export function StudentFilesScreen({
   const [mailMode, setMailMode] = useState(false);
   const [mailSelected, setMailSelected] = useState<string[]>([]);
   const [mailAddress, setMailAddress] = useState("");
-  const [mailDialog, setMailDialog] = useState(false);
+  const [mailDialog, setMailDialog] = useState<"send" | "update" | null>(null);
+  const [savedMailAddress, setSavedMailAddress] = useState("");
   const [mailBusy, setMailBusy] = useState(false);
   const [mailError, setMailError] = useState("");
   const [mailStatus, setMailStatus] = useState("אפשר לשלוח קובצי מקור למייל פעם אחת ביום.");
@@ -253,14 +254,23 @@ export function StudentFilesScreen({
     .filter(file => /\.(docx?|pdf)$/i.test(file.name) && !file.mimeType.startsWith("application/vnd.google-apps."));
   const eligibleMailIds = mailSelected.filter(id => mailFiles.some(file => file.id === id));
 
-  async function openMail() {
+  async function openMail(updateAddress = false) {
     setMoreOptions(false);
     setMailBusy(true);
-    setMailStatus("בודק אם ניתן לשלוח קבצים היום…");
+    setMailStatus(updateAddress ? "טוען את כתובת המייל…" : "בודק אם ניתן לשלוח קבצים היום…");
     try {
       const response = await fetch("/api/student-mail", { cache: "no-store", signal: AbortSignal.timeout(12_000) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "שירות השליחה אינו זמין.");
+      const savedEmail = typeof data.email === "string" ? data.email : "";
+      setSavedMailAddress(savedEmail);
+      setMailAddress(savedEmail);
+      setMailError("");
+      if (updateAddress) {
+        setMailStatus("");
+        setMailDialog("update");
+        return;
+      }
       if (data.blocked) {
         setMailStatus("כבר נרשמה שליחה היום. ניתן לשלוח שוב אחרי חצות.");
         return;
@@ -268,11 +278,31 @@ export function StudentFilesScreen({
       if (activeFolder === "folders") setActiveFolder(handwritingAccessAllowed ? "handwriting" : "audio");
       setMailMode(true);
       setMailSelected([]);
-      setMailAddress("");
-      setMailError("");
       setMailStatus("בחר את קובצי המקור שברצונך לשלוח.");
     } catch (reason) {
       setMailStatus(reason instanceof Error ? reason.message : "שירות השליחה אינו זמין.");
+    } finally {
+      setMailBusy(false);
+    }
+  }
+
+  async function saveMailAddress() {
+    setMailBusy(true);
+    setMailError("");
+    try {
+      const response = await fetch("/api/student-mail", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: mailAddress }),
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.email !== "string") throw new Error(result.error || "שמירת הכתובת נכשלה.");
+      setSavedMailAddress(result.email);
+      setMailAddress(result.email);
+      setMailDialog(null);
+      setMailStatus("כתובת המייל עודכנה.");
+    } catch (reason) {
+      setMailError(reason instanceof Error ? reason.message : "שמירת הכתובת נכשלה.");
     } finally {
       setMailBusy(false);
     }
@@ -290,7 +320,8 @@ export function StudentFilesScreen({
       const result = await response.json();
       if (!response.ok || !result.sent) throw new Error(result.error || "השליחה נכשלה.");
       setMailMode(false);
-      setMailDialog(false);
+      setMailDialog(null);
+      setSavedMailAddress(mailAddress.trim());
       setMailSelected([]);
       setMailStatus("הקבצים נשלחו למייל. אפשר לשלוח שוב אחרי חצות.");
     } catch (reason) {
@@ -451,18 +482,29 @@ export function StudentFilesScreen({
           <button type="button" disabled={mailBusy} onClick={() => void openMail()} className={studentToolClass}>
             <Mail className="size-4" aria-hidden="true" /> שלח למייל
           </button>
+          <button type="button" disabled={mailBusy} onClick={() => void openMail(true)} className={studentToolClass}>
+            <Mail className="size-4" aria-hidden="true" /> עדכון מייל
+          </button>
         </div>}
       </div>
 
-      {mailDialog && <ScanModal title="שליחת קבצים למייל" onClose={() => { if (!mailBusy) setMailDialog(false); }}>
-        <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); if (!mailBusy) void sendMail(); }}>
+      {mailDialog && <ScanModal title={mailDialog === "update" ? "עדכון מייל" : "שליחת קבצים למייל"}
+        onClose={() => { if (!mailBusy) setMailDialog(null); }}>
+        <form className="mt-4 space-y-3" onSubmit={event => {
+          event.preventDefault();
+          if (!mailBusy) void (mailDialog === "update" ? saveMailAddress() : sendMail());
+        }}>
           <label className="block">כתובת מייל
             <input type="email" name="email" dir="ltr" value={mailAddress} maxLength={254} required disabled={mailBusy}
+              readOnly={mailDialog === "send" && Boolean(savedMailAddress)}
               className="mt-2 block w-full rounded-lg border border-[#baa17a] bg-[#fff9ee] p-2 text-[#46331c]"
               onChange={event => setMailAddress(event.target.value)} />
           </label>
+          {mailDialog === "send" && !savedMailAddress && <p className="text-sm">הכתובת תישמר לשליחות הבאות.</p>}
           {mailError && <p role="alert" className="text-[#9b3026]">{mailError}</p>}
-          <button type="submit" disabled={mailBusy || !eligibleMailIds.length} className={studentToolClass}>{mailBusy ? "שולח…" : "שלח למייל"}</button>
+          <button type="submit" disabled={mailBusy || (mailDialog === "send" && !eligibleMailIds.length)} className={studentToolClass}>
+            {mailDialog === "update" ? mailBusy ? "שומר…" : "שמירת כתובת" : mailBusy ? "שולח…" : "שלח למייל"}
+          </button>
         </form>
       </ScanModal>}
 
@@ -488,7 +530,7 @@ export function StudentFilesScreen({
             {eligibleMailIds.length === mailFiles.length && mailFiles.length ? "בטל בחירה" : "בחר הכל"}
           </button>
           <button type="button" className={studentToolClass} disabled={!eligibleMailIds.length || mailBusy}
-            onClick={() => { setMailError(""); setMailDialog(true); }}>שלח למייל ({eligibleMailIds.length})</button>
+            onClick={() => { setMailError(""); setMailAddress(savedMailAddress); setMailDialog("send"); }}>שלח למייל ({eligibleMailIds.length})</button>
           <button type="button" className={studentToolClass} disabled={mailBusy}
             onClick={() => { setMailMode(false); setMailStatus("אפשר לשלוח קובצי מקור למייל פעם אחת ביום."); }}>חזרה למסמכים</button>
         </div>

@@ -7,6 +7,7 @@ let sent = 0;
 let lockTaken = false;
 let sendThrows = false;
 const rows = [];
+const properties = new Map();
 const sheet = {
   getLastRow: () => rows.length,
   setRightToLeft() { return this; },
@@ -36,7 +37,9 @@ const payload = {
   files: [{ name: "מקור.pdf", mime: "application/pdf", base64: "JVBERg==" }], logo: "bG9nbw==",
 };
 const context = vm.createContext({
-  PropertiesService: { getScriptProperties: () => ({}) },
+  PropertiesService: { getScriptProperties: () => ({
+    getProperty: key => properties.get(key), setProperty: (key, value) => properties.set(key, value),
+  }) },
   LockService: { getScriptLock: () => ({
     tryLock() { if (lockTaken) return false; lockTaken = true; return true; },
     releaseLock() { lockTaken = false; },
@@ -54,7 +57,8 @@ const context = vm.createContext({
       assert.equal(email, payload.email);
       assert.equal(subject, "כתבי דעת - שירות קבלת קבצים למייל");
       assert.match(options.htmlBody, /משה &lt;דוגמה&gt;/);
-      assert.match(options.htmlBody, /cid:kitveiLogo/);
+      assert.match(options.htmlBody, /text-align:right">בס״ד<br>/);
+      assert.match(options.htmlBody, /cid:kitveiLogo[^>]*><div[^>]*>ישיבת דעת אהרן<\/div>/);
       assert.equal(options.attachments[0].bytes.toString(), "%PDF");
       assert.equal(options.inlineImages.kitveiLogo.mime, "image/png");
       assert.equal(run("student-files-mail-send", payload).ok, false);
@@ -67,8 +71,16 @@ vm.runInContext(fs.readFileSync("apps-script/ToraDelia_Combined_Mail_Transcripti
 const run = (action, props) => context.doPost({ postData: { contents: JSON.stringify({ action, token: "test", ...props }) } });
 assert.equal(run("student-files-mail-status", { ...payload, token: "invalid" }).ok, false);
 assert.equal(run("student-files-mail-status", payload).blocked, false);
+assert.equal(run("student-files-mail-status", payload).email, "");
+assert.equal(run("student-files-mail-save", { ...payload, email: "invalid" }).ok, false);
+assert.equal(run("student-files-mail-save", { ...payload, token: "invalid" }).ok, false);
+const otherStudent = { studentId: "012345679", email: "other@example.test" };
+assert.equal(run("student-files-mail-save", otherStudent).email, otherStudent.email);
+assert.equal(run("student-files-mail-status", otherStudent).email, otherStudent.email);
+assert.equal(run("student-files-mail-status", payload).email, "");
 assert.equal(run("student-files-mail-send", { ...payload, email: "a@example.test,b@example.test" }).ok, false);
 assert.equal(run("student-files-mail-send", payload).sent, true);
+assert.equal(run("student-files-mail-status", payload).email, payload.email);
 assert.equal(run("student-files-mail-status", payload).blocked, true);
 assert.equal(run("student-files-mail-send", payload).ok, false);
 assert.equal(run("student-files-mail-status", { studentId: "012345679" }).blocked, false);
@@ -76,6 +88,7 @@ assert.equal(sent, 1);
 assert.equal(rows[1][6], "נשלח");
 day = "2026-12-27";
 assert.equal(run("student-files-mail-status", payload).blocked, false);
+assert.equal(run("student-files-mail-send", { ...payload, email: "outdated@example.test" }).ok, false);
 sendThrows = true;
 assert.equal(run("student-files-mail-send", payload).ok, false);
 assert.equal(rows[2][6], "נדרשת בדיקה");

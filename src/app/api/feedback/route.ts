@@ -32,7 +32,8 @@ export async function GET(req: Request) {
     if (query.get("view") === "count") return callFeedback("feedback-count");
     const page = Number(query.get("page") ?? 0);
     if (!Number.isSafeInteger(page) || page < 0) return error("מספר העמוד אינו תקין.", 400);
-    return callFeedback("feedback-list", { page, trash: query.get("view") === "trash" });
+    const view = query.get("view");
+    return callFeedback("feedback-list", { page, trash: view === "trash", readState: view === "read" || view === "unread" ? view : undefined });
   }
   const student = getFeedbackStudent(req);
   if (!student) return Response.json({ available: false, replies: [] });
