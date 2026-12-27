@@ -1,4 +1,4 @@
-const { BrowserWindow, dialog, powerMonitor, session } = require("electron");
+const { BrowserWindow, powerMonitor, session } = require("electron");
 
 const loginUrl = "https://hi-sichosi.com/login?next=%2Fmy";
 const allowedOrigin = new URL(loginUrl).origin;
@@ -24,7 +24,6 @@ async function openHiSichosi(parent, idleSeconds) {
     view.on("page-title-updated", event => event.preventDefault());
     view.once("ready-to-show", () => view.show());
     let expired = false;
-    let warning = false;
     const idleTimer = setInterval(() => {
       if (!view.isDestroyed() && powerMonitor.getSystemIdleTime() >= idleSeconds) {
         expired = true;
@@ -42,26 +41,13 @@ async function openHiSichosi(parent, idleSeconds) {
       const url = new URL(target);
       return url.origin === allowedOrigin && !url.username && !url.password;
     };
-    const showExternalNotice = () => {
-      if (warning || view.isDestroyed()) return;
-      warning = true;
-      void dialog.showMessageBox(view, {
-        message: "הקישור פותח אתר אחר.",
-        detail: "אפשר להיכנס באמצעות טופס הכניסה של היא שיחתי בתוך החלון הזה.",
-        buttons: ["אישור"],
-      }).catch(() => {}).finally(() => { warning = false; });
-    };
     const guard = (event, target) => {
-      if (!isAllowed(event.url ?? target)) {
-        event.preventDefault();
-        showExternalNotice();
-      }
+      if (!isAllowed(event.url ?? target)) event.preventDefault();
     };
     view.webContents.on("will-navigate", guard);
     view.webContents.on("will-redirect", guard);
     view.webContents.setWindowOpenHandler(({ url }) => {
       if (isAllowed(url)) void view.loadURL(url).catch(() => {});
-      else showExternalNotice();
       return { action: "deny" };
     });
 
