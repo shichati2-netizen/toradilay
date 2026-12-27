@@ -722,6 +722,10 @@ function processTranscriptionReplies() {
  * - action=emails/transcriptions/all/ping: תאימות לממשק ה-Web App הישן.
  */
 function doPost(e) {
+  if (e?.parameter?.action === 'nedarim-payment-confirm' &&
+      /^application\/x-www-form-urlencoded(?:;|$)/i.test(e.postData?.type || '')) {
+    return kdNedarimPaymentPage_(e.parameter, true);
+  }
   if (e?.parameter?.action === 'quota-overage-block-save' &&
       /^application\/x-www-form-urlencoded(?:;|$)/i.test(e.postData?.type || '')) {
     return kdScanOverageBlockPage_(e.parameter, true);
@@ -1214,6 +1218,7 @@ function handleLegacyWebAppAction_(actionValue) {
 function doGet(e) {
   const action = e && e.parameter ? String(e.parameter.action || '') : '';
   if (action === 'quota-overage-block') return kdScanOverageBlockPage_(e.parameter, false);
+  if (action === 'nedarim-payment') return kdNedarimPaymentPage_(e.parameter, false);
   if (action === 'quota-edit') return kdQuotaEditPage_(e.parameter, false);
   if (action !== 'status') {
     return handleLegacyWebAppAction_(action || 'ping');
