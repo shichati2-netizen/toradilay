@@ -7,6 +7,7 @@ vm.createContext(box);
 const sourceCode=require('node:fs').readFileSync('apps-script/Kitvei_Daat_Usage_Quotas.gs','utf8');
 vm.runInContext(sourceCode,box);
 box.kdQuotaPage_ = html => html;
+box.kdFlushAccountsJournal_ = () => {};
 const id='012345678';
 const names=new Map([[id,'תלמיד מדומה']]);
 const category='תשלום עבור סריקות - כתבי דעת (1.8 על כל 1000 תווים) התשלום בכפולות של 1.8';
@@ -23,7 +24,8 @@ let rows=[];
 const sheet={
   getLastRow:()=>rows.length+3,
   getRange(a,b,c,d){
-    if(typeof a==='string')return {getDisplayValue:()=>a==='B1'?mode:''};
+    if(typeof a==='string')return {getDisplayValue:()=>a==='B1'?mode:'',
+      setValue(value){if(a==='B1')mode=value}};
     return {getValues:()=>c!==undefined?rows.slice(a-4,a-4+c):[],
       getDisplayValue:()=>String(rows[a-4]?.[b-1]??''),
       setValue(v){rows[a-4][b-1]=v},
@@ -114,3 +116,31 @@ assert.equal(quotaRows.length,2);
 assert.equal(rows[creditRow-4][6],'זוכה');
 assert.deepEqual(journal,['nedarim:1003']);
 console.log('Passed: atomic quota-plus-transaction record and recovery from an interrupted credit.');
+
+box.isAuthorizedTranscriptionToken_ = token => token === 'authorized';
+box.transcriptionJsonOutput_ = value => value;
+box.kdQuotaMaster_ = () => master;
+box.kdNedarimLedger_ = () => sheet;
+box.kdNedarimCredit_ = (_p,_m,_l,row,_payment,units) => { rows[row-4][6]='זוכה'; rows[row-4][9]=units; return units; };
+const newPayment = { values: ['1004',...input.slice(1)] };
+source.push(newPayment);
+rows.push(['1004',new Date(),id,'מדומה',18,10,'ממתין לאישור','','','','']);
+const alerts=box.kdNedarimPendingAlerts_(p,master);
+assert.equal(alerts.length,1);
+assert.equal(alerts[0].cents,1800);
+assert.equal(alerts[0].units,10);
+const request={action:'quota-approve-nedarim',metric:'characters',creditsSupported:true,token:'authorized',
+  transaction:'1004',studentId:id,expectedCents:1800,confirm:true,units:9};
+assert.equal(box.kdQuotaAction_({...request,token:'bad'}).ok,false);
+assert.equal(box.kdQuotaAction_({...request,confirm:false}).ok,false);
+assert.equal(box.kdQuotaAction_({...request,expectedCents:1900}).ok,false);
+assert.equal(box.kdQuotaAction_(request).creditedUnits,9);
+assert.equal(box.kdQuotaAction_({...request,units:12}).creditedUnits,9);
+assert.equal(box.kdNedarimPendingAlerts_(p,master).length,0);
+console.log('Passed: authenticated management alerts and idempotent approval with edited units.');
+
+const modeRequest={...request,action:'quota-set-nedarim-mode',expectedMode:'אוטומטי',mode:'ידני'};
+assert.equal(box.kdQuotaAction_({...modeRequest,confirm:false}).ok,false);
+assert.equal(box.kdQuotaAction_(modeRequest).nedarimMode,'ידני');
+assert.equal(box.kdQuotaAction_(modeRequest).ok,false);
+console.log('Passed: explicit and concurrent-safe control of automatic mode.');

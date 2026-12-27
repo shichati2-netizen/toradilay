@@ -752,7 +752,7 @@ function doPost(e) {
   }
   if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients',
       'quota-alerts', 'quota-link-student', 'quota-reset-credits', 'quota-accounts-journal',
-      'quota-payment-alerts', 'quota-review-payment', 'quota-read-alert'].includes(body.action)) {
+      'quota-payment-alerts', 'quota-review-payment', 'quota-read-alert', 'quota-approve-nedarim', 'quota-set-nedarim-mode'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
   if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-count', 'feedback-answer', 'feedback-admin-seen', 'feedback-admin-bulk', 'feedback-send-notice'].includes(body.action)) {

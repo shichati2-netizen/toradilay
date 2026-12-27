@@ -47,7 +47,10 @@ export function GET(req: Request) {
     return adminRequest(req, "quota-accounts-journal", { month, offset });
   }
   if (params.get("view") === "payment-alerts") {
-    return adminRequest(req, "quota-payment-alerts", { countOnly: params.get("count") === "1" });
+    return adminRequest(req, "quota-payment-alerts", {
+      countOnly: params.get("count") === "1",
+      includeNedarim: !req.headers.has("x-station-pin"),
+    });
   }
   return adminRequest(req, params.get("view") === "alerts" ? "quota-alerts" : "quota-config");
 }
@@ -64,7 +67,30 @@ export async function PATCH(req: Request) {
     if (typeof body.alertId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.alertId)) {
       return Response.json({ error: "מזהה ההתראה אינו תקין." }, { status: 400 });
     }
-    return adminRequest(req, "quota-read-alert", { alertId: body.alertId, handled: body.handled === true });
+    return adminRequest(req, "quota-read-alert", {
+      alertId: body.alertId, handled: body.handled === true, includeNedarim: !req.headers.has("x-station-pin"),
+    });
+  }
+  if (body?.action === "set-nedarim-mode") {
+    const modes = ["ידני", "אוטומטי"];
+    if (body.confirm !== true || !modes.includes(body.mode) || !modes.includes(body.expectedMode)) {
+      return Response.json({ error: "מצב הזיכוי אינו תקין." }, { status: 400 });
+    }
+    return adminRequest(req, "quota-set-nedarim-mode", {
+      mode: body.mode, expectedMode: body.expectedMode, confirm: true,
+    });
+  }
+  if (body?.action === "approve-nedarim") {
+    if (body.confirm !== true || typeof body.transaction !== "string" || !/^[1-9]\d{0,19}$/.test(body.transaction) ||
+        typeof body.studentId !== "string" || !/^\d{9}$/.test(body.studentId) ||
+        !Number.isSafeInteger(body.expectedCents) || body.expectedCents < 1 ||
+        !Number.isSafeInteger(body.units) || body.units < 1 || body.units > 10_000_000) {
+      return Response.json({ error: "פרטי אישור התשלום אינם תקינים." }, { status: 400 });
+    }
+    return adminRequest(req, "quota-approve-nedarim", {
+      transaction: body.transaction, studentId: body.studentId, expectedCents: body.expectedCents,
+      units: body.units, confirm: true,
+    });
   }
   if (body?.action === "review-payment") {
     if (typeof body.id !== "string" || !/^5\d{3}-(0[1-9]|1[0-3]):\d{9}$/.test(body.id) ||

@@ -14,6 +14,12 @@ type Unlinked = QuotaAlerts["unlinked"][number];
 const alertKey = (row: Unlinked) => row.month + ":" + row.name;
 const isOpenAlert = (row: { unread?: boolean }) => row.unread !== false;
 
+type NedarimMode = "ידני" | "אוטומטי";
+type NedarimPayment = {
+  transaction: string; at: string; studentId: string; name: string; cents: number; units: number;
+};
+const shekels = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" });
+
 type PaymentDeclaration = { id: string; studentId: string; name: string; at: string; alertId?: string; unread?: boolean };
 
 export function StationAlertsTab({ pin, station, onAlertCount }: {
@@ -24,6 +30,12 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   const runSave = useBackgroundSettingsSave();
   const [alerts, setAlerts] = useState<QuotaAlerts | null>(null);
   const [payments, setPayments] = useState<PaymentDeclaration[] | null>(null);
+  const [nedarimPayments, setNedarimPayments] = useState<NedarimPayment[]>([]);
+  const [nedarimUnits, setNedarimUnits] = useState<Record<string, string>>({});
+  const [approvingNedarim, setApprovingNedarim] = useState("");
+  const [nedarimMode, setNedarimMode] = useState<NedarimMode | null>(null);
+  const [confirmAutomatic, setConfirmAutomatic] = useState(false);
+  const [savingNedarimMode, setSavingNedarimMode] = useState(false);
   const [handlingPayment, setHandlingPayment] = useState("");
   const [updatingBlock, setUpdatingBlock] = useState(false);
   const [markingRead, setMarkingRead] = useState<string | null>(null);
@@ -51,6 +63,10 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
         if (!response.ok) throw new Error(data.error || "טעינת הצהרות התשלום נכשלה.");
         if (!controller.signal.aborted) {
           setPayments((data.paymentDeclarations ?? []).filter(isOpenAlert));
+          if (!station) {
+            setNedarimPayments(data.nedarimPayments ?? []);
+            setNedarimMode(data.nedarimMode ?? null);
+          }
           onAlertCount(data.alertCount ?? data.count ?? 0);
         }
       } catch (error) {
@@ -120,6 +136,59 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
       <button type="button" className={buttonClass} disabled={Boolean(markingRead)}
         onClick={() => void markAlertRead(id)}>קראתי</button>
     ) : null;
+  }
+
+  async function saveNedarimMode(mode: NedarimMode) {
+    if (!nedarimMode || mode === nedarimMode || savingNedarimMode) return;
+    setSavingNedarimMode(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/usage-quotas", {
+        method: "PATCH",
+        headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set-nedarim-mode", mode, expectedMode: nedarimMode, confirm: true }),
+      });
+      const result = await response.json();
+      if (!response.ok || result.nedarimMode !== mode) throw new Error(result.error || "עדכון מצב הזיכוי נכשל.");
+      setNedarimMode(mode);
+      setConfirmAutomatic(false);
+      setNotice(mode === "אוטומטי" ? "זיכוי אוטומטי הופעל לתשלומים חדשים." : "תשלומים חדשים ימתינו לאישור.");
+      refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "עדכון מצב הזיכוי נכשל.");
+    } finally {
+      setSavingNedarimMode(false);
+    }
+  }
+
+  async function approveNedarim(payment: NedarimPayment) {
+    const units = Number(nedarimUnits[payment.transaction] ?? payment.units);
+    if (!Number.isSafeInteger(units) || units < 1 || units > 10_000_000) return;
+    setApprovingNedarim(payment.transaction);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/usage-quotas", {
+        method: "PATCH",
+        headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "approve-nedarim", transaction: payment.transaction, studentId: payment.studentId,
+          expectedCents: payment.cents, units, confirm: true,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !Number.isSafeInteger(result.creditedUnits) || result.creditedUnits < 1) {
+        throw new Error(result.error || "זיכוי התשלום לא הושלם.");
+      }
+      setNedarimPayments(current => current.filter(row => row.transaction !== payment.transaction));
+      setNotice(`${format.format(result.creditedUnits)} יחידות נוספו למכסה של ${payment.name}.`);
+      refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "זיכוי התשלום לא הושלם.");
+    } finally {
+      setApprovingNedarim("");
+    }
   }
 
   async function reviewPayment(payment: PaymentDeclaration, block: boolean) {
@@ -203,6 +272,54 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
       </div>
       {error && <p role="alert" className="text-red-300">{error}</p>}
       {notice && <p role="status" className="text-emerald-300">{notice}</p>}
+      {!station && (nedarimMode || nedarimPayments.length > 0) && (
+        <SectionCard title="תשלומי נדרים פלוס" icon={<Bell className="h-4 w-4 text-gold-400" />}>
+          {nedarimMode && <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span>מצב זיכוי: {nedarimMode}</span>
+            {nedarimMode === "ידני" && !confirmAutomatic && <button type="button" className={buttonClass}
+              disabled={savingNedarimMode} onClick={() => setConfirmAutomatic(true)}>הפעל זיכוי אוטומטי</button>}
+            {nedarimMode === "אוטומטי" && <button type="button" className={buttonClass}
+              disabled={savingNedarimMode} onClick={() => void saveNedarimMode("ידני")}>חזור לאישור ידני</button>}
+          </div>}
+          {confirmAutomatic && nedarimMode === "ידני" && <div role="group" aria-label="אישור הפעלת זיכוי אוטומטי" className="mb-3 space-y-2">
+            <p>תשלומים תקינים חדשים יזוכו אוטומטית. תשלומים שכבר ממתינים ימשיכו להמתין לאישור.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={buttonClass} disabled={savingNedarimMode}
+                onClick={() => void saveNedarimMode("אוטומטי")}>אשר זיכוי אוטומטי</button>
+              <button type="button" className={buttonClass} disabled={savingNedarimMode}
+                onClick={() => setConfirmAutomatic(false)}>ביטול</button>
+            </div>
+          </div>}
+          {nedarimPayments.length === 0 && <p>אין תשלומי נדרים שממתינים לאישור.</p>}
+          <ul className="divide-y divide-white/10">
+            {nedarimPayments.map(payment => (
+              <li key={payment.transaction} className="py-3">
+                <form className="flex flex-wrap items-end justify-between gap-3" onSubmit={event => {
+                  event.preventDefault();
+                  if (!approvingNedarim) void approveNedarim(payment);
+                }}>
+                  <div>
+                    <p className="font-bold">{payment.name} <bdi>{payment.studentId}</bdi></p>
+                    <p>{shekels.format(payment.cents / 100)} · {format.format(payment.units)} יחידות לפי התשלום</p>
+                  </div>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="grid gap-1">
+                      <span>יחידות להוספה</span>
+                      <input type="number" min="1" max="10000000" step="1" required dir="ltr"
+                        className={inputClass + " w-28"} disabled={Boolean(approvingNedarim)}
+                        value={nedarimUnits[payment.transaction] ?? String(payment.units)}
+                        onChange={event => setNedarimUnits(current => ({ ...current, [payment.transaction]: event.target.value }))} />
+                    </label>
+                    <button type="submit" className={buttonClass} disabled={Boolean(approvingNedarim)}>
+                      {approvingNedarim === payment.transaction ? "מאשר…" : "אשר והוסף"}
+                    </button>
+                  </div>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
       {alerts?.enabled && (
         <SectionCard title="שימוש שטרם שויך" icon={<Link2 className="h-4 w-4 text-sky-300" />}>
           {!alerts.unlinked.length && <p>אין שורות שימוש שממתינות לשיוך.</p>}
