@@ -1672,7 +1672,7 @@ function kdFeedbackNoticeSummary_(entry) {
     '', '', '', '', '', 'notice-summary', entry[12]];
 }
 
-function kdFoldFeedbackNotice_(sheet, summaryRow, count) {
+function kdFoldFeedbackNotice_(sheet, summaryRow, count, appended = false) {
   const first = summaryRow + 1;
   const depth = sheet.getRowGroupDepth(first);
   let group = depth ? sheet.getRowGroup(first, depth) : null;
@@ -1680,8 +1680,10 @@ function kdFoldFeedbackNotice_(sheet, summaryRow, count) {
     const range = group.getRange();
     if (range.getRow() !== first || range.getNumRows() !== count) return false;
   } else {
-    for (let row = first + 1; row < first + count; row++) {
-      if (sheet.getRowGroupDepth(row)) return false;
+    if (!appended) {
+      for (let row = first + 1; row < first + count; row++) {
+        if (sheet.getRowGroupDepth(row)) return false;
+      }
     }
     sheet.getRange(first, 1, count).shiftRowGroupDepth(1);
     group = sheet.getRowGroup(first, 1);
@@ -1834,7 +1836,7 @@ function kdStudentFeedback_(body) {
         if (missingRows > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missingRows);
         sheet.getRange(rowCount + 1, 1, output.length, KD_FEEDBACK_COLUMNS.length).setNumberFormat('@').setValues(output);
         if (grouped) {
-          try { kdFoldFeedbackNotice_(sheet, rowCount + 1, rows.length); }
+          try { kdFoldFeedbackNotice_(sheet, rowCount + 1, rows.length, true); }
           catch (failure) { console.error('Management notices could not be folded.', failure.name || 'Error'); }
         }
         SpreadsheetApp.flush();
