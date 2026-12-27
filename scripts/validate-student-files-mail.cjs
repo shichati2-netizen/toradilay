@@ -46,22 +46,26 @@ const context = vm.createContext({
   }) },
   SpreadsheetApp: { flush() {} },
   Utilities: {
+    getUuid: () => "11111111-1111-4111-8111-111111111111",
     formatDate: (date, zone) => { assert.equal(zone, "Asia/Jerusalem"); return day; },
     base64Decode: value => Buffer.from(value, "base64"),
     newBlob: (bytes, mime, name) => ({ bytes, mime, getName: () => name }),
   },
   GmailApp: {
-    sendEmail(email, subject, plain, options) {
-      if (sendThrows) throw new Error("unknown mail transport result");
-      sent++;
-      assert.equal(email, payload.email);
-      assert.equal(subject, "כתבי דעת - שירות קבלת קבצים למייל");
-      assert.match(options.htmlBody, /משה &lt;דוגמה&gt;/);
-      assert.match(options.htmlBody, /text-align:right">בס״ד<br>/);
-      assert.match(options.htmlBody, /cid:kitveiLogo[^>]*><div[^>]*>ישיבת דעת אהרן<\/div>/);
-      assert.equal(options.attachments[0].bytes.toString(), "%PDF");
-      assert.equal(options.inlineImages.kitveiLogo.mime, "image/png");
-      assert.equal(run("student-files-mail-send", payload).ok, false);
+    createDraft(email, subject, plain, options) {
+      return { send() {
+        if (sendThrows) throw new Error("unknown mail transport result");
+        sent++;
+        assert.equal(email, payload.email);
+        assert.equal(subject, "כתבי דעת - שירות קבלת קבצים למייל");
+        assert.match(options.htmlBody, /משה &lt;דוגמה&gt;/);
+        assert.match(options.htmlBody, /text-align:right">בס״ד<br>/);
+        assert.match(options.htmlBody, /cid:kitveiLogo[^>]*><div[^>]*>ישיבת דעת אהרן<\/div>/);
+        assert.equal(options.attachments[0].bytes.toString(), "%PDF");
+        assert.equal(options.inlineImages.kitveiLogo.mime, "image/png");
+        assert.equal(run("student-files-mail-send", payload).ok, false);
+        return { getId: () => 'gmail-sent-message', getDate: () => new Date() };
+      } };
     },
   },
   kdQuotaMaster_: () => master,
@@ -85,6 +89,17 @@ assert.equal(run("student-files-mail-status", payload).blocked, true);
 assert.equal(run("student-files-mail-send", payload).ok, false);
 assert.equal(run("student-files-mail-status", { studentId: "012345679" }).blocked, false);
 assert.equal(sent, 1);
+const tracker = JSON.parse(properties.get("KD_MAIL_DELIVERY_11111111-1111-4111-8111-111111111111"));
+assert.equal(tracker.gmailId, "gmail-sent-message");
+assert.equal(tracker.studentId, payload.studentId);
+assert.equal(tracker.email, payload.email);
+const report = [
+  "Content-Type: message/delivery-status", "", "Original-Message-ID: <sent@example.test>", "",
+  "Final-Recipient: rfc822; student@example.test", "Action: failed", "Status: 5.1.1",
+].join("\r\n");
+assert(context.kdMailBadAddressReport_(report).ids.has("sent@example.test"));
+assert(context.kdMailBadAddressReport_(report).recipients.has(payload.email));
+assert.equal(context.kdMailBadAddressReport_(report.replace("5.1.1", "5.2.2")), null);
 assert.equal(rows[1][6], "נשלח");
 day = "2026-12-27";
 assert.equal(run("student-files-mail-status", payload).blocked, false);
