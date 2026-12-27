@@ -1835,7 +1835,7 @@ function kdStudentFeedback_(body) {
         const at = new Date().toISOString();
         const rows = [...recipients].map(([id, name]) => [Utilities.getUuid(), at, id, kdFeedbackCell_(name),
           kdFeedbackCell_(subject), '', kdFeedbackCell_(message), at, '', at, '', 'notice', dispatchId]);
-        const grouped = body.all === true && rows.length > 1;
+        const grouped = body.all === true;
         const output = grouped ? [kdFeedbackNoticeSummary_(rows[0]), ...rows] : rows;
         const missingRows = rowCount + output.length - sheet.getMaxRows();
         if (missingRows > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missingRows);
@@ -1850,9 +1850,20 @@ function kdStudentFeedback_(body) {
       const studentId = String(body.studentId || '');
       if (!['feedback-answer', 'feedback-admin-seen'].includes(body.action) && !/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
       if (body.action === 'feedback-replies') {
-        const replies = rowCount > 1 ? read(2, rowCount - 1).map(record)
+        const rows = rowCount > 1 ? read(2, rowCount - 1).map(record) : [];
+        const broadcasts = new Set();
+        const dispatched = new Set();
+        for (const row of rows) {
+          if (!row.dispatchId) continue;
+          if (row.kind === 'notice-summary' || (row.kind === 'notice' && dispatched.has(row.dispatchId))) {
+            broadcasts.add(row.dispatchId);
+          }
+          if (row.kind === 'notice') dispatched.add(row.dispatchId);
+        }
+        const replies = rows
           .filter(row => row.studentId === studentId && row.reply && !row.seenAt && (body.onlyNotices !== true || row.kind === 'notice'))
-          .map(({ id, subject, reply, replyAt, kind }) => ({ id, subject, reply, replyAt, kind })) : [];
+          .map(({ id, subject, reply, replyAt, kind, dispatchId }) =>
+            ({ id, subject, reply, replyAt, kind, broadcast: kind === 'notice' && broadcasts.has(dispatchId) }));
         return send({ available: true, replies });
       }
       const id = String(body.id || '');

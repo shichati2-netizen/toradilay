@@ -5,7 +5,7 @@ import { CheckCircle2, MessageSquare, X } from "lucide-react";
 
 const field = "block w-full min-w-0 rounded-xl border border-[#c4aa83] bg-[#fffdf8] px-4 py-3 text-base text-[#382613] outline-none focus-visible:border-[#8d6122] focus-visible:ring-2 focus-visible:ring-[#d6ae65]";
 const action = "inline-flex min-h-11 max-w-full items-center justify-center whitespace-normal break-words rounded-lg border border-[#916429] bg-[#ddba76] px-5 py-2.5 text-center text-sm font-bold leading-snug text-[#35210f] hover:bg-[#ebca90] disabled:opacity-50";
-export type FeedbackReply = { id: string; subject: string; reply: string; replyAt: string; kind?: string };
+export type FeedbackReply = { id: string; subject: string; reply: string; replyAt: string; kind?: string; broadcast?: boolean };
 
 function FeedbackDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -74,24 +74,92 @@ export function StudentFeedbackForm({ onClose }: { onClose: () => void }) {
   </FeedbackDialog>;
 }
 
-export function StudentFeedbackReplies({ replies, onRead, onClose }: {
-  replies: FeedbackReply[]; onRead: (id: string) => void; onClose: () => void;
+function FeedbackMessage({ message }: { message: FeedbackReply }) {
+  const date = new Date(message.replyAt);
+  const when = Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem" }).format(date) : "";
+  return <div className="rounded-xl border border-[#d9c09a] bg-[#fffdf8]">
+    <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#ead9be] px-4 py-3">
+      <h3 className="min-w-0 break-words text-base font-extrabold">{message.subject}</h3>
+      {when && <time className="text-xs text-[#735735]" dateTime={message.replyAt}>{when}</time>}
+    </header>
+    <p className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-4 py-4 text-base leading-relaxed">{message.reply}</p>
+  </div>;
+}
+
+export function StudentFeedbackInbox({ replies, onRead, onClose }: {
+  replies: FeedbackReply[]; onRead: (id: string) => Promise<void>; onClose: () => void;
 }) {
-  const current = replies[0];
-  const replyDate = new Date(current.replyAt);
-  const when = Number.isFinite(replyDate.getTime())
-    ? new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem" }).format(replyDate) : "";
-  return <FeedbackDialog title={current.kind === "notice" ? "הודעה ממערכת כתבי דעת" : "מענה לפנייתך"} onClose={onClose}>
-    <div className="rounded-xl border border-[#d9c09a] bg-[#fffdf8]">
-      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#ead9be] px-4 py-3">
-        <h3 className="min-w-0 break-words text-base font-extrabold">{current.subject}</h3>
-        {when && <time className="text-xs text-[#735735]" dateTime={current.replyAt}>{when}</time>}
-      </header>
-      <p className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-4 py-4 text-base leading-relaxed">{current.reply}</p>
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [showSubjects, setShowSubjects] = useState(false);
+  const [opened, setOpened] = useState<FeedbackReply | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const broadcast = replies.find(message => message.broadcast === true && !skipped.includes(message.id));
+  const personal = replies.filter(message => message.broadcast !== true);
+
+  async function read(message: FeedbackReply) {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onRead(message.id);
+      if (message.broadcast && !replies.some(other => other.id !== message.id && !skipped.includes(other.id))) onClose();
+    } catch {
+      setError("אישור הקריאה לא נשמר. אפשר לנסות שוב.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function skipBroadcast(message: FeedbackReply) {
+    if (saving) return;
+    setError("");
+    setSkipped(current => [...current, message.id]);
+    if (!replies.some(other => other.id !== message.id && !skipped.includes(other.id))) onClose();
+  }
+
+  function openPersonal(message: FeedbackReply) {
+    setOpened(message);
+    void read(message);
+  }
+
+  function closePersonal() {
+    if (saving) return;
+    setError("");
+    setOpened(null);
+    if (!personal.length) onClose();
+    else setShowSubjects(true);
+  }
+
+  if (broadcast) return <FeedbackDialog title="הודעה ממערכת כתבי דעת" onClose={() => skipBroadcast(broadcast)}>
+    <FeedbackMessage message={broadcast} />
+    {error && <p className="mt-3 text-sm text-[#932f24]" role="alert">{error}</p>}
+    <button className={action + " mt-4"} type="button" disabled={saving} onClick={() => void read(broadcast)}>
+      {saving ? "שומר…" : "קראתי"}
+    </button>
+  </FeedbackDialog>;
+
+  if (opened) return <FeedbackDialog title={opened.kind === "notice" ? "הודעה אישית" : "מענה לפנייתך"} onClose={closePersonal}>
+    <FeedbackMessage message={opened} />
+    {error && <p className="mt-3 text-sm text-[#932f24]" role="alert">{error}</p>}
+    <div className="mt-4 flex flex-wrap gap-2">
+      {error && <button className={action} type="button" disabled={saving} onClick={() => void read(opened)}>נסה שוב</button>}
+      <button className={action} type="button" disabled={saving} onClick={closePersonal}>
+        {saving ? "שומר…" : personal.length ? "חזור לרשימת ההודעות" : "סגור"}
+      </button>
     </div>
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-      <button className={action} type="button" onClick={() => onRead(current.id)}>קראתי</button>
-      {replies.length > 1 && <span className="text-sm text-[#735735]">יש עוד {replies.length - 1} הודעות שמחכות לך.</span>}
-    </div>
+  </FeedbackDialog>;
+
+  if (!personal.length) return null;
+  return <FeedbackDialog title={personal.length === 1 ? "יש לך הודעה חדשה" : `יש לך ${personal.length} הודעות חדשות`} onClose={onClose}>
+    {showSubjects ? <ul className="divide-y divide-[#dac6a8] rounded-xl border border-[#dac6a8] bg-[#fffdf8]">
+      {personal.map(message => <li key={message.id}>
+        <button type="button" className="block w-full break-words px-4 py-3 text-start font-bold hover:bg-[#f7ecd7] focus-visible:outline-2 focus-visible:outline-[#8d6122]"
+          onClick={() => openPersonal(message)}>{message.subject}</button>
+      </li>)}
+    </ul> : <button type="button" className={action} onClick={() => personal.length === 1 ? openPersonal(personal[0]) : setShowSubjects(true)}>
+      {personal.length === 1 ? "קרא את ההודעה" : "קרא את ההודעות"}
+    </button>}
   </FeedbackDialog>;
 }

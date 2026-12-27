@@ -34,7 +34,7 @@ import { PathLabel } from "./PathLabel";
 import { HandwritingAssociationDialog } from "./HandwritingAssociationDialog";
 import { RegistrationModal } from "./RegistrationModal";
 import { StudentFilesScreen } from "./StudentFilesScreen";
-import { StudentFeedbackForm, StudentFeedbackReplies, type FeedbackReply } from "./StudentTools";
+import { StudentFeedbackForm, StudentFeedbackInbox, type FeedbackReply } from "./StudentTools";
 import { StudentTour } from "./StationTour";
 import { ScannerPageReview } from "./ScannerPageReview";
 import { scanPracticePages } from "@/lib/client/scan-practice";
@@ -1307,11 +1307,9 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
         )}
 
         {view === "student-files" && !handwritingAssociationOpen && !adminOpen && (
-          showFeedbackReplies && feedbackReplies.length > 0 ? (
-            <StudentFeedbackReplies replies={feedbackReplies} onClose={() => setShowFeedbackReplies(false)}
-              onRead={id => {
-                setShowFeedbackReplies(false);
-                setFeedbackReplies(current => current.filter(reply => reply.id !== id));
+          showFeedbackReplies ? (
+            <StudentFeedbackInbox replies={feedbackReplies} onClose={() => setShowFeedbackReplies(false)}
+              onRead={async id => {
                 const session = scanSession.current;
                 const acknowledge = async () => {
                   const response = await fetch("/api/feedback", {
@@ -1321,12 +1319,13 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
                   });
                   if (!response.ok) throw new Error("אישור הקריאה לא נשמר");
                 };
-                void acknowledge().catch(async () => {
+                try {
+                  await acknowledge();
+                } catch {
                   if (session !== scanSession.current) return;
-                  await acknowledge().catch(() => {
-                    if (session === scanSession.current) addToast({ type: "error", title: "אישור הקריאה לא נשמר", message: "המענה יוצג שוב בכניסה הבאה." });
-                  });
-                });
+                  await acknowledge();
+                }
+                if (session === scanSession.current) setFeedbackReplies(current => current.filter(reply => reply.id !== id));
               }} />
           ) : tour ? (
             <StudentTour key={tour} introduction={tour === "offer"} handwriting={handwritingAccessAllowed} onScan={() => {
@@ -1341,7 +1340,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
           ) : feedbackOpen ? <StudentFeedbackForm onClose={() => setFeedbackOpen(false)} /> : null
         )}
 
-        {scanOverageMonth && !tour && !practice && !feedbackOpen && !(showFeedbackReplies && feedbackReplies.length) && !handwritingAssociationOpen && (
+        {scanOverageMonth && !tour && !practice && !feedbackOpen && !showFeedbackReplies && !handwritingAssociationOpen && (
           <ScanOverageDialog
             key={studentId + ":" + scanOverageMonth}
             studentId={studentId}
