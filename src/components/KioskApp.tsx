@@ -182,6 +182,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const [studentName, setStudentName] = useState("");
   const [refreshingDocuments, setRefreshingDocuments] = useState(false);
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
+  const [hiSichosi, setHiSichosi] = useState(false);
   const [scanBlocked, setScanBlocked] = useState(false);
   const [scanOverageMonth, setScanOverageMonth] = useState<string | null>(null);
   const showScanOverage = useCallback((month: string) => setScanOverageMonth(month), []);
@@ -343,6 +344,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
         const folderForScreen = audioResult?.folder ?? { id: "student:" + id, name: displayName };
         setAudioAccessAllowed(canOpenAudio);
         setHandwritingAccessAllowed(canOpenHandwriting);
+        setHiSichosi(access.hiSichosiAllowed === true);
         setScanBlocked(access.scanBlocked === true);
         setPhoneUploadEnabled(access.phoneUploadEnabled === true);
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
@@ -437,7 +439,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     setTranscriptionKind("audio");
   }, []);
 
-  const checkScanAccess = useCallback(async (quiet = false) => {
+  const checkScanAccess = useCallback(async (quiet = false, forProofread = false) => {
     const session = scanSession.current;
     const access = await fetchTranscriptionAccess(studentId);
     if (session !== scanSession.current) return false;
@@ -445,8 +447,9 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
       if (!quiet) addToast({ type: "error", title: "לא ניתן להתחיל סריקה", message: access.error || "לא ניתן לאמת הרשאת סריקה." });
       return false;
     }
+    setHiSichosi(access.hiSichosiAllowed === true);
     setScanBlocked(access.scanBlocked === true);
-    if (access.scanBlocked) return false;
+    if (access.scanBlocked || (forProofread && access.hiSichosiAllowed === true)) return false;
     if (quiet || access.hiSichosiAllowed === true) return true;
     try {
       const response = await fetch("/api/usage-quotas", {
@@ -560,7 +563,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   }, [scannerFiles, studentId, submittingScan]);
 
   const handleProofreadScan = useCallback(async () => {
-    if (!config.scannerProofreadEnabled || scanBlocked || !(await checkScanAccess())) return;
+    if (!config.scannerProofreadEnabled || scanBlocked || hiSichosi || !(await checkScanAccess(false, true))) return;
     setHandwritingLoading(true);
     setHandwritingError(null);
     try {
@@ -589,7 +592,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     } finally {
       setHandwritingLoading(false);
     }
-  }, [addToast, config.scannerProofreadEnabled, studentId, scanBlocked, checkScanAccess]);
+  }, [addToast, config.scannerProofreadEnabled, studentId, scanBlocked, hiSichosi, checkScanAccess]);
 
   const handleRefreshDocuments = useCallback(async () => {
     if (refreshingDocuments) return;
@@ -1180,11 +1183,12 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
                     onTour={config.studentTourEnabled ? () => setTour("start") : undefined}
                     onFeedback={config.studentFeedbackEnabled ? () => setFeedbackOpen(true) : undefined}
                     newScanEnabled={!scanBlocked && config.scannerNewEnabled}
-                    proofreadScanEnabled={!scanBlocked && config.scannerProofreadEnabled}
+                    hiSichosi={hiSichosi}
+                    proofreadScanEnabled={!hiSichosi && !scanBlocked && config.scannerProofreadEnabled}
                     scannerFiles={scannerFiles}
                     scannerMode={scannerMode}
                     onCloseScanner={handleCloseScanner}
-                    onScanMore={async () => { if (!scanBlocked && await checkScanAccess()) setScannerDialogOpen(true); }}
+                    onScanMore={async () => { if (!scanBlocked && await checkScanAccess(false, scannerMode === "proofread")) setScannerDialogOpen(true); }}
                     onSubmitScan={sendScan}
                     onSubmitProofread={handleSubmitProofread}
                     scanSubmitError={scanSubmitError}

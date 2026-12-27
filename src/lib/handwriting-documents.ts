@@ -55,10 +55,11 @@ type HandwritingDocument = {
   ambiguous?: boolean;
 };
 
-export function groupHandwritingDocuments(files: TranscriptionDriveFile[]) {
+export function groupHandwritingDocuments(files: TranscriptionDriveFile[], { includeProofreadVersions = true } = {}) {
   const groups = new Map<string, Array<{ file: TranscriptionDriveFile; version: ReturnType<typeof describeVersion> }>>();
   for (const file of files) {
     const version = describeVersion(file.name);
+    if (!includeProofreadVersions && (version.kind === "corrected" || version.kind === "proofread-sheet" || version.kind === "proofread")) continue;
     const key = version.title.normalize("NFKC").replace(/\s+/g, " ").toLocaleLowerCase("he");
     const items = groups.get(key);
     if (items) items.push({ file, version });

@@ -94,6 +94,7 @@ export async function POST(req: Request) {
     const mapping = await getStudentMappingForLogin(studentId, true);
     if (mapping?.blocked) return rejectSubmission("חשבונך נחסם. לשחרור אנא פנה לאחראי.", 403);
     const hiSichosi = config.hiSichosiModelEnabled && mapping?.hiSichosiAllowed === true;
+    if (hiSichosi && isProofread) return rejectSubmission("סריקת הגהה אינה זמינה במסלול היא שיחתי.", 403);
     const recipient = hiSichosi ? config.transcriptionHiSichosiEmail : standardRecipient;
     if (hiSichosi && getFeedbackStudent(req)?.studentId !== studentId) {
       return rejectSubmission("יש להיכנס מחדש לחשבון הרשום לפני שליחת הסריקה.", 401);
@@ -137,7 +138,8 @@ export async function POST(req: Request) {
 
     phase = "prepare-pdf";
     const mergedPdf = await PDFDocument.create();
-    if (!isProofread) await appendScanFormPage(mergedPdf, { studentName: fullName, studentId, documentName });
+    const includeScanForm = !isProofread && !hiSichosi;
+    if (includeScanForm) await appendScanFormPage(mergedPdf, { studentName: fullName, studentId, documentName });
     let totalBytes = 0;
     const scannedImageIds = new Set<string>();
     const sourcePdfs = new Map<string, PDFDocument>();
@@ -196,7 +198,7 @@ export async function POST(req: Request) {
         pages.forEach((page) => mergedPdf.addPage(page));
       }
     }
-    const billablePageCount = mergedPdf.getPageCount() - (isProofread ? 0 : 1);
+    const billablePageCount = mergedPdf.getPageCount() - (includeScanForm ? 1 : 0);
     if (billablePageCount < 1) throw new Error("קובצי הסריקה לא מכילים עמודים.");
     mergedPdf.setTitle(documentName);
     mergedPdf.setAuthor(fullName);

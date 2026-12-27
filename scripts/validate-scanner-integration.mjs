@@ -17,12 +17,12 @@ function contains(source, pattern, message) {
   assert.match(source, pattern, message);
 }
 
-// Initial scans add the form; proofreading scans must not.
-contains(route, /if\s*\(!isProofread\)\s*await appendScanFormPage/, "Initial scan form must be omitted for proofreading");
+// Only initial Kitvei Daat scans add a form page.
+contains(route, /const includeScanForm = !isProofread && !hiSichosi;\s*if \(includeScanForm\) await appendScanFormPage/, "Only initial Kitvei Daat scans add the form");
+contains(route, /mergedPdf\.getPageCount\(\) - \(includeScanForm \? 1 : 0\)/, "A scan without a form keeps its full page count");
+contains(route, /if \(hiSichosi && isProofread\) return rejectSubmission/, "Hi Sichosi rejects proofreading submissions");
 contains(route, /purpose:\s*isProofread\s*\?\s*["']proofread["']\s*:\s*["']initial["']/, "Scan purpose must be explicit");
 contains(route, /targetFileId:\s*isProofread\s*\?\s*proofreadTargetFileId\s*:\s*undefined/, "Proofreading target ID must be recorded");
-contains(route, /targetFileName:\s*isProofread\s*\?\s*documentName\s*:\s*undefined/, "Proofreading target name must be recorded");
-
 contains(route, /targetFileName:\s*documentName/, "Initial and proofread scans must retain the stable document base name");
 
 // Local request tracking must retain the metadata until result correlation is implemented.
@@ -46,6 +46,19 @@ const groupedScan = groups.find(({ title }) => title === "דוח הגהה 4");
 assert.equal(groupedScan?.activeFile.id, "proof10");
 assert.equal(groupedScan?.proofreadPdf?.id, "proof10");
 assert.equal(groupedScan?.wordFile?.id, "word");
+const hiSichosiDocuments = groupHandwritingDocuments([
+  file("word", "מחברת - תמלול ראשוני.docx", word),
+  file("corrected", "מחברת - דף מוגה גרסה 2.docx", word),
+  file("proof", "מחברת - דף הגהה 2.pdf", pdf),
+  file("legacy", "מחברת - הגהה 1.pdf", pdf),
+  file("proofOnly", "ספר - דף הגהה 1.pdf", pdf),
+  file("unrelated", "כללי הגהה במסמכים.pdf", pdf),
+], { includeProofreadVersions: false });
+assert.equal(hiSichosiDocuments.length, 2);
+const hiSichosiDocument = hiSichosiDocuments.find(({ title }) => title === "מחברת");
+assert.equal(hiSichosiDocument?.activeFile.id, "word");
+assert.equal(hiSichosiDocument?.regularFile?.id, "word");
+assert.equal(hiSichosiDocument?.proofreadPdf, undefined);
 assert.equal(groups.find(({ title }) => title === "כללי הגהה במסמכים")?.activeVersion, "other");
 assert.equal(groupHandwritingDocuments([file("scan", "מסמך - סריקה.pdf", pdf)]).length, 0);
 assert.equal(groupHandwritingDocuments([

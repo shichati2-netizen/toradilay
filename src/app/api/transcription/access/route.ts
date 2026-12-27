@@ -53,7 +53,7 @@ export async function POST(req: Request) {
       mappedStudentName,
       mappingChecked,
       scanBlocked,
-      hiSichosiAllowed: handwritingAllowed && !scanBlocked && config.hiSichosiModelEnabled && hiSichosiAllowed,
+      hiSichosiAllowed: handwritingAllowed && config.hiSichosiModelEnabled && hiSichosiAllowed,
       audioAllowed,
       phoneUploadEnabled: audioAllowed && config.transcriptionPhoneUploadEnabled,
       handwritingConfigured,
