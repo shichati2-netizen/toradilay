@@ -511,6 +511,7 @@ export interface TranscriptionAccess {
   mappedStudentName?: string;
   mappingChecked?: boolean;
   scanBlocked?: boolean;
+  hiSichosiAllowed?: boolean;
   error?: string;
   audioAllowed?: boolean;
   phoneUploadEnabled?: boolean;

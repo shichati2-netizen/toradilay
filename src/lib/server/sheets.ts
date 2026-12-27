@@ -855,6 +855,7 @@ export function validateRegistration(
 
 const HANDWRITING_MAPPING_TAB = "מיפוי תמלול כתב יד";
 const HANDWRITING_ACCESS_HEADER = "חסימת כניסה";
+const HI_SICHOSI_ACCESS_HEADER = "בחירת מודל היא שיחתי";
 const HANDWRITING_MAPPING_HEADERS = ["תעודת זהות", "שם מלא", HANDWRITING_ACCESS_HEADER];
 const SHEETS_DATA_CACHE_TTL_MS = 45_000;
 
@@ -913,7 +914,7 @@ async function loadHandwritingMappingSnapshot({ fresh = false } = {}): Promise<{
       });
     }
 
-    const range = sheetRange(HANDWRITING_MAPPING_TAB, "A1:C");
+    const range = sheetRange(HANDWRITING_MAPPING_TAB, "A1:D");
     const data = await sheetsRequest<{ values?: unknown[][] }>(
       target,
       "/values/" + encodeURIComponent(range),
@@ -955,11 +956,12 @@ async function loadHandwritingMappingSnapshot({ fresh = false } = {}): Promise<{
   }
 }
 
-function mappingStudent(row: unknown[], hasAccessColumn: boolean): RegisteredStudent {
+function mappingStudent(row: unknown[], hasAccessColumn: boolean, hasModelColumn: boolean): RegisteredStudent {
   return {
     id: cleanIdCell(row[0]),
     fullName: String(row[1] ?? "").trim(),
     blocked: hasAccessColumn && (row[2] === true || ["TRUE", "חסום"].includes(String(row[2] ?? "").trim().toUpperCase())),
+    hiSichosiAllowed: hasModelColumn && (row[3] === true || ["TRUE", "כן"].includes(String(row[3] ?? "").trim().toUpperCase())),
   };
 }
 
@@ -967,10 +969,15 @@ function mappingHasAccessColumn(rows: unknown[][]) {
   return String(rows[0]?.[2] ?? "").trim() === HANDWRITING_ACCESS_HEADER;
 }
 
+function mappingHasModelColumn(rows: unknown[][]) {
+  return String(rows[0]?.[3] ?? "").trim() === HI_SICHOSI_ACCESS_HEADER;
+}
+
 export async function listRegisteredStudents(): Promise<RegisteredStudent[]> {
   const { snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });
   const hasAccessColumn = mappingHasAccessColumn(snapshot.rows);
-  return snapshot.rows.slice(1).map((row) => mappingStudent(row, hasAccessColumn))
+  const hasModelColumn = mappingHasModelColumn(snapshot.rows);
+  return snapshot.rows.slice(1).map((row) => mappingStudent(row, hasAccessColumn, hasModelColumn))
     .filter(({ id }) => /^\d{9}$/.test(id))
     .sort((a, b) => a.fullName.localeCompare(b.fullName, "he") || a.id.localeCompare(b.id));
 }
@@ -979,12 +986,17 @@ export async function getStudentMappingForLogin(studentId: string, required: boo
   if (!required && !(await resolveTarget({ webhookUrl: "" }))) return null;
   const { snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });
   const hasAccessColumn = mappingHasAccessColumn(snapshot.rows);
+  const hasModelColumn = mappingHasModelColumn(snapshot.rows);
   let match: RegisteredStudent | null = null;
   for (const row of snapshot.rows.slice(1)) {
-    const student = mappingStudent(row, hasAccessColumn);
+    const student = mappingStudent(row, hasAccessColumn, hasModelColumn);
     if (student.id !== studentId) continue;
     if (student.blocked) return student;
-    if (!match || (!match.fullName && student.fullName)) match = student;
+    if (!match || (!match.fullName && student.fullName)) {
+      match = match ? { ...student, hiSichosiAllowed: false } : student;
+    } else {
+      match.hiSichosiAllowed = false;
+    }
   }
   return match;
 }
@@ -1013,16 +1025,20 @@ export function deleteRegisteredStudent(previous: RegisteredStudent) {
   return serializeMappingWrite(async () => {
     const { key, snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });
     const hasAccessColumn = mappingHasAccessColumn(snapshot.rows);
+    const hasModelColumn = mappingHasModelColumn(snapshot.rows);
     const matches = snapshot.rows.slice(1).map((row, index) => ({
-      student: mappingStudent(row, hasAccessColumn), line: index + 2,
+      student: mappingStudent(row, hasAccessColumn, hasModelColumn), line: index + 2,
     })).filter(({ student }) => student.id === previous.id);
     if (matches.length !== 1 || matches[0].student.fullName !== previous.fullName ||
-        matches[0].student.blocked !== previous.blocked) {
+        matches[0].student.blocked !== previous.blocked ||
+        (previous.hiSichosiAllowed !== undefined && matches[0].student.hiSichosiAllowed !== previous.hiSichosiAllowed)) {
       return { error: "הרשומה השתנתה או מופיעה יותר מפעם אחת. רענן את הרשימה." };
     }
     const { line } = matches[0];
     const range = sheetRange(HANDWRITING_MAPPING_TAB, `A${line}:${hasAccessColumn ? "C" : "B"}${line}`);
-    await sheetsRequest(snapshot.target, "/values/" + encodeURIComponent(range) + ":clear", { method: "POST", body: "{}" });
+    const ranges = [range];
+    if (hasModelColumn) ranges.push(sheetRange(HANDWRITING_MAPPING_TAB, `D${line}`));
+    await sheetsRequest(snapshot.target, "/values:batchClear", { method: "POST", body: JSON.stringify({ ranges }) });
     handwritingMappingCache.delete(key);
     return { success: true };
   });
@@ -1033,9 +1049,11 @@ export function editRegisteredStudent(previous: RegisteredStudent, student: Regi
     const { key, snapshot } = await loadHandwritingMappingSnapshot({ fresh: true });
     const { rows, target } = snapshot;
     const hasAccessColumn = mappingHasAccessColumn(rows);
-    const indexed = rows.slice(1).map((row, index) => ({ entry: mappingStudent(row, hasAccessColumn), line: index + 2 }));
+    const hasModelColumn = mappingHasModelColumn(rows);
+    const indexed = rows.slice(1).map((row, index) => ({ entry: mappingStudent(row, hasAccessColumn, hasModelColumn), line: index + 2 }));
     const matches = indexed.filter(({ entry }) => entry.id === previous.id);
-    if (matches.length !== 1 || matches[0].entry.fullName !== previous.fullName || matches[0].entry.blocked !== previous.blocked) {
+    if (matches.length !== 1 || matches[0].entry.fullName !== previous.fullName || matches[0].entry.blocked !== previous.blocked ||
+        (previous.hiSichosiAllowed !== undefined && matches[0].entry.hiSichosiAllowed !== previous.hiSichosiAllowed)) {
       return { error: "הרשומה השתנתה או מופיעה יותר מפעם אחת. רענן את הרשימה ובדוק את השיוך." };
     }
     const { line } = matches[0];
@@ -1050,12 +1068,21 @@ export function editRegisteredStudent(previous: RegisteredStudent, student: Regi
     const range = sheetRange(HANDWRITING_MAPPING_TAB, `A${line}:C${line}`);
     const data = [{ range, values: [[student.id, student.fullName, student.blocked ? "חסום" : ""]] }];
     if (!hasAccessColumn) data.push({ range: sheetRange(HANDWRITING_MAPPING_TAB, "C1"), values: [[HANDWRITING_ACCESS_HEADER]] });
+    if (!hasModelColumn && student.hiSichosiAllowed === true) {
+      if (rows.some(row => String(row[3] ?? "").trim())) {
+        return { error: "עמודה ד׳ בלשונית המיפוי תפוסה. יש לפנות למנהל הגיליון." };
+      }
+      data.push({ range: sheetRange(HANDWRITING_MAPPING_TAB, "D1"), values: [[HI_SICHOSI_ACCESS_HEADER]] });
+    }
+    if (student.hiSichosiAllowed === true || (hasModelColumn && student.hiSichosiAllowed === false)) {
+      data.push({ range: sheetRange(HANDWRITING_MAPPING_TAB, `D${line}`), values: [[student.hiSichosiAllowed ? "כן" : ""]] });
+    }
     await sheetsRequest(target, "/values:batchUpdate", {
       method: "POST",
       body: JSON.stringify({ valueInputOption: "RAW", data }),
     });
     handwritingMappingCache.delete(key);
-    return { student };
+    return { student: { ...student, hiSichosiAllowed: student.hiSichosiAllowed ?? matches[0].entry.hiSichosiAllowed } };
   });
 }
 

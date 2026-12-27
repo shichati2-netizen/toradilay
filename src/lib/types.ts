@@ -55,6 +55,7 @@ export interface KioskConfig {
   showPersonalCodeLookup: boolean;
   studentTourEnabled: boolean;
   studentFeedbackEnabled: boolean;
+  hiSichosiModelEnabled: boolean;
   /** צבע הרקע הראשי של העמדה בפורמט HEX */
   backgroundColor: string;
   autoLogoutSeconds: number;
@@ -289,6 +290,7 @@ export interface RegisteredStudent {
   id: string;
   fullName: string;
   blocked: boolean;
+  hiSichosiAllowed?: boolean;
 }
 
 export interface StatsResponse {

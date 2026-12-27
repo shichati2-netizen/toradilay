@@ -14,11 +14,13 @@ export async function POST(req: Request) {
     let feedbackName: string | null = null;
     let mappingChecked = false;
     let scanBlocked = false;
+    let hiSichosiAllowed = false;
     if (valid) {
       try {
         const mapping = await getStudentMappingForLogin(studentId, config.studentLoginRestricted);
         mappingChecked = true;
         scanBlocked = mapping?.blocked === true;
+        hiSichosiAllowed = mapping?.hiSichosiAllowed === true;
         const name = parseHandwritingMappingName(mapping?.fullName);
         if (config.studentLoginRestricted && !name) {
           return Response.json({
@@ -51,6 +53,7 @@ export async function POST(req: Request) {
       mappedStudentName,
       mappingChecked,
       scanBlocked,
+      hiSichosiAllowed: handwritingAllowed && !scanBlocked && config.hiSichosiModelEnabled && hiSichosiAllowed,
       audioAllowed,
       phoneUploadEnabled: audioAllowed && config.transcriptionPhoneUploadEnabled,
       handwritingConfigured,

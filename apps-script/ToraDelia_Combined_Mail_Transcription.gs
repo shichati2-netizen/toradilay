@@ -1624,7 +1624,7 @@ function kdStationManagement_(body) {
       }
       const safeKeys = {
         kiosk: ['rootFolderId', 'rootFolderName', 'targetFolderName', 'fallbackDriveCount', 'autoDetectRemovableDrive',
-          'limitToDEOnly', 'studentLoginRestricted', 'spreadsheetId', 'personalCodeSpreadsheetId', 'studentTourEnabled', 'studentFeedbackEnabled'],
+          'limitToDEOnly', 'studentLoginRestricted', 'spreadsheetId', 'personalCodeSpreadsheetId', 'studentTourEnabled', 'studentFeedbackEnabled', 'hiSichosiModelEnabled'],
         transcription: ['enabled', 'phoneUploadEnabled', 'audioFolderHidden', 'audioAccessRestricted', 'audioAllowedStudentIds',
           'handwritingAccessRestricted', 'handwritingAllowedStudentIds', 'allowedStudentIds', 'audioModelOneEmail',
           'audioModelTwoEmail', 'handwritingModelOneEmail', 'handwritingModelTwoEmail', 'audioModelOneReplyEmail',

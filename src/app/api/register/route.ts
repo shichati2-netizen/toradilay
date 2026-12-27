@@ -47,10 +47,11 @@ export async function GET(req: Request) {
 
 function readStudent(input: unknown, previous = false): RegisteredStudent | null {
   if (!input || typeof input !== "object") return null;
-  const { id, fullName, blocked } = input as Partial<RegisteredStudent>;
+  const { id, fullName, blocked, hiSichosiAllowed } = input as Partial<RegisteredStudent>;
   const name = previous && typeof fullName === "string" ? fullName.trim().slice(0, 500) : parseHandwritingMappingName(fullName);
   if (typeof id !== "string" || !/^\d{9}$/.test(id) || name === null || typeof blocked !== "boolean") return null;
-  return { id, fullName: name, blocked };
+  if (hiSichosiAllowed !== undefined && typeof hiSichosiAllowed !== "boolean") return null;
+  return { id, fullName: name, blocked, hiSichosiAllowed };
 }
 
 export async function PATCH(req: Request) {

@@ -4,7 +4,7 @@ export const sharedKioskKeys = [
   "rootFolderId", "rootFolderName",
   "targetFolderName",
   "fallbackDriveCount", "autoDetectRemovableDrive", "limitToDEOnly", "studentLoginRestricted",
-  "spreadsheetId", "personalCodeSpreadsheetId", "studentTourEnabled", "studentFeedbackEnabled",
+  "spreadsheetId", "personalCodeSpreadsheetId", "studentTourEnabled", "studentFeedbackEnabled", "hiSichosiModelEnabled",
 ] as const satisfies (keyof KioskConfig)[];
 
 export const sharedTranscriptionKeys = [

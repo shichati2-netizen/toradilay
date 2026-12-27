@@ -183,6 +183,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const [refreshingDocuments, setRefreshingDocuments] = useState(false);
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
   const [scanBlocked, setScanBlocked] = useState(false);
+  const [hiSichosiAllowed, setHiSichosiAllowed] = useState(false);
   const [scanOverageMonth, setScanOverageMonth] = useState<string | null>(null);
   const showScanOverage = useCallback((month: string) => setScanOverageMonth(month), []);
   const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
@@ -344,6 +345,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
         setAudioAccessAllowed(canOpenAudio);
         setHandwritingAccessAllowed(canOpenHandwriting);
         setScanBlocked(access.scanBlocked === true);
+        setHiSichosiAllowed(access.hiSichosiAllowed === true);
         setPhoneUploadEnabled(access.phoneUploadEnabled === true);
         setPendingTranscriptions(requests.filter((item) => item.status === "pending").length);
         setHandwritingFiles(handwritingFiles);
@@ -441,6 +443,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     const session = scanSession.current;
     const access = await fetchTranscriptionAccess(studentId);
     if (session !== scanSession.current) return false;
+    setHiSichosiAllowed(access.hiSichosiAllowed === true);
     if (!access.allowed || !access.handwritingAllowed) {
       if (!quiet) addToast({ type: "error", title: "לא ניתן להתחיל סריקה", message: access.error || "לא ניתן לאמת הרשאת סריקה." });
       return false;
@@ -1169,6 +1172,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
                     phoneUploadEnabled={phoneUploadEnabled}
                     onOpenHandwriting={handleOpenHandwriting}
                     onScanNew={handleStartScannerIntake}
+                    hiSichosiAllowed={config.hiSichosiModelEnabled && hiSichosiAllowed}
                     scanPracticeMenu={practice === "menu"}
                     onPracticeScan={moveToPracticeScanner}
                     onPracticeMenuClose={closePracticeMenu}

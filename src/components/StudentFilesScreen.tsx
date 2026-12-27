@@ -71,6 +71,7 @@ export function StudentFilesScreen({
   phoneUploadEnabled,
   onOpenHandwriting,
   onScanNew,
+  hiSichosiAllowed,
   scanPracticeMenu = false,
   onPracticeScan,
   onPracticeMenuClose,
@@ -130,6 +131,7 @@ export function StudentFilesScreen({
   phoneUploadEnabled: boolean;
   onOpenHandwriting: () => void;
   onScanNew: () => void;
+  hiSichosiAllowed: boolean;
   scanPracticeMenu?: boolean;
   onPracticeScan?: () => void;
   onPracticeMenuClose?: () => void;
@@ -174,15 +176,20 @@ export function StudentFilesScreen({
   handwritingCopyingId: string | null;
   handwritingCopiedIds: Set<string>;
 }) {
-  const [moreOptions, setMoreOptions] = useState(false);
+  const [moreOptionsAnchor, setMoreOptionsAnchor] = useState<HTMLButtonElement | null>(null);
+  const closeMoreOptions = useCallback(() => setMoreOptionsAnchor(null), []);
+  const [chooseModel, setChooseModel] = useState(false);
+  const [openingHiSichosi, setOpeningHiSichosi] = useState(false);
+  const [modelError, setModelError] = useState("");
   const [mailMode, setMailMode] = useState(false);
   const [mailSelected, setMailSelected] = useState<string[]>([]);
   const [mailAddress, setMailAddress] = useState("");
-  const [mailDialog, setMailDialog] = useState<"send" | "update" | null>(null);
+  const [mailDialog, setMailDialog] = useState<"availability" | "send" | "update" | null>(null);
+  const [mailBlocked, setMailBlocked] = useState(false);
   const [savedMailAddress, setSavedMailAddress] = useState("");
   const [mailBusy, setMailBusy] = useState(false);
   const [mailError, setMailError] = useState("");
-  const [mailStatus, setMailStatus] = useState("אפשר לשלוח קובצי מקור למייל פעם אחת ביום.");
+  const [mailStatus, setMailStatus] = useState("");
   const [proofreadPrint, setProofreadPrint] = useState<TranscriptionDriveFile | null>(null);
   const [characterCounts, setCharacterCounts] = useState<Record<string, number>>({});
   const [quotaRefreshRevision, setQuotaRefreshRevision] = useState(0);
@@ -219,7 +226,7 @@ export function StudentFilesScreen({
   const backRef = useRef(onBack);
 
   useEffect(() => {
-    busyRef.current = busy || mailBusy;
+    busyRef.current = busy || mailBusy || openingHiSichosi;
     backRef.current = onBack;
   });
 
@@ -255,7 +262,7 @@ export function StudentFilesScreen({
   const eligibleMailIds = mailSelected.filter(id => mailFiles.some(file => file.id === id));
 
   async function openMail(updateAddress = false) {
-    setMoreOptions(false);
+    closeMoreOptions();
     setMailBusy(true);
     setMailStatus(updateAddress ? "טוען את כתובת המייל…" : "בודק אם ניתן לשלוח קבצים היום…");
     try {
@@ -271,18 +278,36 @@ export function StudentFilesScreen({
         setMailDialog("update");
         return;
       }
-      if (data.blocked) {
-        setMailStatus("כבר נרשמה שליחה היום. ניתן לשלוח שוב אחרי חצות.");
-        return;
-      }
-      if (activeFolder === "folders") setActiveFolder(handwritingAccessAllowed ? "handwriting" : "audio");
-      setMailMode(true);
-      setMailSelected([]);
-      setMailStatus("בחר את קובצי המקור שברצונך לשלוח.");
+      setMailBlocked(data.blocked === true);
+      setMailStatus("");
+      setMailDialog("availability");
     } catch (reason) {
       setMailStatus(reason instanceof Error ? reason.message : "שירות השליחה אינו זמין.");
     } finally {
       setMailBusy(false);
+    }
+  }
+
+  function selectMailFiles() {
+    if (activeFolder === "folders") setActiveFolder(handwritingAccessAllowed ? "handwriting" : "audio");
+    setMailMode(true);
+    setMailSelected([]);
+    setMailDialog(null);
+    setMailStatus("בחר את קובצי המקור שברצונך לשלוח.");
+  }
+
+  async function openHiSichosi() {
+    setOpeningHiSichosi(true);
+    setModelError("");
+    try {
+      const result = await window.toradeliaDesktop?.openHiSichosi?.();
+      if (!result?.opened) throw new Error(result?.error || "לא ניתן לפתוח את היא שיחתי בעמדה זו.");
+      setChooseModel(false);
+      if (result.expired) onBack();
+    } catch (error) {
+      setModelError(error instanceof Error ? error.message : "פתיחת היא שיחתי נכשלה.");
+    } finally {
+      setOpeningHiSichosi(false);
     }
   }
 
@@ -436,6 +461,7 @@ export function StudentFilesScreen({
               <FxButton variant="navy" disabled={!newScanEnabled && !scanPracticeMenu} onClick={() => {
                 closeActionMenu();
                 if (scanPracticeMenu) onPracticeScan?.();
+                else if (hiSichosiAllowed) { setModelError(""); setChooseModel(true); }
                 else onScanNew();
               }} className={choiceClass + (scanPracticeMenu ? " ring-2 ring-amber-400" : "")}>
                 <FileText className="h-6 w-6 text-emerald-300" /><span>סריקה חדשה</span>
@@ -469,14 +495,16 @@ export function StudentFilesScreen({
 
       <div className="-mt-2 flex flex-wrap items-center justify-between gap-2">
         <p role="status" className="text-sm text-[#6e5032]">{mailStatus}</p>
-        <button type="button" className={studentToolClass} data-tour-target="more-options" aria-expanded={moreOptions} onClick={() => setMoreOptions(!moreOptions)}>
+        <button type="button" className={studentToolClass} data-tour-target="more-options"
+          aria-haspopup="dialog" aria-expanded={Boolean(moreOptionsAnchor)}
+          onClick={event => setMoreOptionsAnchor(moreOptionsAnchor ? null : event.currentTarget)}>
           <Ellipsis className="size-4" aria-hidden="true" /> אפשרויות נוספות
         </button>
-        {moreOptions && <div className="flex w-full flex-wrap justify-end gap-2">
-          {onTour && <button type="button" data-tour-target="tour" onClick={() => { setMoreOptions(false); onTour(); }} className={studentToolClass}>
+        {moreOptionsAnchor && <AnchoredChoices list anchor={moreOptionsAnchor} label="אפשרויות נוספות" onClose={closeMoreOptions}>
+          {onTour && <button type="button" data-tour-target="tour" onClick={() => { closeMoreOptions(); onTour(); }} className={studentToolClass}>
             <Compass className="size-4" aria-hidden="true" /> סייר
           </button>}
-          {onFeedback && <button type="button" data-tour-target="feedback" onClick={() => { setMoreOptions(false); onFeedback(); }} className={studentToolClass}>
+          {onFeedback && <button type="button" data-tour-target="feedback" onClick={() => { closeMoreOptions(); onFeedback(); }} className={studentToolClass}>
             <MessageSquare className="size-4" aria-hidden="true" /> שליחת פנייה
           </button>}
           <button type="button" disabled={mailBusy} onClick={() => void openMail()} className={studentToolClass}>
@@ -485,10 +513,25 @@ export function StudentFilesScreen({
           <button type="button" disabled={mailBusy} onClick={() => void openMail(true)} className={studentToolClass}>
             <Mail className="size-4" aria-hidden="true" /> עדכון מייל
           </button>
-        </div>}
+        </AnchoredChoices>}
       </div>
 
-      {mailDialog && <ScanModal title={mailDialog === "update" ? "עדכון מייל" : "שליחת קבצים למייל"}
+      {chooseModel && hiSichosiAllowed && !scanBlocked && <ScanModal title="בחר מודל תמלול" onClose={() => { if (!openingHiSichosi) setChooseModel(false); }}>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <FxButton variant="navy" disabled={openingHiSichosi} onClick={() => { setChooseModel(false); onScanNew(); }}>כתבי דעת</FxButton>
+          <FxButton variant="navy" disabled={openingHiSichosi} onClick={() => void openHiSichosi()}>
+            {openingHiSichosi ? "פותח…" : "היא שיחתי"}
+          </FxButton>
+        </div>
+        {modelError && <p role="alert" className="mt-3 text-red-200">{modelError}</p>}
+      </ScanModal>}
+      {mailDialog === "availability" && <ScanModal title="שליחת הקבצים למייל" onClose={() => setMailDialog(null)}>
+        <p className="my-4">{mailBlocked ? "כבר נרשמה שליחה היום. ניתן לשלוח שוב אחרי חצות." : "אפשר לשלוח קבצים למייל פעם אחת ביום."}</p>
+        <button type="button" className={studentToolClass} onClick={mailBlocked ? () => setMailDialog(null) : selectMailFiles}>
+          {mailBlocked ? "הבנתי" : "המשך לבחירת קבצים"}
+        </button>
+      </ScanModal>}
+      {(mailDialog === "send" || mailDialog === "update") && <ScanModal title={mailDialog === "update" ? "עדכון מייל" : "שליחת קבצים למייל"}
         onClose={() => { if (!mailBusy) setMailDialog(null); }}>
         <form className="mt-4 space-y-3" onSubmit={event => {
           event.preventDefault();
@@ -532,7 +575,7 @@ export function StudentFilesScreen({
           <button type="button" className={studentToolClass} disabled={!eligibleMailIds.length || mailBusy}
             onClick={() => { setMailError(""); setMailAddress(savedMailAddress); setMailDialog("send"); }}>שליחת הקבצים למייל ({eligibleMailIds.length})</button>
           <button type="button" className={studentToolClass} disabled={mailBusy}
-            onClick={() => { setMailMode(false); setMailStatus("אפשר לשלוח קובצי מקור למייל פעם אחת ביום."); }}>חזרה למסמכים</button>
+            onClick={() => { setMailMode(false); setMailStatus(""); }}>חזרה למסמכים</button>
         </div>
       </section> : activeFolder === "folders" ? (
         <div className="grid grid-cols-1 gap-5 pb-4 sm:grid-cols-2">

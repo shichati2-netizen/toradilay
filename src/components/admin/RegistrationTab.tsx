@@ -161,7 +161,7 @@ export function RegistrationTab({
           <div className="overflow-x-auto rounded-xl border border-white/10">
             <table className="w-full min-w-[28rem] text-right text-sm">
               <thead className="bg-white/[0.07] text-gold-200">
-                <tr>{["שם מלא", "תעודת זהות", "שליחת סריקות והגהות", "פעולות"].map((label) =>
+                <tr>{["שם מלא", "תעודת זהות", "שליחת סריקות והגהות", "היא שיחתי", "פעולות"].map((label) =>
                   <th scope="col" key={label} className="px-3 py-2.5">{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-white/10 text-slate-100">
@@ -172,6 +172,7 @@ export function RegistrationTab({
                     <td className="px-3 py-2.5">
                       <span className={student.blocked ? "text-red-300" : "text-emerald-300"}>{student.blocked ? "השליחה חסומה" : "מותרת"}</span>
                     </td>
+                    <td className="px-3 py-2.5">{student.hiSichosiAllowed ? "מאושר" : "כבוי"}</td>
                     <td className="space-x-3 space-x-reverse px-3 py-2.5">
                       <button type="button" className="font-bold text-sky-200 hover:underline"
                         onClick={() => { setEditing({ previous: student, student }); setDeleting(null); setError(""); setMessage(""); }}>עריכה</button>
@@ -184,7 +185,7 @@ export function RegistrationTab({
                     </td>
                   </tr>
                 ))}
-                {!visibleStudents.length && <tr><td colSpan={4} className="px-3 py-4 text-slate-400">אין תלמידים להצגה.</td></tr>}
+                {!visibleStudents.length && <tr><td colSpan={5} className="px-3 py-4 text-slate-400">אין תלמידים להצגה.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -215,6 +216,11 @@ export function RegistrationTab({
                   onChange={(event) => setEditing({ ...editing, student: { ...editing.student, id: event.target.value.replace(/\D/g, "") } })} />
               </Field>
             </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={editing.student.hiSichosiAllowed === true}
+                onChange={event => setEditing({ ...editing, student: { ...editing.student, hiSichosiAllowed: event.target.checked } })} />
+              אפשר לבחור במודל היא שיחתי
+            </label>
             <div className="flex gap-3 text-sm">
               <button type="submit" className="rounded-lg bg-gold-400/15 px-3 py-2 font-bold text-gold-100">שמור פרטים</button>
               <button type="button" className="px-3 py-2 text-slate-300" onClick={() => setEditing(null)}>ביטול</button>

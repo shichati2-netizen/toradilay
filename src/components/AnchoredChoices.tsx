@@ -3,11 +3,12 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-export function AnchoredChoices({ anchor, label, onClose, children }: {
+export function AnchoredChoices({ anchor, label, onClose, children, list = false }: {
   anchor: HTMLButtonElement;
   label: string;
   onClose: () => void;
   children: ReactNode;
+  list?: boolean;
 }) {
   const popup = useRef<HTMLDivElement>(null);
 
@@ -44,7 +45,7 @@ export function AnchoredChoices({ anchor, label, onClose, children }: {
   return createPortal(
     <div ref={popup} popover="auto" role="dialog" aria-label={label} dir="rtl"
       className="fixed inset-auto m-0 w-[calc(100%_-_1rem)] max-w-72 rounded-2xl border border-white/15 bg-slate-950 p-2.5 text-white shadow-2xl">
-      <div className="grid grid-cols-2 gap-2.5">{children}</div>
+      <div className={list ? "grid grid-cols-1 gap-1.5" : "grid grid-cols-2 gap-2.5"}>{children}</div>
     </div>,
     document.body,
   );
