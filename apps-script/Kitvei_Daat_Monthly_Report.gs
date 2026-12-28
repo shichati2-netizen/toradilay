@@ -42,6 +42,46 @@ function prepareKitveiDaatMonthlyReport() {
   }
 }
 
+function sendKitveiDaatMonthlyReportTest() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const master = kdQuotaMaster_(props);
+    const preferences = kdMonthlyReportPreferences_(master);
+    if (!preferences?.recipients.length) throw new Error('אין נמענים מוגדרים לדוח.');
+    if (MailApp.getRemainingDailyQuota() < preferences.recipients.length) {
+      throw new Error('מכסת המיילים אינה מספיקה למשלוח הניסיון.');
+    }
+    const form = kdOpenMonthlyReportForm_(props);
+    kdMonthlyReportFormReaders_(form, preferences.recipients);
+    if (!form.isAcceptingResponses()) throw new Error('טופס תיקון הדוח אינו פתוח למענה.');
+
+    const settings = kdQuotaConfig_(props);
+    const month = kdCurrentMonth_();
+    const limits = kdQuotaOverrides_(props, master, settings, month);
+    const budget = kdMonthlyBudgetRows_(master, settings, month, limits, preferences.rate);
+    const report = kdMonthlyReportSource_(props, master, settings, month, budget);
+    const now = new Date();
+    report.notes.unshift('משלוח ניסיון. נתוני החודש נכון ל־' +
+      Utilities.formatDate(now, 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm') + '.');
+    const expires = now.getTime() + KD_MONTHLY_REPORT_EDIT_MS;
+    const pdf = kdMonthlyReportPdf_(report, 0);
+    let sent = 0;
+    for (const recipient of preferences.recipients) {
+      const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+      const record = { recipient, report, revision: 0, expires, test: true };
+      const message = kdMonthlyReportMessage_(form, record, token, pdf);
+      props.setProperty(KD_MONTHLY_REPORT_EDIT + token, JSON.stringify(record));
+      MailApp.sendEmail(message);
+      console.log('דוחות ניסיון שנשלחו: ' + ++sent);
+    }
+    console.log(JSON.stringify({ sent, attachment: pdf.getName(), bytes: pdf.getBytes().length }));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function kdRecordMonthlyReportVisit_(body) {
   if (!isAuthorizedTranscriptionToken_(body.token) || !/^\d{9}$/.test(body.studentId || '')) {
     return transcriptionJsonOutput_({ ok: false, error: 'פרטי הכניסה אינם תקינים.' });
@@ -313,7 +353,7 @@ function kdMonthlyReportFormat_(value, decimals) {
   return Number(value).toFixed(decimals).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
 }
 
-function kdMonthlyReportMessage_(form, record, token) {
+function kdMonthlyReportMessage_(form, record, token, pdf) {
   const report = record.report;
   const fields = kdMonthlyReportFormFields_();
   const values = { ...report, code: token + ':' + record.revision, notes: report.notes.join('\n') };
@@ -329,7 +369,8 @@ function kdMonthlyReportMessage_(form, record, token) {
       item.asTextItem().createResponse(text));
   }
   const url = response.toPrefilledUrl();
-  const subject = 'כתבי דעת — דוח חודשי ' + report.monthLabel + (record.revision ? ' (מתוקן)' : '');
+  const subject = 'כתבי דעת — דוח חודשי ' + report.monthLabel + (record.revision ? ' (מתוקן)' : '') +
+    (record.test ? ' — ניסיון' : '');
   const intro = record.revision ? 'מצורף הדוח החודשי המתוקן.' : 'מצורף הדוח החודשי בפורמט PDF.';
   const escape = kdQuotaHtml_;
   const htmlBody = '<div dir="rtl" lang="he" style="font:16px Arial;color:#342113;max-width:600px">' +
@@ -338,7 +379,7 @@ function kdMonthlyReportMessage_(form, record, token) {
     escape(url) + '">עריכת נתוני הדוח</a></p></div>';
   return { to: record.recipient, subject: subject,
     body: [subject, intro, 'עריכת נתוני הדוח — ' + url].join('\n'),
-    htmlBody: htmlBody, name: 'כתבי דעת', attachments: [kdMonthlyReportPdf_(report, record.revision)] };
+    htmlBody: htmlBody, name: 'כתבי דעת', attachments: [pdf || kdMonthlyReportPdf_(report, record.revision)] };
 }
 
 // The original app logo resized for print and embedded to render without network access.
