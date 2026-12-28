@@ -4,6 +4,8 @@ const vm = require("node:vm");
 
 const sent = [];
 let serial = 0;
+let localDate = "2027-01-08";
+let hour = 15;
 const stored = new Map();
 const props = {
   getProperty: key => stored.get(key) ?? null,
@@ -17,19 +19,25 @@ const box = vm.createContext({
   LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
   ScriptApp: { getService: () => ({ getUrl: () => "https://example.test/exec" }) },
   MailApp: { sendEmail: message => sent.push(message), getRemainingDailyQuota: () => 1 },
-  Utilities: { getUuid: () => (++serial).toString(16).padStart(32, "0"), formatDate: () => "08" },
+  Utilities: { getUuid: () => (++serial).toString(16).padStart(32, "0"), formatDate: (_date, _zone, format) => format === "H" ? String(hour) : format === "HH:mm" ? "15:00" : localDate },
 });
 for (const file of ["ToraDelia_Combined_Mail_Transcription.gs", "Kitvei_Daat_Usage_Quotas.gs", "Kitvei_Daat_Monthly_Report.gs"]) {
   vm.runInContext(fs.readFileSync("apps-script/" + file, "utf8"), box);
 }
 
-assert.equal(box.kdMonthlyReportPrevious_("5787-01"), "5786-13");
-assert.equal(box.kdMonthlyReportPrevious_("5787-07"), "5787-06");
-assert.equal(box.kdMonthlyReportPrevious_("5787-08"), "5787-07");
-assert.equal(box.kdMonthlyReportPrevious_("5786-07"), "5786-05");
-assert.equal(box.kdMonthlyReportPrevious_("5784-07"), "5784-06");
-
 const month = "5787-04";
+const day29 = Array.from({ length: 31 }, (_, index) => "2027-01-" + String(index + 1).padStart(2, "0"))
+  .find(day => { localDate = day; return box.kdMonthlyReportIsDue_(month, new Date()); });
+assert.ok(day29);
+localDate = day29;
+hour = 14;
+assert.equal(box.kdMonthlyReportIsDue_(month, new Date()), false);
+hour = 15;
+assert.equal(box.kdMonthlyReportIsDue_(month, new Date()), true);
+localDate = new Date(Date.parse(day29) + 86400000).toISOString().slice(0, 10);
+assert.equal(box.kdMonthlyReportIsDue_(month, new Date()), false);
+localDate = day29;
+
 const budget = [[month, "*", 10000, 1.8], [month, "000000001", 10000], [month, "000000002", 14000], [month, "000000003", 10000]];
 const usage = [{ id: "000000001", pages: 6 }, { id: "000000001", pages: 4 },
   { id: "000000002", pages: 12 }, { id: "", pages: 2 }];
@@ -62,7 +70,7 @@ box.kdQuotaMaster_ = () => ({});
 const recipients = ["manager@example.test", "quota@example.test"];
 box.kdMonthlyReportPreferences_ = () => ({ recipients, rate: 1.8 });
 box.kdMonthlySaveBudget_ = () => budget;
-box.kdMonthlyReportSource_ = () => report;
+box.kdMonthlyReportSource_ = () => ({ ...report, notes: [] });
 const schema = box.kdMonthlyReportFormFields_();
 const readers = new Set(["former@example.test"]);
 const form = {
@@ -86,8 +94,8 @@ const form = {
 box.kdOpenMonthlyReportForm_ = () => form;
 props.setProperty("KD_MONTHLY_REPORT_FORM_ID", form.getId());
 props.setProperty("KD_MONTHLY_REPORT_STARTED_AT", "2026-12-28T08:00:00.000Z");
-box.kdMonthlyReportAfterSync_(props, {}, {}, "5787-05", new Map());
-box.kdMonthlyReportAfterSync_(props, {}, {}, "5787-05", new Map());
+box.kdMonthlyReportAfterSync_(props, {}, {}, month, new Map());
+box.kdMonthlyReportAfterSync_(props, {}, {}, month, new Map());
 assert.deepEqual([...readers], recipients);
 assert.deepEqual(sent.map(item => item.to), recipients);
 function linkParams(message) {
@@ -119,4 +127,4 @@ assert.equal(linkParams(sent[2]).get("paidAmount"), "7.2");
 assert.doesNotMatch(sent[2].htmlBody, /<script>note/);
 submit(recipients[0], edited);
 assert.equal(sent.length, 3);
-console.log("Monthly report: Hebrew rollover, page costs, recipient isolation, Google Forms prefill and correction passed.");
+console.log("Monthly report: Hebrew day 29, page costs, recipient isolation, Google Forms prefill and correction passed.");

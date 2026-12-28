@@ -116,11 +116,13 @@ function kdMonthlyReportPreferences_(master) {
   return { recipients: recipients, rate: rate };
 }
 
-function kdMonthlyReportPrevious_(month) {
-  const [year, slot] = month.split('-').map(Number);
-  if (slot === 1) return (year - 1) + '-13';
-  const leap = kdHebrewNewYear_(year + 1) - kdHebrewNewYear_(year) > 380;
-  return year + '-' + String(slot === 7 && !leap ? 5 : slot - 1).padStart(2, '0');
+function kdMonthlyReportIsDue_(month, now) {
+  const timezone = 'Asia/Jerusalem';
+  if (Number(Utilities.formatDate(now, timezone, 'H')) < 15) return false;
+  const localDate = Utilities.formatDate(now, timezone, 'yyyy-MM-dd');
+  const day = Date.parse(localDate + 'T00:00:00Z');
+  const monthDaysAgo = days => kdHebrewMonthForDate_(new Date(day - days * 86400000).toISOString().slice(0, 10));
+  return monthDaysAgo(0) === month && monthDaysAgo(28) === month && monthDaysAgo(29) !== month;
 }
 
 function kdMonthlyBudgetRows_(master, settings, month, limits, rate) {
@@ -162,7 +164,7 @@ function kdMonthlySaveBudget_(master, settings, month, limits, rate) {
     budget.getRange(1, 1, values.length, 4).setValues(values);
     if (budget.getLastRow() > values.length) budget.getRange(values.length + 1, 1, budget.getLastRow() - values.length, 4).clearContent();
   }
-  return rows;
+  return current;
 }
 
 function kdMonthlyReportPayments_(master, month) {
@@ -269,13 +271,11 @@ function kdMonthlyReportAfterSync_(props, master, settings, month, limits) {
   if (!props.getProperty(KD_MONTHLY_REPORT_STARTED)) return;
   const preferences = kdMonthlyReportPreferences_(master);
   if (!preferences) return;
-  const budgets = kdMonthlySaveBudget_(master, settings, month, limits, preferences.rate);
-  if (!preferences.recipients.length || Number(Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'H')) < 6) return;
-  const previous = kdMonthlyReportPrevious_(month);
-  const deliveryKey = KD_MONTHLY_REPORT_DELIVERY + previous;
+  const budget = kdMonthlySaveBudget_(master, settings, month, limits, preferences.rate);
+  const now = new Date();
+  if (!preferences.recipients.length || !kdMonthlyReportIsDue_(month, now)) return;
+  const deliveryKey = KD_MONTHLY_REPORT_DELIVERY + month;
   if (props.getProperty(deliveryKey) === 'sent') return;
-  const previousBudget = budgets.filter(row => row[0] === previous);
-  if (!previousBudget.length) return;
 
   const plan = JSON.parse(props.getProperty(deliveryKey) || 'null') || { recipients: preferences.recipients, sent: {}, sending: '' };
   // An ambiguous mail result must be investigated before retrying to avoid a duplicate.
@@ -283,10 +283,12 @@ function kdMonthlyReportAfterSync_(props, master, settings, month, limits) {
   const form = kdOpenMonthlyReportForm_(props);
   kdMonthlyReportFormReaders_(form, preferences.recipients);
   if (!form.isAcceptingResponses()) throw new Error('טופס תיקון הדוח אינו פתוח למענה.');
-  const report = kdMonthlyReportSource_(props, master, settings, previous, previousBudget);
-  const now = Date.now();
+  const report = kdMonthlyReportSource_(props, master, settings, month, budget);
+  const cutoff = Utilities.formatDate(now, 'Asia/Jerusalem', 'HH:mm');
+  report.notes.push('הנתונים נכונים עד כ״ט ' + kdMonthLabel_(month) + ' בשעה ' + cutoff + '.');
+  const issuedAt = now.getTime();
   for (const key of props.getKeys()) {
-    if (key.startsWith(KD_MONTHLY_REPORT_EDIT) && JSON.parse(props.getProperty(key)).expires <= now) {
+    if (key.startsWith(KD_MONTHLY_REPORT_EDIT) && JSON.parse(props.getProperty(key)).expires <= issuedAt) {
       props.deleteProperty(key);
     }
   }
@@ -294,7 +296,7 @@ function kdMonthlyReportAfterSync_(props, master, settings, month, limits) {
     if (plan.sent[recipient] || !preferences.recipients.includes(recipient)) continue;
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('מכסת המיילים היומית מוצתה.');
     const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-    const record = { recipient: recipient, report: report, revision: 0, expires: now + KD_MONTHLY_REPORT_EDIT_MS };
+    const record = { recipient: recipient, report: report, revision: 0, expires: issuedAt + KD_MONTHLY_REPORT_EDIT_MS };
     const message = kdMonthlyReportMessage_(form, record, token);
     plan.sending = recipient;
     props.setProperties({ [deliveryKey]: JSON.stringify(plan), [KD_MONTHLY_REPORT_EDIT + token]: JSON.stringify(record) });
