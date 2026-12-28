@@ -166,7 +166,7 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
             <input type="checkbox" checked={settings.requireScanOverageDeclaration === true}
               disabled={settings.requireScanOverageDeclaration === undefined}
               onChange={(event) => setSettings({ ...settings, requireScanOverageDeclaration: event.target.checked })} />
-            <span>חסום סריקה בהגעה למכסה ואפשר להמשיך לאחר הצהרה על רכישת יחידות
+            <span>דרוש הצהרה על רכישת יחידות בכניסה לחשבון לאחר מיצוי המכסה
               <small className="block">הצהרות יופיעו בלשונית התראות ויישלחו לכתובות המייל שהוגדרו להתראות מכסה.</small>
               {settings.requireScanOverageDeclaration === undefined && <small className="block">להפעלת האפשרות יש לעדכן את פריסת Apps Script.</small>}
             </span>

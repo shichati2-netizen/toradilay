@@ -184,8 +184,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
   const [hiSichosi, setHiSichosi] = useState(false);
   const [scanBlocked, setScanBlocked] = useState(false);
-  const [scanOverageMonth, setScanOverageMonth] = useState<string | null>(null);
-  const showScanOverage = useCallback((month: string) => setScanOverageMonth(month), []);
+  const [pendingDeclaration, setPendingDeclaration] = useState<{ studentId: string; month: string } | null>(null);
   const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
@@ -294,14 +293,27 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
           setErrorMessage("אין לחשבון זה גישה לאזורי התמלול בעמדה.");
           return false;
         }
+        const quotaRequest = fetch("/api/usage-quotas", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ studentId: id }), signal: AbortSignal.timeout(12_000),
+        }).then(async response => response.ok ? await response.json() as StudentQuota : null).catch(() => null);
+        if (canOpenHandwriting && !access.hiSichosiAllowed && !access.scanBlocked) {
+          const quota = await quotaRequest;
+          if (!quota) {
+            setErrorMessage("לא ניתן לבדוק את המכסה לפני הכניסה. אנא נסה שוב.");
+            return false;
+          }
+          if (quota.enabled && "balance" in quota && quota.scanOverageMonth) {
+            setPendingDeclaration({ studentId: id, month: quota.scanOverageMonth });
+            return false;
+          }
+        }
+
         const [audioResult, requests, handwritingResult, quota, feedback] = await Promise.all([
           canOpenAudio ? searchStudent(id) : null,
           canOpenAudio ? fetchTranscriptionStatus(id) : [],
           canOpenHandwriting ? fetchHandwritingFolderApi(id, { freshMapping: !access.mappingChecked }) : null,
-          fetch("/api/usage-quotas", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ studentId: id }), signal: AbortSignal.timeout(12_000),
-          }).then(async response => response.ok ? await response.json() as StudentQuota : null).catch(() => null),
+          quotaRequest,
           fetch("/api/feedback", { cache: "no-store", signal: AbortSignal.timeout(9_000) })
             .then(async response => response.ok ? await response.json() as { replies: FeedbackReply[] } : null).catch(() => null),
         ]);
@@ -399,10 +411,11 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
 
   const handleSearch = useCallback(
     async (id: string): Promise<boolean> => {
+      if (pendingDeclaration) return false;
       setErrorMessage(null);
       return await openStudentWorkspace(id);
     },
-    [openStudentWorkspace],
+    [openStudentWorkspace, pendingDeclaration],
   );
 
   // Poll Gmail/Apps Script while this student has outstanding transcription requests.
@@ -452,28 +465,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     }
     setHiSichosi(access.hiSichosiAllowed === true);
     setScanBlocked(access.scanBlocked === true);
-    if (access.scanBlocked || (forProofread && access.hiSichosiAllowed === true)) return false;
-    if (quiet || access.hiSichosiAllowed === true) return true;
-    try {
-      const response = await fetch("/api/usage-quotas", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentId, scanCheck: true }),
-        signal: AbortSignal.timeout(12000),
-      });
-      if (session !== scanSession.current) return false;
-      if (response.ok) {
-        const result = await response.json() as { scanOverageMonth?: string | null };
-        if (session !== scanSession.current) return false;
-        if (result.scanOverageMonth) {
-          setScanOverageMonth(result.scanOverageMonth);
-          return false;
-        }
-      }
-    } catch {
-      if (session !== scanSession.current) return false;
-    }
-    // The submission remains subject to the check in Apps Script if the preflight is unavailable.
-    return true;
+    return !access.scanBlocked && !(forProofread && access.hiSichosiAllowed === true);
   }, [studentId, addToast]);
 
   const previousAdminOpen = useRef(false);
@@ -524,10 +516,6 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     try {
       const result = await submitScannerFilesApi(studentId, pages, documentName, targetFileId);
       if (!result.ok) {
-        if (scanSession.current === session && result.scanOverageMonth) {
-          setScanOverageMonth(result.scanOverageMonth);
-          return;
-        }
         if (scanSession.current === session && result.error === "חשבונך נחסם. לשחרור אנא פנה לאחראי.") setScanBlocked(true);
         const message = result.error || "לא ניתן לשלוח את הסריקה.";
         throw new Error(result.requestId ? message + " (מזהה בקשה: " + result.requestId + ")" : message);
@@ -688,7 +676,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const handleBack = useCallback(() => {
     const wasSending = activeScanSend.current === scanSession.current;
     scanSession.current++;
-    setScanOverageMonth(null);
+    setPendingDeclaration(null);
     setRefreshingDocuments(false);
     setSubmittingScan(false);
     setScanSubmitError(null);
@@ -1142,18 +1130,20 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
             </div>
           </div>
         )}
-        <main inert={isLoading && view === "id-entry"} className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+        <main inert={Boolean(pendingDeclaration) || (isLoading && view === "id-entry")} className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
           <AnimatePresence mode="wait" initial={false}>
             {view === "id-entry" ? (
               <ScreenFrame key="entry" id="entry" animated={animated}>
-                <IdEntryScreen
-                  config={active}
-                  onSearch={handleSearch}
-                  isLoading={isLoading}
-                  errorMessage={errorMessage}
-                  onClearError={() => setErrorMessage(null)}
-                  keyboardEnabled={!isLoading && !fleetInstalling && !adminOpen && !exitOpen && !registerOpen && !handwritingAssociationOpen && !isShutDown}
-                />
+                {!pendingDeclaration && (
+                  <IdEntryScreen
+                    config={active}
+                    onSearch={handleSearch}
+                    isLoading={isLoading}
+                    errorMessage={errorMessage}
+                    onClearError={() => setErrorMessage(null)}
+                    keyboardEnabled={!isLoading && !fleetInstalling && !adminOpen && !exitOpen && !registerOpen && !handwritingAssociationOpen && !isShutDown}
+                  />
+                )}
               </ScreenFrame>
             ) : (
               folder && (
@@ -1180,7 +1170,6 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
                     onPracticeMenuClose={closePracticeMenu}
                     onScanProofread={handleProofreadScan}
                     scanBlocked={scanBlocked}
-                    onScanOverage={showScanOverage}
                     initialQuota={initialQuota}
                     pauseQuotaDialogs={Boolean(tour || practice || feedbackOpen || showFeedbackReplies || handwritingAssociationOpen)}
                     onTour={config.studentTourEnabled ? () => setTour("start") : undefined}
@@ -1343,12 +1332,16 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
           ) : feedbackOpen ? <StudentFeedbackForm onClose={() => setFeedbackOpen(false)} /> : null
         )}
 
-        {scanOverageMonth && !tour && !practice && !feedbackOpen && !showFeedbackReplies && !handwritingAssociationOpen && (
+        {pendingDeclaration && (
           <ScanOverageDialog
-            key={studentId + ":" + scanOverageMonth}
-            studentId={studentId}
-            month={scanOverageMonth}
-            onClose={() => setScanOverageMonth(null)}
+            key={pendingDeclaration.studentId + ":" + pendingDeclaration.month}
+            studentId={pendingDeclaration.studentId}
+            month={pendingDeclaration.month}
+            onExit={handleBack}
+            onAccepted={() => {
+              setPendingDeclaration(null);
+              void openStudentWorkspace(pendingDeclaration.studentId);
+            }}
           />
         )}
 

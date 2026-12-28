@@ -2,13 +2,14 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
-export function ScanModal({ title, fullScreen, compact, icon, announceTitle, actions, onClose, children }: {
+export function ScanModal({ title, fullScreen, compact, icon, announceTitle, actions, hideCloseButton, onClose, children }: {
   title: string;
   fullScreen?: boolean;
   compact?: boolean;
   icon?: ReactNode;
   announceTitle?: boolean;
   actions?: ReactNode;
+  hideCloseButton?: boolean;
   onClose: () => void;
   children?: ReactNode;
 }) {
@@ -33,7 +34,7 @@ export function ScanModal({ title, fullScreen, compact, icon, announceTitle, act
         <h2 id={headingId} aria-live={announceTitle ? "polite" : undefined} className="text-lg font-bold">{title}</h2>
         {!compact && <div className="flex items-center gap-2">
           {actions}
-          <button type="button" autoFocus onClick={onClose} className="rounded-lg bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/20">סגור</button>
+          {!hideCloseButton && <button type="button" autoFocus onClick={onClose} className="rounded-lg bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/20">סגור</button>}
         </div>}
       </div>
       {children}

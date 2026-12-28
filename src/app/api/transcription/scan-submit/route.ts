@@ -259,6 +259,7 @@ export async function POST(req: Request) {
       body: JSON.stringify({
         action: hiSichosi ? "hi-sichosi-scan-submit" : "send",
         token: config.transcriptionAppsScriptToken,
+        declarationCheckedAtLogin: true,
         billablePageCount,
         requestId,
         studentId,

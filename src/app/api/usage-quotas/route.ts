@@ -146,7 +146,7 @@ export async function POST(req: Request) {
       }
       const mapping = await getStudentMappingForLogin(body.studentId, true);
       if (!mapping?.fullName || mapping.blocked) {
-        return Response.json({ error: "אין הרשאה לאשר המשך סריקה. אנא פנה לאחראי." }, { status: 403 });
+        return Response.json({ error: "אין הרשאה לאשר את הצהרת הרכישה. אנא פנה לאחראי." }, { status: 403 });
       }
       const result = await quotaScript<{ overageDeclarationAccepted?: boolean }>("quota-student", {
         studentId: body.studentId, confirmOverageMonth: confirmation,

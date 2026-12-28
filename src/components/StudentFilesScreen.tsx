@@ -78,7 +78,6 @@ export function StudentFilesScreen({
   onPracticeMenuClose,
   onScanProofread,
   scanBlocked,
-  onScanOverage,
   initialQuota,
   pauseQuotaDialogs,
   onTour,
@@ -138,7 +137,6 @@ export function StudentFilesScreen({
   onPracticeMenuClose?: () => void;
   onScanProofread: () => void;
   scanBlocked: boolean;
-  onScanOverage: (month: string) => void;
   initialQuota: StudentQuota | null;
   pauseQuotaDialogs: boolean;
   onTour?: () => void;
@@ -421,8 +419,7 @@ export function StudentFilesScreen({
               {source === "local" && <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200"><Database className="h-3 w-3" /> מכונן מקומי</span>}
             </p>
             <StudentUsageQuota studentId={studentId} submitting={submittingScan} refreshRevision={quotaRefreshRevision}
-              initialQuota={initialQuota} pauseDialogs={pauseQuotaDialogs}
-              onScanOverage={handwritingAccessAllowed && !scanBlocked && (newScanEnabled || proofreadScanEnabled) ? onScanOverage : undefined} />
+              initialQuota={initialQuota} pauseDialogs={pauseQuotaDialogs} />
           </div>
         </div>
 

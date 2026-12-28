@@ -5,10 +5,11 @@ import { FxButton } from "./FxButton";
 import { UnitTopUp } from "./UnitTopUp";
 import { ScanModal } from "./ScanModal";
 
-export function ScanOverageDialog({ studentId, month, onClose }: {
+export function ScanOverageDialog({ studentId, month, onExit, onAccepted }: {
   studentId: string;
   month: string;
-  onClose: () => void;
+  onExit: () => void;
+  onAccepted: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
@@ -46,21 +47,22 @@ export function ScanOverageDialog({ studentId, month, onClose }: {
     }
   }
 
-  if (showPayment) return <UnitTopUp onClose={() => setShowPayment(false)} />;
+  if (showPayment) return <UnitTopUp onClose={() => setShowPayment(false)} onPaymentOpened={() => setShowPayment(false)} />;
   if (accepted) return (
-    <ScanModal key="accepted" title="האישור התקבל בהצלחה!" onClose={onClose}>
+    <ScanModal key="accepted" title="האישור התקבל בהצלחה!" onClose={onAccepted}>
       <p className="mt-4">אפשר לחזור למסך המסמכים ולהמשיך בסריקה.</p>
-      <FxButton variant="gold" className="mt-4 px-4 py-2" onClick={onClose}>חזרה למסמכים</FxButton>
+      <FxButton variant="gold" className="mt-4 px-4 py-2" onClick={onAccepted}>חזרה למסמכים</FxButton>
     </ScanModal>
   );
   return (
     <ScanModal key={confirming ? "purchase" : "limit"}
       title={confirming ? "אישור רכישת יחידות" : "הגעת למגבלת היחידות החודשית"}
-      onClose={onClose}>
+      hideCloseButton
+      onClose={() => { if (!request.current) onExit(); }}>
       <div className="mt-4 space-y-4">
         <p>{confirming
           ? "הינך מאשר כי קנית יחידות נוספות לשימוש במערכת מעבר למכסה החודשית. שים לב כי האחריות לעקוב שלא תחרוג מכמות היחידות שקנית מוטלת עליך."
-          : "אם שילמת על תוספת יחידות בנדרים פלוס, לחץ על קניתי יחידות."}</p>
+          : "כדי להיכנס למסך המסמכים יש להצהיר על רכישת יחידות. אם שילמת בנדרים פלוס, לחץ על קניתי יחידות."}</p>
         {confirming && (
           <p className="text-xs leading-relaxed text-slate-300">
             <strong>שים לב!</strong> ההצהרה תיבדק מול התשלומים שהתקבלו בנדרים פלוס. אם יתברר שאישרת תשלום בלי לשלם בפועל, תיחסם שליחת הסריקות וההגהות עד לבירור מול האחראי.
@@ -72,12 +74,11 @@ export function ScanOverageDialog({ studentId, month, onClose }: {
             onClick={confirming ? () => void confirmPurchase() : () => setConfirming(true)}>
             {confirming ? (busy ? "שומר אישור…" : "אני מאשר") : "קניתי יחידות"}
           </FxButton>
-          {confirming && (
-            <>
-              <FxButton variant="navy" className="px-4 py-2" disabled={busy} onClick={() => setShowPayment(true)}>מעבר לתשלום</FxButton>
-              <FxButton variant="ghost" className="px-4 py-2" disabled={busy} onClick={onClose}>ביטול</FxButton>
-            </>
-          )}
+          <FxButton variant="navy" className="px-4 py-2" disabled={busy} onClick={() => {
+            setConfirming(true);
+            setShowPayment(true);
+          }}>מעבר לתשלום</FxButton>
+          <FxButton variant="ghost" className="px-4 py-2" disabled={busy} onClick={onExit}>יציאה</FxButton>
         </div>
       </div>
     </ScanModal>

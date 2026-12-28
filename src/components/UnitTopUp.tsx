@@ -10,7 +10,10 @@ const PRESET_QUANTITIES = [5, 10, 20, 30];
 const characterFormat = new Intl.NumberFormat("he-IL");
 const priceFormat = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" });
 
-export function UnitTopUp({ onClose }: { onClose: () => void }) {
+export function UnitTopUp({ onClose, onPaymentOpened }: {
+  onClose: () => void;
+  onPaymentOpened?: () => void;
+}) {
   const [quantity, setQuantity] = useState("10");
   const units = Number(quantity);
   const valid = /^\d+$/.test(quantity) && units >= 1 && units <= 100_000;
@@ -34,6 +37,7 @@ export function UnitTopUp({ onClose }: { onClose: () => void }) {
           groupe: "תשלום עבור סריקות - כתבי דעת (1.8 על כל 1000 תווים) התשלום בכפולות של 1.8",
         }).toString().replaceAll("+", "%20");
         window.open(url.href, "_blank", "noopener,noreferrer");
+        onPaymentOpened?.();
       }}>
         <label className="block space-y-2 text-sm font-bold">
           <span>מספר יחידות</span>

@@ -13,11 +13,10 @@ const percentLabel = (percent: number | null) => percent === null
   ? "—"
   : numbers.format(Math.floor(percent * 100) / 100) + "%";
 
-export function StudentUsageQuota({ studentId, submitting, refreshRevision, onScanOverage, initialQuota, pauseDialogs }: {
+export function StudentUsageQuota({ studentId, submitting, refreshRevision, initialQuota, pauseDialogs }: {
   studentId: string;
   submitting: boolean;
   refreshRevision: number;
-  onScanOverage?: (month: string) => void;
   initialQuota: StudentQuota | null;
   pauseDialogs: boolean;
 }) {
@@ -27,7 +26,6 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, onSc
   const [dismissedSummary, setDismissedSummary] = useState(false);
   const [showTopUp, setShowTopUp] = useState(false);
   const [details, setDetails] = useState(false);
-  const shownOverage = useRef<string | null>(null);
   const [notice, setNotice] = useState<{ key: string; thresholds: number[] } | null>(null);
 
   useEffect(() => {
@@ -50,15 +48,6 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, onSc
         setNotice(null);
         return;
       }
-      if (current.scanOverageMonth && onScanOverage) {
-        setNotice(null);
-        setDismissedSummary(true);
-        if (shownOverage.current !== current.scanOverageMonth) {
-          shownOverage.current = current.scanOverageMonth;
-          onScanOverage(current.scanOverageMonth);
-        }
-        return;
-      }
       const { alerts, percent, reached } = current.balance;
       const key = ["kitvei-daat-character-alerts", current.usageBasis ?? "characters", current.month, studentId].join(":");
       let seen: number[] = [];
@@ -73,7 +62,7 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, onSc
       if (!controller.signal.aborted) setUnavailable(true);
     });
     return () => controller.abort();
-  }, [studentId, submitting, refreshRevision, onScanOverage]);
+  }, [studentId, submitting, refreshRevision]);
 
   function dismiss() {
     setDismissedSummary(true);

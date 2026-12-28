@@ -1043,7 +1043,8 @@ function handleTranscriptionSend_(body, archiveScan, hiSichosi = false) {
       });
     }
 
-    if (!existing && !hiSichosi && kind === 'handwriting' && purpose) {
+    // Older Windows clients still need the declaration check when submitting a scan.
+    if (!existing && !hiSichosi && kind === 'handwriting' && purpose && body.declarationCheckedAtLogin !== true) {
       stage = 'scan-quota';
       const scanOverageMonth = kdScanQuotaCheck_(properties, studentId);
       if (scanOverageMonth) return failure('הגעת למגבלת היחידות החודשית.', scanOverageMonth);
