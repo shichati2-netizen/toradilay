@@ -19,11 +19,7 @@ const box = vm.createContext({
   LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
   ScriptApp: { getService: () => ({ getUrl: () => "https://example.test/exec" }) },
   MailApp: { sendEmail: message => sent.push(message), getRemainingDailyQuota: () => 1 },
-  UrlFetchApp: { fetch: () => ({ getBlob: () => ({
-    getContentType: () => "image/png", getBytes: () => Buffer.from("test-logo"),
-  }) }) },
   Utilities: {
-    base64Encode: bytes => Buffer.from(bytes).toString("base64"),
     newBlob: html => ({ getAs: type => ({ setName: name => ({ html, type, name }) }) }),
     getUuid: () => (++serial).toString(16).padStart(32, "0"), formatDate: (_date, _zone, format) => format === "H" ? String(hour) : format === "HH:mm" ? "15:00" : localDate },
 });
