@@ -1098,7 +1098,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
         )}
 
         {(practice === "review" || practice === "more") && (
-          <ScannerPageReview studentId="" files={practicePages} practicePreviews={practicePreviews}
+          <ScannerPageReview studentId="" files={practicePages} practicePreviews={practicePreviews} skipNaming={hiSichosi}
             onClose={closePractice} onScanMore={() => setPractice("more")}
             onSubmit={() => setPractice("complete")} submitting={false} submitError={null}
             hidden={practice === "more"} />

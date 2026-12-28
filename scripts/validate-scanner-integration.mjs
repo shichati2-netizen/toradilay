@@ -53,6 +53,7 @@ const hiSichosiDocuments = groupHandwritingDocuments([
   file("legacy", "מחברת - הגהה 1.pdf", pdf),
   file("proofOnly", "ספר - דף הגהה 1.pdf", pdf),
   file("unrelated", "כללי הגהה במסמכים.pdf", pdf),
+  file("uploading", "kitvei-hi-sichosi-1a2b3c-0.pending", word),
 ], { includeProofreadVersions: false });
 assert.equal(hiSichosiDocuments.length, 2);
 const hiSichosiDocument = hiSichosiDocuments.find(({ title }) => title === "מחברת");

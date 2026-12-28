@@ -58,6 +58,7 @@ type HandwritingDocument = {
 export function groupHandwritingDocuments(files: TranscriptionDriveFile[], { includeProofreadVersions = true } = {}) {
   const groups = new Map<string, Array<{ file: TranscriptionDriveFile; version: ReturnType<typeof describeVersion> }>>();
   for (const file of files) {
+    if (/^kitvei-hi-sichosi-[A-Za-z0-9_-]+-\d+\.pending$/.test(file.name)) continue;
     const version = describeVersion(file.name);
     if (!includeProofreadVersions && (version.kind === "corrected" || version.kind === "proofread-sheet" || version.kind === "proofread")) continue;
     const key = version.title.normalize("NFKC").replace(/\s+/g, " ").toLocaleLowerCase("he");

@@ -52,7 +52,6 @@ export async function POST(req: Request) {
     const isProofread = proofreadTargetFileId.length > 0;
     if (!/^\d{9}$/.test(studentId)) return rejectSubmission("מספר תעודת הזהות אינו תקין.", 400);
     if (isProofread && !/^[A-Za-z0-9_-]{5,120}$/.test(proofreadTargetFileId)) return rejectSubmission("בחירת המסמך להגהה אינה תקינה.", 400);
-    if (!isProofread && requestedDocumentName.length < 2) return rejectSubmission("יש להזין שם מסמך תקין.", 400);
     const maxFiles = pageSelections ? 200 : 20;
     if (!fileIds.length || fileIds.length > maxFiles || fileIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{5,120}$/.test(id))) {
       return rejectSubmission("יש לבחור בין קובץ אחד ל-" + maxFiles + " קובצי סריקה.", 400);
@@ -95,6 +94,7 @@ export async function POST(req: Request) {
     if (mapping?.blocked) return rejectSubmission("חשבונך נחסם. לשחרור אנא פנה לאחראי.", 403);
     const hiSichosi = config.hiSichosiModelEnabled && mapping?.hiSichosiAllowed === true;
     if (hiSichosi && isProofread) return rejectSubmission("סריקת הגהה אינה זמינה במסלול היא שיחתי.", 403);
+    if (!hiSichosi && !isProofread && requestedDocumentName.length < 2) return rejectSubmission("יש להזין שם מסמך תקין.", 400);
     const recipient = hiSichosi ? config.transcriptionHiSichosiEmail : standardRecipient;
     if (hiSichosi && getFeedbackStudent(req)?.studentId !== studentId) {
       return rejectSubmission("יש להיכנס מחדש לחשבון הרשום לפני שליחת הסריקה.", 401);
@@ -126,7 +126,8 @@ export async function POST(req: Request) {
       .some((document) => document.ambiguous && document.activeFile.id === proofreadTargetFileId)) {
       return rejectSubmission("יש מסמכים בעלי שם זהה. יש לתת לעבודות שמות ייחודיים לפני שיוך סריקת הגהה.", 409);
     }
-    const documentName = isProofread ? handwritingDocumentTitle(proofreadTarget?.name || "מסמך להגהה") : requestedDocumentName;
+    const documentName = hiSichosi ? "סריקה" : isProofread
+      ? handwritingDocumentTitle(proofreadTarget?.name || "מסמך להגהה") : requestedDocumentName;
     let driveFiles: NonNullable<typeof studentContents>["files"] = [];
     if (!localScan) {
       const sortingFolder = studentContents?.folders.find((item) => normalizeFolderName(item.name) === normalizeFolderName("מיון"));

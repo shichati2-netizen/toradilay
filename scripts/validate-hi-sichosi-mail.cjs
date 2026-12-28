@@ -42,6 +42,51 @@ vm.runInContext(fs.readFileSync("apps-script/Kitvei_Daat_Usage_Quotas.gs", "utf8
 box.isAuthorizedTranscriptionToken_ = t => t === "secret";
 box.transcriptionJsonOutput_ = value => value;
 box.getTranscriptionReplySenders_ = () => [];
+const studentId = "012345678";
+const title = "מראה מקומות - בור ט׳ ובור ו׳";
+const providerTitle = "כתב יד 007365 - " + title + " - - כתבי דעת - דעת אהרן [ישיב ה] - " + studentId;
+assert.equal(box.hiSichosiReplyTitle_(providerTitle, studentId), title);
+assert.equal(box.hiSichosiReplyTitle_("כתב יד מספר 7 – " + title + " – כתבי דעת – ישיבת דעת אהרן", studentId), title);
+assert.equal(box.hiSichosiReplyTitle_(title + " - " + studentId, studentId), title);
+assert.equal(box.hiSichosiReplyTitle_(title + " - 987654321", studentId), title + " - 987654321");
+assert.equal(box.hiSichosiReplyTitle_(studentId, studentId), "תמלול");
+assert.equal(box.hiSichosiReplyTitle_("כתב יד מספר 17", studentId), "כתב יד מספר 17");
+
+const driveFiles = [];
+function testFile(name) {
+  let description = "";
+  return {
+    getName: () => name, getDescription: () => description,
+    setName(value) { name = value; }, setDescription(value) { description = value; },
+  };
+}
+const replyFolder = {
+  getFilesByName(name) {
+    const matches = driveFiles.filter(file => file.getName() === name);
+    return { hasNext: () => matches.length > 0, next: () => matches.shift() };
+  },
+  createFile(blob) {
+    const file = testFile(blob.name);
+    driveFiles.push(file);
+    return file;
+  },
+};
+const attached = name => ({ getName: () => name, copyBlob: () => ({ setName: value => ({ name: value }) }) });
+const reply = attached(providerTitle + ".docx");
+const pendingFile = testFile("kitvei-hi-sichosi-first-0.pending");
+driveFiles.push(pendingFile);
+box.saveHiSichosiReplyFile_(replyFolder, reply, "first", 0, studentId);
+assert.equal(pendingFile.getName(), title + ".docx");
+box.saveHiSichosiReplyFile_(replyFolder, reply, "first", 0, studentId);
+box.saveHiSichosiReplyFile_(replyFolder, reply, "second", 0, studentId);
+assert.deepEqual(driveFiles.map(file => file.getName()), [title + ".docx", title + " (2).docx"]);
+const oldName = testFile(providerTitle + ".docx");
+oldName.setDescription("kitvei-hi-sichosi:legacy:0");
+driveFiles.push(oldName);
+box.saveHiSichosiReplyFile_(replyFolder, reply, "legacy", 0, studentId);
+assert.equal(driveFiles.length, 3);
+box.saveHiSichosiReplyFile_(replyFolder, attached(providerTitle + ".ppt"), "invalid", 0, studentId);
+assert.equal(driveFiles.length, 3);
 box.saveHiSichosiReplyFile_ = (folder, attachment, id) => writes.push([folder, id]);
 const configure = enabled => box.configureHiSichosiMail_({ enabled, email: "provider@example.test", token: "secret" });
 const first = now;

@@ -385,6 +385,7 @@ export function StudentFilesScreen({
         onScanMore={onScanMore}
         scanBlocked={scanBlocked}
         scanEnabled={scannerMode === "proofread" ? proofreadScanEnabled : newScanEnabled}
+        skipNaming={hiSichosi}
         onSubmit={onSubmitScan}
         onSubmitProofread={onSubmitProofread}
         submitError={scanBlocked ? "חשבונך נחסם. לשחרור אנא פנה לאחראי." : scanSubmitError}

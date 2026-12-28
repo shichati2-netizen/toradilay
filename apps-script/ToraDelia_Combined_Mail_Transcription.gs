@@ -1071,7 +1071,8 @@ function handleTranscriptionSend_(body, archiveScan, hiSichosi = false) {
         throw new Error('הגודל הכולל של הקבצים חורג מ-20MB.');
       }
       // Keep the kiosk transport name for validation; use the document name in Gmail.
-      return Utilities.newBlob(bytes, mimeType, scanTitle ? scanTitle + '.pdf' : filename);
+      const attachmentName = hiSichosi ? 'סריקה.pdf' : scanTitle ? scanTitle + '.pdf' : filename;
+      return Utilities.newBlob(bytes, mimeType, attachmentName);
     });
 
     // Match the working manual scan email: a blank-looking HTML body and a separate PDF.
@@ -2276,26 +2277,49 @@ function hiSichosiReplyFolder_(windows, studentId, arrivedAt) {
   return ids.size === 1 ? [...ids][0] : '';
 }
 
-function saveHiSichosiReplyFile_(folder, attachment, messageId, index) {
+function hiSichosiReplyTitle_(name, studentId) {
+  const separator = '(?:\\s*[-‐‑‒–—־]\\s*)+';
+  let title = name.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+  const jobPrefix = '^כתב\\s+יד\\s+(?:(?:מספר|מס[׳״.]?)\\s+)?\\d+' + separator;
+  title = title.replace(new RegExp(jobPrefix), '');
+  if (/^\d{9}$/.test(studentId)) {
+    const idSuffix = '(?:' + separator + '|\\s+|^)(?:' + studentId +
+      '|\\[' + studentId + '\\]|\\(' + studentId + '\\))$';
+    title = title.replace(new RegExp(idSuffix), '');
+  }
+  const institutionSuffix = '(?:^|' + separator + ')כתבי\\s+דעת' + separator +
+    '(?:ישיבת\\s+דעת\\s+אהרן|דעת\\s+אהרן(?:\\s+\\[?ישיב\\s*[הת]\\]?)?)$';
+  return title.replace(new RegExp(institutionSuffix), '').trim() || 'תמלול';
+}
+
+function hiSichosiReplyFileSlot_(folder, base, extension, marker) {
+  let name = base + extension;
+  for (let suffix = 2; ; suffix++) {
+    const files = folder.getFilesByName(name);
+    if (!files.hasNext()) return { name: name };
+    while (files.hasNext()) {
+      if (files.next().getDescription() === marker) return { saved: true };
+    }
+    name = base + ' (' + suffix + ')' + extension;
+  }
+}
+
+function saveHiSichosiReplyFile_(folder, attachment, messageId, index, studentId) {
   const wanted = String(attachment.getName() || '').trim().replace(/[\r\n\\/:*?"<>|\x00-\x1f]/g, '_');
   const extension = wanted.match(/\.(?:docx?|pdf)$/i)?.[0];
   if (!extension || !/^[A-Za-z0-9_-]+$/.test(messageId)) return;
   const marker = 'kitvei-hi-sichosi:' + messageId + ':' + index;
   const tempName = marker.replace(/:/g, '-') + '.pending';
-  const base = wanted.slice(0, -extension.length);
-  let name = wanted;
-  for (let suffix = 2; ; suffix++) {
-    const files = folder.getFilesByName(name);
-    if (!files.hasNext()) break;
-    while (files.hasNext()) {
-      if (files.next().getDescription() === marker) return;
-    }
-    name = base + ' (' + suffix + ')' + extension;
-  }
+  const originalTitle = wanted.slice(0, -extension.length);
+  const title = hiSichosiReplyTitle_(originalTitle, studentId);
+  const slot = hiSichosiReplyFileSlot_(folder, title, extension, marker);
+  if (slot.saved) return;
+  // A poll already running during a deployment may have saved the old name.
+  if (title !== originalTitle && hiSichosiReplyFileSlot_(folder, originalTitle, extension, marker).saved) return;
   const temporary = folder.getFilesByName(tempName);
   const file = temporary.hasNext() ? temporary.next() : folder.createFile(attachment.copyBlob().setName(tempName));
   file.setDescription(marker);
-  file.setName(name);
+  file.setName(slot.name);
 }
 
 function pollHiSichosiScanReplies(event) {
@@ -2328,7 +2352,7 @@ function pollHiSichosiScanReplies(event) {
         try {
           if (!folders.has(folderId)) folders.set(folderId, DriveApp.getFolderById(folderId));
           message.getAttachments({ includeInlineImages: false, includeAttachments: true }).forEach((attachment, index) =>
-            saveHiSichosiReplyFile_(folders.get(folderId), attachment, messageId, index));
+            saveHiSichosiReplyFile_(folders.get(folderId), attachment, messageId, index, studentId));
         } catch (error) {
           console.error('Hi Sichosi result could not be saved.', error.name || 'Error');
         }

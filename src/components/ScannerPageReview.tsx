@@ -48,6 +48,7 @@ export function ScannerPageReview({
   practicePreviews,
   scanBlocked = false,
   scanEnabled = true,
+  skipNaming = false,
   submitting,
   submitError,
   hidden,
@@ -62,6 +63,7 @@ export function ScannerPageReview({
   practicePreviews?: Record<string, string>;
   scanBlocked?: boolean;
   scanEnabled?: boolean;
+  skipNaming?: boolean;
   onSubmit: (documentName: string, pages: ScanPageSelection[]) => void;
   onSubmitProofread?: (targetFileId: string, pages: ScanPageSelection[]) => void;
   submitting: boolean;
@@ -80,6 +82,7 @@ export function ScannerPageReview({
   const [error, setError] = useState<string | null>(null);
   const [documentName, setDocumentName] = useState("");
   const [naming, setNaming] = useState(false);
+  const showNaming = naming && !skipNaming;
   const loadedPages = useRef(new Map<string, ScanPage[]>());
   const [targetFileId, setTargetFileId] = useState("");
   const previewIndex = pages.findIndex((page) => page.key === previewKey);
@@ -199,6 +202,10 @@ export function ScannerPageReview({
     });
   };
 
+  const submitNewScan = (name: string) => {
+    onSubmit(name, pages.map(({ fileId, pageNumber, rotation, crop }) => ({ fileId, pageNumber, rotation, crop })));
+  };
+
   if (hidden) return null;
 
   const submitErrorMessage = submitError && (
@@ -209,7 +216,7 @@ export function ScannerPageReview({
 
   return createPortal(
     <div className="fixed inset-0 z-[100] bg-slate-950 pb-[min(4cm,25dvh)]">
-      <section dir="rtl" inert={naming} role="dialog" aria-modal="true" aria-labelledby="scan-review-heading" className="flex h-full w-full flex-col overflow-hidden bg-slate-900">
+      <section dir="rtl" inert={showNaming} role="dialog" aria-modal="true" aria-labelledby="scan-review-heading" className="flex h-full w-full flex-col overflow-hidden bg-slate-900">
         <header className="flex shrink-0 items-center justify-between border-b border-white/10 p-4">
           <div>
             <h2 id="scan-review-heading" className="text-xl font-black text-white">בדיקת עמודי הסריקה</h2>
@@ -257,7 +264,7 @@ export function ScannerPageReview({
           )}
         </div>
         <footer className="flex shrink-0 flex-col gap-1.5 border-t border-white/10 px-4 py-2">
-          {!naming && submitErrorMessage}
+          {!showNaming && submitErrorMessage}
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
             <button type="button" onClick={onScanMore} disabled={!scanEnabled || submitting || loading || capturedPageCount >= 200}
               className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-40">
@@ -279,9 +286,11 @@ export function ScannerPageReview({
                 {scanBlocked ? "חשבונך נחסם" : "שלח להגהה"}
               </button>
             ) : (
-              <button type="button" onClick={() => setNaming(true)} disabled={!scanEnabled || submitting || loading || !!error || pages.length === 0}
+              <button type="button" onClick={() => { if (skipNaming) submitNewScan(""); else setNaming(true); }}
+                disabled={!scanEnabled || submitting || loading || !!error || pages.length === 0}
                 className="ms-auto flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-400 px-4 text-sm font-black text-slate-950 hover:bg-emerald-300 disabled:opacity-40">
-                <CheckCircle2 className="h-4 w-4" /> {scanBlocked ? "חשבונך נחסם" : "שלח"}
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                {scanBlocked ? "חשבונך נחסם" : "שלח"}
               </button>
             )}
           </div>
@@ -318,12 +327,12 @@ export function ScannerPageReview({
           </div>
         </ScanModal>
       )}
-      {naming && (
+      {showNaming && (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 p-4">
           <form dir="rtl" role="dialog" aria-modal="true" aria-labelledby="scan-name-heading" onSubmit={(event) => {
             event.preventDefault();
             if (scanEnabled && !submitting && documentName.trim().length >= 2) {
-              onSubmit(documentName.trim(), pages.map(({ fileId, pageNumber, rotation, crop }) => ({ fileId, pageNumber, rotation, crop })));
+              submitNewScan(documentName.trim());
             }
           }} className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-slate-900 p-5 shadow-2xl">
             <h2 id="scan-name-heading" className="text-lg font-black text-white">בחירת שם המסמך{practicePreviews && " · תרגול"}</h2>
