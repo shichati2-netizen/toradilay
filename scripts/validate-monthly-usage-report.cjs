@@ -108,6 +108,7 @@ assert.match(pdf.html, /עמודים שנסרקו בפועל<\/th><td dir="ltr">
 assert.match(pdf.html, /תשלומים ויתרת חריגה/);
 assert.doesNotMatch(pdf.html, /docs\.google\.com/);
 assert.doesNotMatch(sent[0].body, /עמודים שנסרקו בפועל/);
+assert.match(sent[0].htmlBody, /<td align="right" dir="rtl" style="text-align:right;/);
 function linkParams(message) {
   const url = /https:\/\/docs\.google\.com\/forms\/[^\n\s]+/.exec(message.body)[0];
   return new URL(url).searchParams;

@@ -373,10 +373,11 @@ function kdMonthlyReportMessage_(form, record, token, pdf) {
     (record.test ? ' — ניסיון' : '');
   const intro = record.revision ? 'מצורף הדוח החודשי המתוקן.' : 'מצורף הדוח החודשי בפורמט PDF.';
   const escape = kdQuotaHtml_;
-  const htmlBody = '<div dir="rtl" lang="he" style="font:16px Arial;color:#342113;max-width:600px">' +
+  const htmlBody = '<table role="presentation" dir="rtl" lang="he" width="100%" style="border-collapse:collapse"><tr>' +
+    '<td align="right" dir="rtl" style="text-align:right;font:16px Arial;color:#342113">' +
     '<h2 style="color:#805122">' + escape(subject) + '</h2><p>' + intro + '</p>' +
     '<p style="margin:24px 0"><a style="color:#fff8f0;background:#805122;padding:10px 16px;border-radius:6px" href="' +
-    escape(url) + '">עריכת נתוני הדוח</a></p></div>';
+    escape(url) + '">עריכת נתוני הדוח</a></p></td></tr></table>';
   return { to: record.recipient, subject: subject,
     body: [subject, intro, 'עריכת נתוני הדוח — ' + url].join('\n'),
     htmlBody: htmlBody, name: 'כתבי דעת', attachments: [pdf || kdMonthlyReportPdf_(report, record.revision)] };
