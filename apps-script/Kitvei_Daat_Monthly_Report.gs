@@ -330,21 +330,71 @@ function kdMonthlyReportMessage_(form, record, token) {
   }
   const url = response.toPrefilledUrl();
   const subject = 'כתבי דעת — דוח חודשי ' + report.monthLabel + (record.revision ? ' (מתוקן)' : '');
-  const basis = 'החישוב מבוסס על 1,400 תווים לעמוד, לפי ' +
-    kdMonthlyReportFormat_(report.rate, 2) + ' ש״ח ל־1,000 תווים.';
-  const lines = KD_MONTHLY_REPORT_FIELDS.map(([key, label, digits]) => [label, kdMonthlyReportFormat_(report[key], digits)]);
+  const intro = record.revision ? 'מצורף הדוח החודשי המתוקן.' : 'מצורף הדוח החודשי בפורמט PDF.';
   const escape = kdQuotaHtml_;
-  const htmlBody = '<div dir="rtl" lang="he" style="font:16px Arial;color:#183452;max-width:650px">' +
-    '<h2>' + escape(subject) + '</h2><p>' + escape(basis) + '</p>' +
-    '<table style="width:100%;border-collapse:collapse">' + lines.map(([label, value]) =>
-      '<tr><th scope="row" style="text-align:right;padding:8px;border-bottom:1px solid #d7e1e8">' +
-      escape(label) + '</th><td style="padding:8px;border-bottom:1px solid #d7e1e8">' + escape(value) + '</td></tr>').join('') +
-    '</table>' + report.notes.map(note => '<p>' + escape(note) + '</p>').join('') +
-    '<p style="margin-top:24px"><a style="color:white;background:#183452;padding:10px 16px;border-radius:6px" href="' +
+  const htmlBody = '<div dir="rtl" lang="he" style="font:16px Arial;color:#342113;max-width:600px">' +
+    '<h2 style="color:#805122">' + escape(subject) + '</h2><p>' + intro + '</p>' +
+    '<p style="margin:24px 0"><a style="color:#fff8f0;background:#805122;padding:10px 16px;border-radius:6px" href="' +
     escape(url) + '">עריכת נתוני הדוח</a></p></div>';
   return { to: record.recipient, subject: subject,
-    body: [subject, basis, ...lines.map(([label, value]) => label + ' — ' + value), ...report.notes,
-      'עריכת נתוני הדוח — ' + url].join('\n'), htmlBody: htmlBody, name: 'כתבי דעת' };
+    body: [subject, intro, 'עריכת נתוני הדוח — ' + url].join('\n'),
+    htmlBody: htmlBody, name: 'כתבי דעת', attachments: [kdMonthlyReportPdf_(report, record.revision)] };
+}
+
+function kdMonthlyReportPdf_(report, revision) {
+  const logoUrl = 'https://raw.githubusercontent.com/shichati2-netizen/toradilay/portable-windows-v1.0.709-1/public/kitvei-daat-original.png';
+  const logo = UrlFetchApp.fetch(logoUrl).getBlob();
+  if (logo.getContentType() !== 'image/png') throw new Error('לא ניתן לטעון את לוגו כתבי דעת לדוח החודשי.');
+  const html = kdMonthlyReportPdfHtml_(report, revision, Utilities.base64Encode(logo.getBytes()));
+  const filename = 'כתבי דעת - דוח חודשי ' + report.monthLabel + (revision ? ' - מתוקן' : '') + '.pdf';
+  return Utilities.newBlob(html, 'text/html', 'report.html').getAs('application/pdf').setName(filename);
+}
+
+function kdMonthlyReportPdfHtml_(report, revision, logo) {
+  const fields = new Map(KD_MONTHLY_REPORT_FIELDS.map(([key, label, digits]) => [key, [label, digits]]));
+  const groups = [
+    ['משתמשים ותקציב', ['users', 'students', 'defaultPages', 'defaultAmount', 'budgetPages', 'budgetAmount']],
+    ['סריקות ועלויות', ['scannedPages', 'usageAmount', 'unmatchedPages']],
+    ['חריגה ממכסה לפני תשלומים', ['overCount', 'overPercent', 'overPages', 'overAmount']],
+    ['תשלומים ויתרת חריגה', ['paidCount', 'paidPages', 'paidAmount', 'remainingPages', 'remainingAmount']],
+  ];
+  const escape = kdQuotaHtml_;
+  const sections = groups.map(([heading, keys]) =>
+    '<section><h2>' + heading + '</h2><table><tbody>' + keys.map(key => {
+      const [label, digits] = fields.get(key);
+      const value = kdMonthlyReportFormat_(report[key], digits);
+      const direction = report[key] === '' ? 'rtl' : 'ltr';
+      return '<tr><th scope="row">' + escape(label) + '</th><td dir="' + direction + '">' +
+        escape(value) + '</td></tr>';
+    }).join('') + '</tbody></table></section>').join('');
+  const basis = 'בסיס החישוב: 1,400 תווים לעמוד לפי ' + kdMonthlyReportFormat_(report.rate, 3) + ' ש״ח ל־1,000 תווים.';
+  const notes = report.notes.length ? '<ul>' + report.notes.map(note => '<li>' + escape(note) + '</li>').join('') + '</ul>' : '';
+  return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="UTF-8">
+    <style>
+      @page { size: A4; margin: 13mm 17mm; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { margin: 0; color: #342113; font: 11pt Arial, sans-serif; }
+      .masthead { width: 100%; border-collapse: collapse; border-bottom: 2pt solid #ad8458; background: #fff8f0; }
+      .masthead td { padding: 11pt 15pt; vertical-align: middle; }
+      .brand { width: 98pt; text-align: center; font-size: 8pt; color: #805122; }
+      .brand img { display: block; width: 79pt; height: auto; margin: 0 auto 3pt; }
+      h1 { margin: 0 0 4pt; color: #342113; font-size: 24pt; }
+      .period { margin: 0; color: #805122; font-size: 14pt; font-weight: bold; }
+      section { margin-top: 9pt; page-break-inside: avoid; }
+      h2 { margin: 0; padding: 4pt 9pt; background: #f0e0cc; border-right: 3pt solid #ad8458; color: #57381d; font-size: 11pt; }
+      section table { width: 100%; border-collapse: collapse; }
+      section th, section td { border-bottom: 0.5pt solid #e3d4c3; padding: 3pt 9pt; line-height: 1.13; }
+      section th { text-align: right; font-weight: normal; }
+      section td { width: 24%; text-align: left; white-space: nowrap; font-weight: bold; }
+      footer { border-top: 1pt solid #ad8458; margin-top: 10pt; padding: 6pt 0 0; color: #68513d; font-size: 9pt; }
+      footer p { margin: 0; }
+      footer ul { margin: 4pt 0 0; padding-right: 13pt; }
+      footer li { margin: 2pt 0; }
+    </style></head><body>
+    <table class="masthead"><tr><td><h1>דוח חודשי</h1>
+    <p class="period">${escape(report.monthLabel)}${revision ? ' · דוח מתוקן' : ''}</p></td>
+    <td class="brand"><img src="data:image/png;base64,${logo}" alt="כתבי דעת">ישיבת דעת אהרן</td></tr></table>
+    ${sections}<footer><p>${escape(basis)}</p>${notes}</footer></body></html>`;
 }
 
 function kdMonthlyReportValidateEdit_(params, original) {
