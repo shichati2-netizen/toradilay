@@ -1,6 +1,8 @@
-import { setFeedbackSession } from "@/lib/server/feedback-session";
+import { getFeedbackStudent, setFeedbackSession } from "@/lib/server/feedback-session";
 import { getStudentMappingForLogin, parseHandwritingMappingName } from "@/lib/server/sheets";
 import { getStoredConfig, isAudioAccessAllowed, isHandwritingAccessAllowed } from "@/lib/server/settings";
+
+import { quotaScript } from "@/lib/server/usage-quotas";
 
 export const dynamic = "force-dynamic";
 
@@ -65,5 +67,16 @@ export async function POST(req: Request) {
     return response;
   } catch {
     return Response.json({ enabled: false, allowed: false, handwritingAllowed: false }, { status: 400 });
+  }
+}
+
+export async function PUT(req: Request) {
+  const student = getFeedbackStudent(req);
+  if (!student) return new Response(null, { status: 204 });
+  try {
+    await quotaScript("monthly-report-visit", { studentId: student.studentId });
+    return new Response(null, { status: 204 });
+  } catch {
+    return new Response(null, { status: 503 });
   }
 }

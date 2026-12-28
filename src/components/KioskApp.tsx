@@ -374,6 +374,9 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
         }
         setView("student-files");
         setHandwritingAssociationOpen(needsNameAssociation);
+        if (access.mappingChecked) {
+          void fetch("/api/transcription/access", { method: "PUT", keepalive: true }).catch(() => {});
+        }
 
         playSound("found");
         return true;

@@ -2640,6 +2640,13 @@ function syncKitveiDaatUsageQuotas() {
       const limits = kdQuotaOverrides_(props, master, settings, month);
       try {
         kdSyncUsage_(props, master, settings, month, limits);
+        if (typeof kdMonthlyReportAfterSync_ === 'function') {
+          try {
+            kdMonthlyReportAfterSync_(props, master, settings, month, limits);
+          } catch (error) {
+            console.error('Kitvei Daat monthly report:', error.message);
+          }
+        }
         kdQuotaMail_(props, master, settings);
       } finally {
         try {

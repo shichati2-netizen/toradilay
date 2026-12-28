@@ -722,6 +722,10 @@ function processTranscriptionReplies() {
  * - action=emails/transcriptions/all/ping: תאימות לממשק ה-Web App הישן.
  */
 function doPost(e) {
+  if (e?.parameter?.action === 'monthly-report-edit' && typeof kdMonthlyReportEditPage_ === 'function' &&
+      /^application\/x-www-form-urlencoded(?:;|$)/i.test(e.postData?.type || '')) {
+    return kdMonthlyReportEditPage_(e.parameter, true);
+  }
   if (e?.parameter?.action === 'nedarim-payment-confirm' &&
       /^application\/x-www-form-urlencoded(?:;|$)/i.test(e.postData?.type || '')) {
     return kdNedarimPaymentPage_(e.parameter, true);
@@ -765,6 +769,9 @@ function doPost(e) {
     return isAuthorizedTranscriptionToken_(body.token)
       ? transcriptionJsonOutput_({ ok: true, localScanSubmission: true })
       : transcriptionJsonOutput_({ ok: false, code: 'invalid-token', error: 'מפתח החיבור אינו תקין.' });
+  }
+  if (body?.action === 'monthly-report-visit' && typeof kdRecordMonthlyReportVisit_ === 'function') {
+    return kdRecordMonthlyReportVisit_(body);
   }
   if (body?.action === 'hi-sichosi-config') return configureHiSichosiMail_(body);
   if (body?.action === 'hi-sichosi-scan-submit') return handleTranscriptionSend_(body, false, true);
@@ -1238,6 +1245,9 @@ function doGet(e) {
   if (action === 'quota-overage-block') return kdScanOverageBlockPage_(e.parameter, false);
   if (action === 'nedarim-payment') return kdNedarimPaymentPage_(e.parameter, false);
   if (action === 'quota-edit') return kdQuotaEditPage_(e.parameter, false);
+  if (action === 'monthly-report-edit' && typeof kdMonthlyReportEditPage_ === 'function') {
+    return kdMonthlyReportEditPage_(e.parameter, false);
+  }
   if (action !== 'status') {
     return handleLegacyWebAppAction_(action || 'ping');
   }
