@@ -25,17 +25,22 @@ export async function PUT(req: Request) {
     const previous = await getTranscriptionSettings();
     const settings = await saveTranscriptionSettings(body.settings);
     const config = await getStoredConfig();
-    if (config.hiSichosiModelEnabled && (previous.hiSichosiEmail !== settings.hiSichosiEmail ||
-        previous.appsScriptUrl !== settings.appsScriptUrl || body.settings.appsScriptToken)) {
+    const shared = selectChanged(previous, settings, sharedTranscriptionKeys);
+    if (config.hiSichosiModelEnabled) {
       try {
-        await syncHiSichosiMailSettings(Boolean(settings.hiSichosiEmail), settings.hiSichosiEmail);
+        await syncHiSichosiMailSettings(true, settings.hiSichosiEmail);
+        settings.hiSichosiSynced = true;
+        // Include the address on retries, even when it was already saved locally.
+        shared.hiSichosiEmail = settings.hiSichosiEmail;
       } catch (error) {
-        settings.saveWarning = [settings.saveWarning, error instanceof Error ? error.message : "עדכון מסלול היא שיחתי בשרת נכשל."]
+        delete shared.hiSichosiEmail;
+        const reason = error instanceof Error ? error.message : "שגיאה בלתי צפויה.";
+        settings.saveWarning = [settings.saveWarning, "כתובת היא שיחתי לא סונכרנה עם השרת. " + reason]
           .filter(Boolean).join(" ");
       }
     }
     try {
-      await publishStationSettings({ transcription: selectChanged(previous, settings, sharedTranscriptionKeys) });
+      await publishStationSettings({ transcription: shared });
     } catch {
       settings.saveWarning = [settings.saveWarning, "הגדרות התמלול נשמרו בעמדה. אפשר לנסות להפיץ שוב מניהול עמדות."].filter(Boolean).join(" ");
     }

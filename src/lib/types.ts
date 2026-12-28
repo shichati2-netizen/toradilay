@@ -136,6 +136,8 @@ export interface TranscriptionSettings {
   /** חשבון השירות הייעודי לתיקיית כתב היד — פרטי המפתח עצמם אינם נשלחים ללקוח */
   handwritingDriveAccountConfigured: boolean;
   handwritingDriveAccountEmail: string;
+  /** אישור מהשרת לאחר שמירה דרך מסך התמלול. */
+  hiSichosiSynced?: boolean;
   /** אזהרה נקודתית בעת שמירה מוצלחת של שאר ההגדרות. */
   saveWarning?: string;
 }

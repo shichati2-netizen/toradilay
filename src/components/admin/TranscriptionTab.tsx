@@ -77,7 +77,7 @@ export function TranscriptionTab({ pin }: { pin: string }) {
   }, [pin]);
 
   const update = (patch: Partial<TranscriptionSettings>) => {
-    setSettings((current) => ({ ...current, ...patch }));
+    setSettings((current) => ({ ...current, ...patch, hiSichosiSynced: undefined }));
     setScanConnection(null);
     setSaved(false);
     setError(null);
@@ -390,6 +390,9 @@ export function TranscriptionTab({ pin }: { pin: string }) {
           <Field label="כתובת המייל לשליחה ולקבלת תוצאות של היא שיחתי">
             <input type="email" value={settings.hiSichosiEmail ?? ""} onChange={(event) => update({ hiSichosiEmail: event.target.value })} className={inputClass} dir="ltr" />
           </Field>
+          {saved && settings.hiSichosiSynced && (
+            <p role="status" className="text-xs text-emerald-300">כתובת המייל של היא שיחתי אושרה בשרת.</p>
+          )}
           <Field label="כתובת Web App של Google Apps Script">
             <input type="url" value={settings.appsScriptUrl} onChange={(event) => update({ appsScriptUrl: event.target.value })} placeholder="https://script.google.com/macros/s/.../exec" className={inputClass} dir="ltr" />
           </Field>
