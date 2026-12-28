@@ -341,11 +341,78 @@ function kdMonthlyReportMessage_(form, record, token) {
     htmlBody: htmlBody, name: 'כתבי דעת', attachments: [kdMonthlyReportPdf_(report, record.revision)] };
 }
 
+// The original app logo resized for print and embedded to render without network access.
+const KD_MONTHLY_REPORT_LOGO_PNG = [
+  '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',
+  '+hwp63sPAAAAAElFTkSuQmCC',
+].join('');
+
 function kdMonthlyReportPdf_(report, revision) {
-  const logoUrl = 'https://raw.githubusercontent.com/shichati2-netizen/toradilay/portable-windows-v1.0.709-1/public/kitvei-daat-original.png';
-  const logo = UrlFetchApp.fetch(logoUrl).getBlob();
-  if (logo.getContentType() !== 'image/png') throw new Error('לא ניתן לטעון את לוגו כתבי דעת לדוח החודשי.');
-  const html = kdMonthlyReportPdfHtml_(report, revision, Utilities.base64Encode(logo.getBytes()));
+  const html = kdMonthlyReportPdfHtml_(report, revision, KD_MONTHLY_REPORT_LOGO_PNG);
   const filename = 'כתבי דעת - דוח חודשי ' + report.monthLabel + (revision ? ' - מתוקן' : '') + '.pdf';
   return Utilities.newBlob(html, 'text/html', 'report.html').getAs('application/pdf').setName(filename);
 }
@@ -353,8 +420,8 @@ function kdMonthlyReportPdf_(report, revision) {
 function kdMonthlyReportPdfHtml_(report, revision, logo) {
   const fields = new Map(KD_MONTHLY_REPORT_FIELDS.map(([key, label, digits]) => [key, [label, digits]]));
   const groups = [
-    ['משתמשים ותקציב', ['users', 'students', 'defaultPages', 'defaultAmount', 'budgetPages', 'budgetAmount']],
-    ['סריקות ועלויות', ['scannedPages', 'usageAmount', 'unmatchedPages']],
+    ['משתמשים, מכסות ותקציב', ['users', 'students', 'defaultPages', 'defaultAmount', 'budgetPages', 'budgetAmount']],
+    ['עמודים שנסרקו בפועל ועלויות', ['scannedPages', 'usageAmount', 'unmatchedPages']],
     ['חריגה ממכסה לפני תשלומים', ['overCount', 'overPercent', 'overPages', 'overAmount']],
     ['תשלומים ויתרת חריגה', ['paidCount', 'paidPages', 'paidAmount', 'remainingPages', 'remainingAmount']],
   ];
