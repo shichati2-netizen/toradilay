@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 const sent = [];
+let serial = 0;
 const stored = new Map();
 const props = {
   getProperty: key => stored.get(key) ?? null,
@@ -13,11 +14,10 @@ const props = {
 const box = vm.createContext({
   console,
   PropertiesService: { getScriptProperties: () => props },
-  LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+  LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
   ScriptApp: { getService: () => ({ getUrl: () => "https://example.test/exec" }) },
   MailApp: { sendEmail: message => sent.push(message), getRemainingDailyQuota: () => 1 },
-  HtmlService: { createHtmlOutput: html => ({ setTitle: () => html }) },
-  Utilities: { getUuid: () => "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", formatDate: () => "08" },
+  Utilities: { getUuid: () => (++serial).toString(16).padStart(32, "0"), formatDate: () => "08" },
 });
 for (const file of ["ToraDelia_Combined_Mail_Transcription.gs", "Kitvei_Daat_Usage_Quotas.gs", "Kitvei_Daat_Monthly_Report.gs"]) {
   vm.runInContext(fs.readFileSync("apps-script/" + file, "utf8"), box);
@@ -59,30 +59,64 @@ assert.equal(box.kdMonthlyReportTotals_(budget, usage, { available: false, byStu
 
 const report = { ...result, monthLabel: box.kdMonthLabel_(month), notes: [] };
 box.kdQuotaMaster_ = () => ({});
-box.kdMonthlyReportPreferences_ = () => ({ email: "manager@example.test", rate: 1.8 });
+const recipients = ["manager@example.test", "quota@example.test"];
+box.kdMonthlyReportPreferences_ = () => ({ recipients, rate: 1.8 });
 box.kdMonthlySaveBudget_ = () => budget;
 box.kdMonthlyReportSource_ = () => report;
+const schema = box.kdMonthlyReportFormFields_();
+const readers = new Set(["former@example.test"]);
+const form = {
+  getId: () => "google-form-id",
+  isAcceptingResponses: () => true,
+  getPublishedReaders: () => [...readers].map(email => ({ getEmail: () => email })),
+  addPublishedReaders: emails => emails.forEach(email => readers.add(email)),
+  removePublishedReader: email => readers.delete(email),
+  getItems: () => schema.map(([key, label]) => {
+    const item = { createResponse: value => [key, value] };
+    return { getTitle: () => label, asParagraphTextItem: () => item, asTextItem: () => item };
+  }),
+  createResponse() {
+    const params = new URLSearchParams();
+    return {
+      withItemResponse: function ([key, value]) { params.set(key, value); return this; },
+      toPrefilledUrl: () => "https://docs.google.com/forms/d/e/example/viewform?" + params.toString(),
+    };
+  },
+};
+box.kdOpenMonthlyReportForm_ = () => form;
+props.setProperty("KD_MONTHLY_REPORT_FORM_ID", form.getId());
 props.setProperty("KD_MONTHLY_REPORT_STARTED_AT", "2026-12-28T08:00:00.000Z");
 box.kdMonthlyReportAfterSync_(props, {}, {}, "5787-05", new Map());
 box.kdMonthlyReportAfterSync_(props, {}, {}, "5787-05", new Map());
-assert.equal(sent.length, 1);
-assert.equal(sent[0].to, "manager@example.test");
-const code = /[?&]code=([a-f0-9]{64})/.exec(sent[0].body)[1];
-const form = box.kdMonthlyReportEditPage_({ code }, false);
-assert.match(form, /name="scannedPages"/);
-assert.match(form, /name="paidAmount"/);
-assert.doesNotMatch(box.kdMonthlyReportEditPage_({ code: "invalid" }, false), /name="scannedPages"/);
-
-const fields = vm.runInContext("KD_MONTHLY_REPORT_FIELDS", box);
-const edited = Object.fromEntries(fields.map(([key, , digits]) => [key, box.kdMonthlyReportFormat_(report[key], digits)]));
-Object.assign(edited, { code, revision: "0", monthLabel: report.monthLabel, rate: "1.8",
-  scannedPages: "25", paidAmount: "7.2", email: "other@example.test", notes: "<script>note</script>" });
-assert.match(box.kdMonthlyReportEditPage_(edited, true), /הדוח המתוקן נשלח/);
+assert.deepEqual([...readers], recipients);
+assert.deepEqual(sent.map(item => item.to), recipients);
+function linkParams(message) {
+  const url = /https:\/\/docs\.google\.com\/forms\/[^\n\s]+/.exec(message.body)[0];
+  return new URL(url).searchParams;
+}
+const prefill = linkParams(sent[0]);
+assert.equal(prefill.get("scannedPages"), "24");
+assert.notEqual(prefill.get("code"), linkParams(sent[1]).get("code"));
+const edited = Object.fromEntries(prefill);
+Object.assign(edited, { scannedPages: "25", paidAmount: "7.2", notes: "<script>note</script>" });
+function submit(email, answers, source = form) {
+  return box.onKitveiDaatMonthlyReportFormSubmit({ source, response: {
+    getId: () => "response-1",
+    getRespondentEmail: () => email,
+    getItemResponses: () => schema.filter(([key]) => key in answers)
+      .map(([key, label]) => ({ getItem: () => ({ getTitle: () => label }), getResponse: () => answers[key] })),
+  } });
+}
+submit(recipients[1], edited);
 assert.equal(sent.length, 2);
-assert.equal(sent[1].to, "manager@example.test");
-assert.match(sent[1].body, /63/);
-assert.match(sent[1].body, /7\.2/);
-assert.doesNotMatch(sent[1].htmlBody, /<script>note/);
-assert.match(box.kdMonthlyReportEditPage_(edited, true), /גרסת הדוח כבר השתנתה/);
+submit(recipients[0], edited, { getId: () => "foreign-form-id" });
 assert.equal(sent.length, 2);
-console.log("Monthly report: Hebrew rollover, pages and costs, per-student coverage and editing passed.");
+submit(recipients[0], edited);
+assert.equal(sent.length, 3);
+assert.equal(sent[2].to, recipients[0]);
+assert.equal(linkParams(sent[2]).get("usageAmount"), "63");
+assert.equal(linkParams(sent[2]).get("paidAmount"), "7.2");
+assert.doesNotMatch(sent[2].htmlBody, /<script>note/);
+submit(recipients[0], edited);
+assert.equal(sent.length, 3);
+console.log("Monthly report: Hebrew rollover, page costs, recipient isolation, Google Forms prefill and correction passed.");
