@@ -19,7 +19,13 @@ const box = vm.createContext({
   LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
   ScriptApp: { getService: () => ({ getUrl: () => "https://example.test/exec" }) },
   MailApp: { sendEmail: message => sent.push(message), getRemainingDailyQuota: () => 1 },
-  Utilities: { getUuid: () => (++serial).toString(16).padStart(32, "0"), formatDate: (_date, _zone, format) => format === "H" ? String(hour) : format === "HH:mm" ? "15:00" : localDate },
+  UrlFetchApp: { fetch: () => ({ getBlob: () => ({
+    getContentType: () => "image/png", getBytes: () => Buffer.from("test-logo"),
+  }) }) },
+  Utilities: {
+    base64Encode: bytes => Buffer.from(bytes).toString("base64"),
+    newBlob: html => ({ getAs: type => ({ setName: name => ({ html, type, name }) }) }),
+    getUuid: () => (++serial).toString(16).padStart(32, "0"), formatDate: (_date, _zone, format) => format === "H" ? String(hour) : format === "HH:mm" ? "15:00" : localDate },
 });
 for (const file of ["ToraDelia_Combined_Mail_Transcription.gs", "Kitvei_Daat_Usage_Quotas.gs", "Kitvei_Daat_Monthly_Report.gs"]) {
   vm.runInContext(fs.readFileSync("apps-script/" + file, "utf8"), box);
@@ -98,6 +104,14 @@ box.kdMonthlyReportAfterSync_(props, {}, {}, month, new Map());
 box.kdMonthlyReportAfterSync_(props, {}, {}, month, new Map());
 assert.deepEqual([...readers], recipients);
 assert.deepEqual(sent.map(item => item.to), recipients);
+const pdf = sent[0].attachments[0];
+assert.equal(pdf.type, "application/pdf");
+assert.match(pdf.name, /דוח חודשי.*\.pdf$/);
+assert.match(pdf.html, /img src="data:image\/png;base64,/);
+assert.match(pdf.html, /עמודים שנסרקו בפועל<\/th><td dir="ltr">24/);
+assert.match(pdf.html, /תשלומים ויתרת חריגה/);
+assert.doesNotMatch(pdf.html, /docs\.google\.com/);
+assert.doesNotMatch(sent[0].body, /עמודים שנסרקו בפועל/);
 function linkParams(message) {
   const url = /https:\/\/docs\.google\.com\/forms\/[^\n\s]+/.exec(message.body)[0];
   return new URL(url).searchParams;
@@ -125,6 +139,9 @@ assert.equal(sent[2].to, recipients[0]);
 assert.equal(linkParams(sent[2]).get("usageAmount"), "63");
 assert.equal(linkParams(sent[2]).get("paidAmount"), "7.2");
 assert.doesNotMatch(sent[2].htmlBody, /<script>note/);
+assert.match(sent[2].attachments[0].name, /מתוקן\.pdf$/);
+assert.match(sent[2].attachments[0].html, /&lt;script&gt;note&lt;\/script&gt;/);
+assert.match(sent[2].attachments[0].html, /עמודים שנסרקו בפועל<\/th><td dir="ltr">25/);
 submit(recipients[0], edited);
 assert.equal(sent.length, 3);
 console.log("Monthly report: Hebrew day 29, page costs, recipient isolation, Google Forms prefill and correction passed.");
