@@ -1,4 +1,7 @@
+import { readdir } from "node:fs/promises";
 import type { RegisteredStudent } from "@/lib/types";
+import { normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
+import { getStoredConfig } from "@/lib/server/settings";
 import { logActivity } from "@/lib/server/activity";
 import { checkManagementRequest } from "@/lib/server/guard";
 import { addStudentToHandwritingMapping, deleteRegisteredStudent, editRegisteredStudent, listRegisteredStudents, parseHandwritingMappingName } from "@/lib/server/sheets";
@@ -34,11 +37,41 @@ export async function POST(req: Request) {
   }
 }
 
+async function getHandwritingFolderKeys(): Promise<Set<string> | null> {
+  const config = await getStoredConfig();
+  let names: string[];
+  if (config.localHandwritingSearchEnabled) {
+    if (!config.localHandwritingSearchPath.trim()) return null;
+    const entries = await readdir(config.localHandwritingSearchPath, { withFileTypes: true });
+    names = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } else {
+    const rootId = config.transcriptionHandwritingRootFolderId;
+    if (!/^[A-Za-z0-9_-]{10,120}$/.test(rootId)) return null;
+    const root = await scrapeFolder(rootId, { fresh: true });
+    if (!root.ok) return null;
+    names = root.folders.map((folder) => folder.name);
+  }
+  return new Set(names.map(normalizeFolderName).filter(Boolean));
+}
+
 export async function GET(req: Request) {
   const check = await checkManagementRequest(req);
   if (!check.ok) return Response.json({ error: check.error }, { status: check.status });
   try {
-    return Response.json({ students: await listRegisteredStudents() });
+    const includeFolders = new URL(req.url).searchParams.get("handwritingFolders") === "1";
+    const [students, folderKeys] = await Promise.all([
+      listRegisteredStudents(),
+      includeFolders ? getHandwritingFolderKeys().catch((error: unknown) => {
+        console.warn("[register] handwriting folders unavailable:", error);
+        return null;
+      }) : null,
+    ]);
+    return Response.json({
+      students: folderKeys ? students.map((student) => {
+        const name = parseHandwritingMappingName(student.fullName);
+        return { ...student, handwritingFolderLinked: name !== null && folderKeys.has(normalizeFolderName(name)) };
+      }) : students,
+    });
   } catch (error) {
     console.error("[register] listing failed:", error);
     return Response.json({ error: "לא ניתן לטעון את רשימת התלמידים מגיליון המיפוי." }, { status: 502 });
