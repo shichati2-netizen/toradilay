@@ -4,7 +4,13 @@ const vm=require('node:vm');
 const {createHash}=require('node:crypto');
 const box={console,KD_QUOTA_SETTINGS:"quota-settings",SpreadsheetApp:{flush(){}},Utilities:{getUuid:()=>'aa111111-1111-4111-8111-111111111111',
     DigestAlgorithm:{SHA_256:'sha256'},computeDigest:(algo,value)=>createHash(algo).update(value).digest(),
-    base64EncodeWebSafe:value=>Buffer.from(value).toString('base64url')},
+    base64EncodeWebSafe:value=>Buffer.from(value).toString('base64url'),
+    formatDate(date,timeZone,format){
+      assert.equal(format,'dd/MM/yyyy HH:mm:ss');
+      const fields=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone, year:'numeric', month:'2-digit', day:'2-digit',
+        hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'}).formatToParts(date).map(part=>[part.type,part.value]));
+      return fields.day+'/'+fields.month+'/'+fields.year+' '+fields.hour+':'+fields.minute+':'+fields.second;
+    }},
   kdSafeCell_:x=>x,kdQuotaHtml_:x=>String(x),kdQuotaPage_:(html)=>html};
 vm.createContext(box);
 const sourceCode=require('node:fs').readFileSync('apps-script/Kitvei_Daat_Usage_Quotas.gs','utf8');
@@ -58,7 +64,7 @@ assert.equal(parsed.details.email,'payer@example.test');
 assert.equal(parsed.details.comments,'הערה לדוגמה');
 box.kdNedarimRows_=()=>source;
 box.kdJournalStudentNames_=()=>names;
-box.kdNedarimDate_=()=>2000;
+box.kdNedarimDate_=value=>value ? 2000 : NaN;
 box.kdNedarimNotifyManager_=(_p,_sheet,row)=>{mail++;rows[row-4][7]='נשלחה';};
 
 const journal=[];
@@ -162,7 +168,7 @@ console.log('Passed: explicit and concurrent-safe control of automatic mode.');
 
  
 // Payment exceptions are visible to full management, not approvable, and remain open on reruns.
-const missing={row:12,values:['1005',input[1],'','9.00',...input.slice(4)],details:{payerName:'משלם ללא תעודה',phone:'0500000001',email:'test@example.test',receipt:'123',comments:'בירור'}};
+const missing={row:12,values:['1005','Mon Dec 28 2026 16:56:17 GMT+0200 (שעון ישראל (חורף))','','9.00',...input.slice(4)],details:{payerName:'משלם ללא תעודה',phone:'500000001',email:'test@example.test',receipt:'123',comments:'בירור'}};
 const unknown={row:13,values:['1006',input[1],'001234567','5.40',...input.slice(4)],details:{payerName:'משלם לא רשום',phone:'0500000002'}};
 const wrongAmount={row:14,values:['1007',input[1],id,'5.41',...input.slice(4)]};
 const previousCredits=credits,previousMail=mail;
@@ -183,7 +189,13 @@ let alert=verification.find(row=>row.transaction==='1005');
 assert.equal(alert.payerName,missing.details.payerName);
 assert.equal(alert.studentId,'');
 assert.equal(alert.phone,'0500000001');
-assert.equal(alert.date,input[1]);
+assert.equal(alert.date,'28/12/2026 16:56:17');
+assert.equal(box.kdNedarimDisplayDate_('Mon Jun 01 2026 13:00:00 GMT+0000 (UTC)'), '01/06/2026 16:00:00');
+assert.equal(box.kdNedarimDisplayDate_(''), '');
+assert.equal(box.kdNedarimPhone_('0500000000'), '0500000000');
+assert.equal(box.kdNedarimPhone_('20000000'), '020000000');
+assert.equal(box.kdNedarimPhone_('+972-50-0000000'), '+972-50-0000000');
+assert.equal(box.kdNedarimPhone_('1234'), '1234');
 assert.equal(alert.cents,900);
 assert.equal(alert.estimatedUnits,5);
 assert.equal(alert.email,'test@example.test');

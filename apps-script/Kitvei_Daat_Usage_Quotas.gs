@@ -464,6 +464,10 @@ function kdReadManagementHistory_(props, master, includeNedarim) {
     if (!/^[A-Za-z0-9_-]{43}$/.test(alertId) || (!includeNedarim && title.includes('נדרים'))) continue;
     let details = null;
     try { if (json) details = JSON.parse(json); } catch (_) {}
+    if (details && typeof details === 'object' && title === 'עסקת נדרים טעונה אימות') {
+      details.date = kdNedarimDisplayDate_(details.date);
+      details.phone = kdNedarimPhone_(details.phone);
+    }
     entries.set(alertId, { alertId, at, title, status, monthLabel, name, studentId, units, details,
       unread: kdAlertUnread_(saved[KD_MANAGEMENT_ALERT_READ + alertId], false) });
   }
@@ -3078,16 +3082,36 @@ function kdNedarimClassify_(entry, names) {
 }
 
 function kdNedarimDate_(value) {
+  const text = String(value ?? '').trim();
   for (const [pattern, format] of [
     [/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/, 'dd/MM/yyyy HH:mm:ss'],
     [/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/, 'dd/MM/yyyy HH:mm'],
     [/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, 'yyyy-MM-dd HH:mm:ss'],
   ]) {
-    if (!pattern.test(value)) continue;
-    const date = Utilities.parseDate(value, 'Asia/Jerusalem', format);
-    if (Utilities.formatDate(date, 'Asia/Jerusalem', format) === value) return date.valueOf();
+    if (!pattern.test(text)) continue;
+    try {
+      const date = Utilities.parseDate(text, 'Asia/Jerusalem', format);
+      if (Utilities.formatDate(date, 'Asia/Jerusalem', format) === text) return date.valueOf();
+    } catch (_) {
+      return NaN;
+    }
   }
   return NaN;
+}
+
+function kdNedarimDisplayDate_(value) {
+  const text = String(value ?? '').trim();
+  // Older exports converted a Sheets Date to its English string with a GMT offset.
+  const nativeDate = /^([A-Za-z]{3} [A-Za-z]{3} \d{2} \d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d{4})(?: \([^\r\n]*\))?$/.exec(text);
+  const time = nativeDate ? Date.parse(nativeDate[1]) : kdNedarimDate_(text);
+  return Number.isFinite(time) ? Utilities.formatDate(new Date(time), 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm:ss') : '';
+}
+
+function kdNedarimPhone_(value) {
+  const phone = String(value ?? '').trim();
+  // Repair the domestic formats for which Sheets can drop a single leading zero.
+  const digits = phone.replace(/[ -]/g, '');
+  return /^(?:[57]\d{8}|[23489]\d{7})$/.test(digits) ? '0' + phone : phone;
 }
 
 function kdNedarimLedger_(master, create) {
@@ -3242,8 +3266,8 @@ function kdNedarimVerificationAlerts_(props, master) {
     const estimatedUnits = cents && cents % KD_NEDARIM_CENTS_PER_UNIT === 0 && ['ILS', '1', 'ש״ח'].includes(currency) ? cents / KD_NEDARIM_CENTS_PER_UNIT : null;
     const loggedAt = new Date(record[1]);
     return [{
-      transaction, date, at: Number.isFinite(loggedAt.valueOf()) ? loggedAt.toISOString() : '',
-      studentId, originalStudentId, name: String(record[3] || ''), payerName: entry?.details?.payerName || '', phone: entry?.details?.phone || '',
+      transaction, date: kdNedarimDisplayDate_(date), at: Number.isFinite(loggedAt.valueOf()) ? loggedAt.toISOString() : '',
+      studentId, originalStudentId, name: String(record[3] || ''), payerName: entry?.details?.payerName || '', phone: kdNedarimPhone_(entry?.details?.phone),
       email: entry?.details?.email || '', receipt: entry?.details?.receipt || '', comments: entry?.details?.comments || '',
       cents, amount: amount || '', currency, category, confirmation, type, installments, estimatedUnits,
       detail: String(record[8] || KD_NEDARIM_IDENTITY_PROBLEM),
