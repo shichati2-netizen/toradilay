@@ -1,0 +1,7 @@
+{
+  "identifier": "desktop-main",
+  "description": "Only the local main document can request a native folder picker.",
+  "windows": ["main"],
+  "remote": { "urls": ["http://localhost:*/*"] },
+  "permissions": ["allow-select-student-folder"]
+}

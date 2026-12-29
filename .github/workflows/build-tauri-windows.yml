@@ -1,0 +1,102 @@
+name: Build Kitvei Daat Tauri for Windows
+
+on:
+  push:
+    branches: ["windows-validation/tauri-webview"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tauri-windows:
+    runs-on: windows-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install npm dependencies
+        run: npm install --legacy-peer-deps
+      - name: Verify the desktop code
+        run: |
+          npm run typecheck
+          node --check desktop-tauri/server.cjs
+          node --check desktop-tauri/bridge.js
+          node scripts/validate-desktop-runtime.cjs
+          node scripts/validate-portable-update.cjs
+          node scripts/validate-scanner-integration.mjs
+      - name: Build Next.js frontend and server
+        run: |
+          npm version "1.0.${{ github.run_number }}-${{ github.run_attempt }}" --no-git-tag-version --ignore-scripts --no-package-lock
+          npm run build:app
+      - name: Stage the native WIA library
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "naps2.wia.2.0.3.zip"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/naps2.wia/2.0.3/naps2.wia.2.0.3.nupkg" -OutFile $package
+          if ((Get-FileHash -Path $package -Algorithm SHA256).Hash -ne "11256ec5cde4ef8a49928978649d414d748e8e6a97ae6981e9c23bb4189b5f77") {
+            throw "The NAPS2.Wia package failed SHA-256 verification."
+          }
+          $library = Join-Path $env:RUNNER_TEMP "naps2-wia"
+          Expand-Archive -Path $package -DestinationPath $library
+          Copy-Item (Join-Path $library "lib/net462/NAPS2.Wia.dll") "electron/NAPS2.Wia.dll"
+          Copy-Item (Join-Path $library "LICENSE") "electron/NAPS2.Wia-LICENSE.txt"
+      - name: Download and verify portable SumatraPDF for PDF printing
+        if: startsWith(github.ref, 'refs/heads/windows-validation/') || (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/release/windows-scan-mail-diagnostics' && startsWith(github.event.head_commit.message, 'release:')) || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
+        shell: pwsh
+        run: |
+          $version = "3.6.1"
+          $url = "https://www.sumatrapdfreader.org/dl/rel/$version/SumatraPDF-$version-64.zip"
+          $expectedHash = "98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544"
+          $archive = Join-Path $env:RUNNER_TEMP "SumatraPDF-$version-64.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "SumatraPDF"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actualHash = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $expectedHash) { throw "SumatraPDF SHA256 verification failed: $actualHash" }
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $sumatra = Get-ChildItem -Path $extract -Filter "SumatraPDF-*.exe" -Recurse | Select-Object -First 1
+          if (!$sumatra) { throw "SumatraPDF executable was not found in the verified archive." }
+          Copy-Item $sumatra.FullName "electron/SumatraPDF.exe" -Force
+          if (!(Test-Path "electron/SumatraPDF.exe")) { throw "Failed to stage SumatraPDF.exe for packaging." }
+          Write-Host "Verified and staged SumatraPDF $version for bundled PDF printing."
+      - name: Prepare the Tauri resources
+        shell: pwsh
+        run: scripts/prepare-tauri-windows.ps1
+      - name: Build the Windows WebView2 launcher
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed.' }
+          cargo +stable build --release --manifest-path desktop-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Tauri build failed.' }
+          Copy-Item 'desktop-tauri/target/release/kitvei-daat-tauri.exe' 'dist-electron/tauri-portable/Kinyan-Daat.exe'
+      - name: Test the packaged WebView2 launch
+        shell: pwsh
+        run: scripts/validate-tauri-launch.ps1
+      - name: Package the portable Tauri build
+        shell: pwsh
+        run: |
+          $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
+          $original = "dist-electron/Kinyan-Daat-Windows-v$version.zip"
+          python scripts/package-portable-update.py --app dist-electron/tauri-portable --output dist-electron --version $version --full-only
+          if ($LASTEXITCODE -ne 0) { throw 'Portable Tauri packaging failed.' }
+          Rename-Item $original "Kinyan-Daat-Tauri-Windows-v$version.zip"
+      - name: Upload the portable Tauri ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kinyan-Daat-Tauri-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+          path: dist-electron/Kinyan-Daat-Tauri-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          if-no-files-found: error
+          retention-days: 30

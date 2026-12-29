@@ -3,13 +3,16 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { spawn } = require("node:child_process");
-const { Transform } = require("node:stream");
+const { Readable, Transform } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { setTimeout: delay } = require("node:timers/promises");
 
 const repo = "shichati2-netizen/toradilay";
 const releasesApi = `https://api.github.com/repos/${repo}/releases`;
-const tagPrefix = "portable-windows-v";
+const desktopChannels = {
+  electron: { tagPrefix: "portable-windows-v", assetPrefix: "Kinyan-Daat" },
+  tauri: { tagPrefix: "tauri-windows-v", assetPrefix: "Kinyan-Daat-Tauri" },
+};
 const exeName = "Kinyan-Daat.exe";
 const downloadHosts = new Set(["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]);
 const maxPackageBytes = 1024 ** 3;
@@ -30,7 +33,8 @@ function compareVersions(first, second) {
   return 0;
 }
 
-function selectUpdate(releases, installedVersion, targetVersion) {
+function selectUpdate(releases, installedVersion, targetVersion, channel = "electron") {
+  const { tagPrefix, assetPrefix } = desktopChannels[channel];
   if (!Array.isArray(releases) || !versionParts(installedVersion)) throw new Error("לא ניתן לקרוא את רשימת הגרסאות.");
   let latest = null;
   for (const release of releases) {
@@ -43,8 +47,8 @@ function selectUpdate(releases, installedVersion, targetVersion) {
   if (!latest) return null;
   const { version, release } = latest;
   const names = [
-    `Kinyan-Daat-Update-v${installedVersion}-to-v${version}.zip`,
-    `Kinyan-Daat-Windows-v${version}.zip`,
+    `${assetPrefix}-Update-v${installedVersion}-to-v${version}.zip`,
+    `${assetPrefix}-Windows-v${version}.zip`,
   ];
   for (const name of names) {
     const url = `https://github.com/${repo}/releases/download/${release.tag_name}/${name}`;
@@ -99,11 +103,29 @@ function getDownload(url, signal, network) {
   });
 }
 
+async function fetchDownload(initialUrl, signal, network) {
+  let url = initialUrl;
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    verifyDownloadUrl(url);
+    const response = await network.fetch(url, { redirect: "manual", signal });
+    if (response.status === 200 && response.body) return Readable.fromWeb(response.body);
+    const location = response.headers.get("location");
+    await response.body?.cancel();
+    if (response.status < 300 || response.status >= 400 || !location) {
+      throw new Error(`הורדת העדכון נכשלה (HTTP ${response.status}).`);
+    }
+    url = new URL(location, url).href;
+  }
+  throw new Error("הורדת העדכון הופנתה יותר מדי פעמים.");
+}
+
 async function downloadUpdate(update, destination, network, onProgress) {
   let percent = 0;
   onProgress(percent);
   const signal = AbortSignal.timeout(20 * 60 * 1000);
-  const response = await getDownload(update.url, signal, network);
+  const response = typeof network.request === "function"
+    ? await getDownload(update.url, signal, network)
+    : await fetchDownload(update.url, signal, network);
   const hash = createHash("sha256");
   let total = 0;
   const check = new Transform({
@@ -131,12 +153,12 @@ function powerShellArgs(script, action, stage, root, version) {
     "-Action", action, "-Stage", stage, "-InstallDirectory", root, "-Version", version];
 }
 
-async function startInstaller(script, stage, root, version, logPath, onProgress) {
+async function startInstaller(script, stage, root, version, logPath, onProgress, launcherPid) {
   // On Windows the bootstrap starts PowerShell outside Node's child-process job.
   const args = powerShellArgs(script, process.platform === "win32" ? "launch" : "install", stage, root, version);
   const launchLog = path.join(path.dirname(logPath), "portable-update-launch.log");
   const output = await fsp.open(launchLog, "w");
-  const child = spawn(powershell, [...args, "-OldPid", String(process.pid), "-LogPath", logPath], {
+  const child = spawn(powershell, [...args, "-OldPid", String(launcherPid), "-LogPath", logPath], {
     cwd: root, stdio: ["ignore", output.fd, output.fd], windowsHide: true,
   });
   let launchError;
@@ -181,7 +203,8 @@ async function startInstaller(script, stage, root, version, logPath, onProgress)
   );
 }
 
-async function checkPortableUpdate(version, network, targetVersion, signal) {
+async function checkPortableUpdate(version, network, targetVersion, signal, channel = "electron") {
+  const { tagPrefix } = desktopChannels[channel];
   const get = async (url, single) => {
     const response = await network.fetch(url, {
       headers: { Accept: "application/vnd.github+json", "Cache-Control": "no-cache" },
@@ -202,7 +225,7 @@ async function checkPortableUpdate(version, network, targetVersion, signal) {
   if (targetVersion) {
     if (compareVersions(targetVersion, version) <= 0) return null;
     const releases = await get(`${releasesApi}/tags/${tagPrefix}${targetVersion}`, true);
-    const update = selectUpdate(releases, version, targetVersion);
+    const update = selectUpdate(releases, version, targetVersion, channel);
     if (!update) throw new Error("הגרסה שאושרה אינה זמינה להורדה מאומתת.");
     return update;
   }
@@ -231,17 +254,17 @@ async function checkPortableUpdate(version, network, targetVersion, signal) {
     throw new Error("רשימת עדכוני Windows אינה זמינה כרגע. נסה שוב.");
   }
   const releases = [latest, list].flatMap((result) => result.status === "fulfilled" ? result.value : []);
-  return selectUpdate(releases, version);
+  return selectUpdate(releases, version, undefined, channel);
 }
 
-async function preparePortableUpdate({ executable, appPath, version, logPath, onStatus, network, targetVersion }) {
+async function preparePortableUpdate({ executable, appPath, version, logPath, onStatus, network, targetVersion, channel = "electron", launcherPid = process.pid }) {
   const root = path.dirname(executable);
   if (path.basename(executable).toLowerCase() !== exeName.toLowerCase() ||
       path.relative(root, appPath).toLowerCase() !== path.join("resources", "app").toLowerCase()) {
     throw new Error("עדכון שקט זמין בגרסת Windows הניידת.");
   }
   onStatus("checking");
-  const update = await checkPortableUpdate(version, network, targetVersion);
+  const update = await checkPortableUpdate(version, network, targetVersion, undefined, channel);
   if (!update) return null;
 
   let stage;
@@ -252,7 +275,7 @@ async function preparePortableUpdate({ executable, appPath, version, logPath, on
     const script = path.join(stage, "portable-update.ps1");
     await fsp.copyFile(path.join(appPath, "electron", "portable-update.ps1"), script);
     await startInstaller(script, stage, root, update.version, logPath,
-      (percent) => onStatus("preparing", update.version, percent));
+      (percent) => onStatus("preparing", update.version, percent), launcherPid);
     return update.version;
   } catch (error) {
     if (stage) await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});

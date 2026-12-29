@@ -18,12 +18,12 @@ function contains(source, pattern, message) {
 }
 
 const dialog = read("src/components/ScannerHardwareDialog.tsx");
-const electron = read("electron/main.cjs");
+const nativeServices = read("electron/native-services.cjs");
 const wia = read("electron/wia-scan.ps1");
 const nativeWia = read("electron/NativeDuplexScan.cs");
 contains(dialog, /source === "feeder" && duplex/, "The dialog disables duplex for the flatbed");
 contains(dialog, /scanWithScanner\(\{ deviceId, source, duplex: scanDuplex/, "The selected source reaches Electron");
-contains(electron, /"-Source", source, "-Duplex"/, "Electron passes the source to the scanner");
+contains(nativeServices, /"-Source", source, "-Duplex"/, "The desktop bridge passes the source to the scanner");
 contains(wia, /if \(\$flatbedRequested\) \{\s*\$paths = \[NativeDuplexScan\]::CaptureFlatbed/, "Flatbed uses its own WIA path");
 contains(wia, /\$handling\.Value = 2/, "Legacy flatbed explicitly selects the glass");
 contains(wia, /\$Source -eq "feeder" -and -not \$feederEnabled/, "An explicit feeder request cannot fall back to the glass");
