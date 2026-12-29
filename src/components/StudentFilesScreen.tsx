@@ -192,6 +192,7 @@ export function StudentFilesScreen({
   const [mailError, setMailError] = useState("");
   const [mailStatus, setMailStatus] = useState("");
   const [proofreadPrint, setProofreadPrint] = useState<TranscriptionDriveFile | null>(null);
+  const [previewCounts, setPreviewCounts] = useState<Record<string, number>>({});
   const [reportedCounts, setReportedCounts] = useState<Record<string, { count: number; source: "activity" | "hi-sichosi" }>>({});
 
   useEffect(() => {
@@ -681,6 +682,11 @@ export function StudentFilesScreen({
                 const previewUrl =
                   "/api/transcription/handwriting-preview?studentId=" + encodeURIComponent(studentId) + "&fileId=" + encodeURIComponent(file.id) + "&revision=" + revision;
                 const reported = reportedCounts[file.id];
+                const count = reported?.count ?? previewCounts[previewUrl];
+                const recordPreviewCount = (value: number) => {
+                  if (!Number.isSafeInteger(value) || value < 0) return;
+                  setPreviewCounts(current => current[previewUrl] === value ? current : { ...current, [previewUrl]: value });
+                };
                 const printMenu = actionMenu?.kind === "print" && actionMenu.documentId === group.key ? actionMenu : null;
                 const { regularFile, proofreadPdf, downloadWordFile } = group;
                 return (
@@ -695,7 +701,9 @@ export function StudentFilesScreen({
                           <span className={"rounded px-1.5 py-px font-mono text-[10px] " + (isPdf ? "bg-rose-400/15 text-rose-200" : "bg-sky-400/15 text-sky-200")}>{ext}</span>
                           {group.proofreadPdf ? <span className="text-emerald-200">{group.proofreadNumber ? "הגהה " + group.proofreadNumber : "הגהה"}</span> : group.activeVersion === "initial" ? <span>תמלול ראשוני</span> : null}
                           {file.size ? <span>{formatSize(file.size)}</span> : null}
-                          {reported && <span title={reported.source === "hi-sichosi" ? "לפי מייל התמלול" : "לפי דוח הפעולות"}>· {reported.count.toLocaleString("he-IL")} תווים</span>}
+                          {count !== undefined && <span title={reported ? (reported.source === "hi-sichosi" ? "לפי מייל התמלול" : "לפי דוח הפעולות") : "ספירה מהקובץ, כולל רווחים"}>
+                            · {count.toLocaleString("he-IL")} תווים{!reported && " כולל רווחים"}
+                          </span>}
                           {file.modifiedTime ? <span>· עודכן {new Date(file.modifiedTime).toLocaleDateString("he-IL")}</span> : null}
                         </div>
                       </div>
@@ -703,9 +711,13 @@ export function StudentFilesScreen({
                     <div className="relative mb-3.5 h-64 w-full overflow-hidden rounded-xl bg-white ring-1 ring-white/10" aria-label={"תצוגה מקדימה של " + title}>
                       {isPdf ? (
                         <PdfTextPreview src={handwritingUrl(file.id) + "&revision=" + revision} className="h-full w-full"
-                          title={"תצוגת טקסט: " + title} />
+                          title={"תצוגת טקסט: " + title} onCharacterCount={recordPreviewCount} />
                       ) : (
-                        <iframe title={"תצוגה מקדימה: " + title} src={previewUrl} scrolling="no" className="h-full w-full border-0 bg-white" />
+                        <iframe title={"תצוגה מקדימה: " + title} src={previewUrl} scrolling="no" className="h-full w-full border-0 bg-white"
+                          onLoad={(event) => {
+                            const value = event.currentTarget.contentDocument?.querySelector('meta[name="document-character-count"]')?.getAttribute("content");
+                            if (value && /^\d+$/.test(value)) recordPreviewCount(Number(value));
+                          }} />
                       )}
                       <div className="absolute left-2 top-2 z-10 flex flex-col gap-1.5">
                         {downloadWordFile && handwritingCopiedIds.has(downloadWordFile.id) && <span className="flex items-center gap-1 rounded-lg border border-emerald-300/50 bg-emerald-500/90 px-2 py-0.5 text-[11px] font-bold text-white shadow-lg"><CheckCircle2 className="h-3.5 w-3.5" /> הועתק</span>}

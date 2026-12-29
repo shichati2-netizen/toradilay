@@ -3,6 +3,7 @@
   [string]$DeviceId = "",
   [string]$OutputDirectory = "",
   [string]$Duplex = "false",
+  [ValidateSet("auto","feeder","flatbed")][string]$Source = "auto",
   [int]$Scale = 100,
   [ValidateSet("true","false")][string]$CompatibilityMode = "false",
   [ValidateSet("true","false")][string]$FastMode = "false"
@@ -92,12 +93,11 @@ function Import-NativeDuplexScan([string]$LibraryDirectory, [string]$WorkingDire
   Add-Type -Path $localLibrary
   Add-Type -Path (Join-Path $LibraryDirectory "NativeDuplexScan.cs") -ReferencedAssemblies $localLibrary
 }
-function Find-WiaFeeder($items) {
-  $feederCategory = "{FE131934-F84C-42AD-8DA4-6129CDDD7288}"
+function Find-WiaSource($items, [string]$ExpectedCategory) {
   foreach ($candidate in $items) {
     try {
       $category = Get-WiaProperty $candidate.Properties 4125
-      if ($null -ne $category -and [string]$category.Value -eq $feederCategory) {
+      if ($null -ne $category -and [string]$category.Value -eq $ExpectedCategory) {
         return $candidate
       }
     } catch {
@@ -124,15 +124,22 @@ try {
   if (-not (Test-Path -LiteralPath $OutputDirectory)) { New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null }
   Add-Type -AssemblyName System.Drawing
   Add-Type -Path (Join-Path $PSScriptRoot "ScanDeskew.cs") -ReferencedAssemblies System.Drawing.dll
-  $duplexRequested = ($Duplex -eq "true")
+  $flatbedRequested = ($Source -eq "flatbed")
+  $duplexRequested = (-not $flatbedRequested -and $Duplex -eq "true")
   $files = @()
   $maxPages = 200
   $compatibilityRequested = ($CompatibilityMode -eq "true")
   $useAutomation = $false
   Import-NativeDuplexScan $PSScriptRoot $OutputDirectory
   try {
-    $paths = [NativeDuplexScan]::Capture($DeviceId, $OutputDirectory, $maxPages, $compatibilityRequested, $duplexRequested)
-    $useAutomation = $null -eq $paths -and -not $duplexRequested -and -not $compatibilityRequested
+    # Assign directly so an empty result array still distinguishes an empty feeder from a fallback.
+    if ($flatbedRequested) {
+      $paths = [NativeDuplexScan]::CaptureFlatbed($DeviceId, $OutputDirectory)
+    } else {
+      $paths = [NativeDuplexScan]::Capture($DeviceId, $OutputDirectory, $maxPages, $compatibilityRequested, $duplexRequested)
+    }
+    $useAutomation = $null -eq $paths -and -not $duplexRequested -and (-not $compatibilityRequested -or $flatbedRequested)
+    if ($flatbedRequested) { $maxPages = 1 }
   } catch {
     $cause = $_.Exception
     while (($cause -is [System.Management.Automation.MethodInvocationException] -or
@@ -144,7 +151,10 @@ try {
   }
   foreach ($rawPath in $paths) {
     $frameCount = Get-ScanFrameCount $rawPath
-    if ($files.Count + $frameCount -gt $maxPages) { throw "הסריקה כוללת יותר מ־200 עמודים." }
+    if ($files.Count + $frameCount -gt $maxPages) {
+      if ($flatbedRequested) { throw "משטח הסריקה החזיר יותר מעמוד אחד." }
+      throw "הסריקה כוללת יותר מ־200 עמודים."
+    }
     for ($frame = 0; $frame -lt $frameCount; $frame++) {
       $name = "scan-{0:D3}.jpg" -f ($files.Count + 1)
       Save-ScanJpeg $rawPath (Join-Path $OutputDirectory $name) $Scale $frame
@@ -160,27 +170,42 @@ try {
     if ($null -eq $info) { throw "הסורק שנבחר אינו מחובר או אינו זמין." }
     $device = $info.Connect()
     if ($device.Items.Count -lt 1) { throw "הסורק לא הציג מקור סריקה זמין." }
-    $feeder = Find-WiaFeeder $device.Items
-    $item = $device.Items.Item(1)
-    if ($null -ne $feeder) { $item = $feeder }
-    $props = $item.Properties
-    $handling = Get-WiaProperty $props 3088
-    $itemHandling = $null -ne $handling
-    if (-not $itemHandling) { $handling = Get-WiaProperty $device.Properties 3088 }
-    $feederEnabled = $null -ne $feeder
-    if ($null -ne $handling) {
-      try {
-        $handling.Value = if ($itemHandling) { 32 } else { 1 } # FRONT_ONLY or legacy FEEDER.
-        $feederEnabled = $true
-      } catch {
-        if (([int]$handling.Value -band 4) -ne 0) { throw "הדרייבר לא עבר למצב סריקה חד-צדדית." }
+    $feederEnabled = $false
+    if ($flatbedRequested) {
+      $item = Find-WiaSource $device.Items "{FB607B1F-43F3-488B-855B-FB703EC342A6}"
+      if ($null -eq $item) {
+        # WIA 1.0 selects the physical source on the device before transferring from its first item.
+        $handling = Get-WiaProperty $device.Properties 3088
+        if ($null -eq $handling) { throw "הדרייבר לא הציג משטח סריקה זמין." }
+        if (([int]$handling.Value -band 7) -ne 2) { $handling.Value = 2 }
+        if (([int]$handling.Value -band 7) -ne 2) { throw "הדרייבר לא אישר סריקה מהמשטח." }
+        $item = $device.Items.Item(1)
       }
-    }
-    # WIA Automation expects one transfer at a time. Request one side when the driver exposes a page control.
-    if ($feederEnabled) {
-      $pages = Get-WiaProperty $props 3096
-      if ($null -eq $pages -and $null -eq $feeder) { $pages = Get-WiaProperty $device.Properties 3096 }
-      if ($null -ne $pages) { try { $pages.Value = 1 } catch {} }
+    } else {
+      $feeder = Find-WiaSource $device.Items "{FE131934-F84C-42AD-8DA4-6129CDDD7288}"
+      $item = if ($null -ne $feeder) { $feeder } else { $device.Items.Item(1) }
+      $props = $item.Properties
+      $handling = $null
+      if ($Source -eq "auto" -or $null -ne $feeder) { $handling = Get-WiaProperty $props 3088 }
+      $itemHandling = $null -ne $handling
+      if (-not $itemHandling) { $handling = Get-WiaProperty $device.Properties 3088 }
+      $feederEnabled = $null -ne $feeder
+      if ($null -ne $handling) {
+        try {
+          $handling.Value = if ($itemHandling) { 32 } else { 1 } # FRONT_ONLY or legacy FEEDER.
+          if ($Source -eq "auto") { $feederEnabled = $true }
+        } catch {
+          if (([int]$handling.Value -band 4) -ne 0) { throw "הדרייבר לא עבר למצב סריקה חד-צדדית." }
+        }
+        if (-not $itemHandling -and ([int]$handling.Value -band 7) -eq 1) { $feederEnabled = $true }
+      }
+      if ($Source -eq "feeder" -and -not $feederEnabled) { throw "הדרייבר לא הציג מזין מסמכים זמין." }
+      # WIA Automation expects one transfer at a time. Request one side when the driver exposes a page control.
+      if ($feederEnabled) {
+        $pages = Get-WiaProperty $props 3096
+        if ($null -eq $pages -and $null -eq $feeder) { $pages = Get-WiaProperty $device.Properties 3096 }
+        if ($null -ne $pages) { try { $pages.Value = 1 } catch {} }
+      }
     }
     # Keep the driver's resolution and image format. A fixed DPI/format combination can be rejected by a WSD feeder.
     $format = "{00000000-0000-0000-0000-000000000000}"
@@ -191,14 +216,14 @@ try {
       } catch {
         $cause = $_.Exception
         while ($cause.InnerException) { $cause = $cause.InnerException }
-        if ($cause.HResult -eq [int]0x80210003) {
+        if (-not $flatbedRequested -and $cause.HResult -eq [int]0x80210003) {
           if ($files.Count -gt 0) { break }
           Write-NoPaperResult
           exit 0
         }
-        $source = if ($feederEnabled) { "מזין מסמכים" } else { "מקור ברירת המחדל" }
-        $message = "הסריקה נעצרה בעמוד {0} (WIA 0x{1:X8}, {2}): {3}" -f $page, $cause.HResult, $source, $cause.Message.Trim()
-        if ($cause.HResult -eq [int]0x80004005) {
+        $sourceLabel = if ($flatbedRequested) { "משטח סריקה" } elseif ($feederEnabled) { "מזין מסמכים" } else { "מקור ברירת המחדל" }
+        $message = "הסריקה נעצרה בעמוד {0} (WIA 0x{1:X8}, {2}): {3}" -f $page, $cause.HResult, $sourceLabel, $cause.Message.Trim()
+        if ($feederEnabled -and $cause.HResult -eq [int]0x80004005) {
           $message += " בדוק אם הדף התקדם בסורק. לפני ניסיון נוסף, החזר את הדפים למזין לפי הסדר."
         }
         throw $message
@@ -207,7 +232,10 @@ try {
       try {
         [void]$image.SaveFile($rawPath)
         $frameCount = Get-ScanFrameCount $rawPath
-        if ($files.Count + $frameCount -gt $maxPages) { throw "הסריקה כוללת יותר מ־200 עמודים." }
+        if ($files.Count + $frameCount -gt $maxPages) {
+          if ($flatbedRequested) { throw "משטח הסריקה החזיר יותר מעמוד אחד." }
+          throw "הסריקה כוללת יותר מ־200 עמודים."
+        }
         for ($frame = 0; $frame -lt $frameCount; $frame++) {
           $name = "scan-{0:D3}.jpg" -f ($files.Count + 1)
           Save-ScanJpeg $rawPath (Join-Path $OutputDirectory $name) $Scale $frame
@@ -220,6 +248,7 @@ try {
     }
   }
   if ($files.Count -eq 0) {
+    if ($flatbedRequested) { throw "הסריקה מהמשטח לא החזירה עמוד." }
     Write-NoPaperResult
     exit 0
   }

@@ -2,6 +2,12 @@ const KD_MONTHLY_REPORT_SETTINGS = 'הגדרות דוח חודשי';
 const KD_MONTHLY_REPORT_VISITS = 'ספירת משתמשים חודשית';
 const KD_MONTHLY_REPORT_SECRET = 'KD_MONTHLY_REPORT_VISIT_SECRET';
 const KD_MONTHLY_REPORT_STARTED = 'KD_MONTHLY_REPORT_STARTED_AT';
+const KD_COMPACT_REPORT_FORM = 'KD_COMPACT_MONTHLY_REPORT_FORM_ID';
+const KD_MONTHLY_PACKAGE_SHEKELS = 1100;
+const KD_MONTHLY_PACKAGE_CREDITS = 1500;
+const KD_MONTHLY_GIFT_CREDITS = 5;
+const KD_MONTHLY_CARRYOVER_MONTH = '5787-04';
+const KD_MONTHLY_CARRYOVER_CREDITS = 2.29;
 
 function prepareKitveiDaatMonthlyReport() {
   const lock = LockService.getScriptLock();
@@ -20,12 +26,8 @@ function prepareKitveiDaatMonthlyReport() {
       sheet.setFrozenRows(1).setColumnWidth(1, 230).setColumnWidth(2, 420);
     }
     const { recipients } = kdMonthlyReportPreferences_(master);
-    const form = kdPrepareMonthlyReportForm_(props, recipients);
+    const form = kdEnsureCompactMonthlyForm_(props, recipients);
     const triggers = ScriptApp.getProjectTriggers();
-    if (!triggers.some(trigger => trigger.getHandlerFunction() === KD_MONTHLY_REPORT_FORM_HANDLER &&
-        trigger.getTriggerSourceId() === form.getId())) {
-      ScriptApp.newTrigger(KD_MONTHLY_REPORT_FORM_HANDLER).forForm(form).onFormSubmit().create();
-    }
     if (!triggers.some(trigger => trigger.getHandlerFunction() === 'syncKitveiDaatUsageQuotas')) {
       ScriptApp.newTrigger('syncKitveiDaatUsageQuotas').timeBased().everyMinutes(15).create();
     }
@@ -49,34 +51,23 @@ function sendKitveiDaatMonthlyReportTest() {
     const props = PropertiesService.getScriptProperties();
     const master = kdQuotaMaster_(props);
     const preferences = kdMonthlyReportPreferences_(master);
-    if (!preferences?.recipients.length) throw new Error('אין נמענים מוגדרים לדוח.');
-    if (MailApp.getRemainingDailyQuota() < preferences.recipients.length) {
-      throw new Error('מכסת המיילים אינה מספיקה למשלוח הניסיון.');
-    }
-    const form = kdOpenMonthlyReportForm_(props);
-    kdMonthlyReportFormReaders_(form, preferences.recipients);
-    if (!form.isAcceptingResponses()) throw new Error('טופס תיקון הדוח אינו פתוח למענה.');
-
+    const recipient = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+    if (!recipient) throw new Error('לא נמצאה כתובת החשבון למשלוח הניסיון.');
+    if (MailApp.getRemainingDailyQuota() < 1) throw new Error('מכסת המיילים היומית מוצתה.');
     const settings = kdQuotaConfig_(props);
-    const month = kdCurrentMonth_();
-    const limits = kdQuotaOverrides_(props, master, settings, month);
-    const budget = kdMonthlyBudgetRows_(master, settings, month, limits, preferences.rate);
-    const report = kdMonthlyReportSource_(props, master, settings, month, budget);
+    const report = kdMonthlyReportSource_(props, master, settings, kdCurrentMonth_());
+    const form = kdEnsureCompactMonthlyForm_(props, [...new Set([...(preferences?.recipients || []), recipient])]);
     const now = new Date();
     report.notes.unshift('משלוח ניסיון. נתוני החודש נכון ל־' +
       Utilities.formatDate(now, 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm') + '.');
     const expires = now.getTime() + KD_MONTHLY_REPORT_EDIT_MS;
     const pdf = kdMonthlyReportPdf_(report, 0);
-    let sent = 0;
-    for (const recipient of preferences.recipients) {
-      const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-      const record = { recipient, report, revision: 0, expires, test: true };
-      const message = kdMonthlyReportMessage_(form, record, token, pdf);
-      props.setProperty(KD_MONTHLY_REPORT_EDIT + token, JSON.stringify(record));
-      MailApp.sendEmail(message);
-      console.log('דוחות ניסיון שנשלחו: ' + ++sent);
-    }
-    console.log(JSON.stringify({ sent, attachment: pdf.getName(), bytes: pdf.getBytes().length }));
+    const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    const record = { recipient, report, revision: 0, expires, test: true };
+    const message = kdMonthlyReportMessage_(form, record, token, pdf);
+    props.setProperty(KD_MONTHLY_REPORT_EDIT + token, JSON.stringify(record));
+    MailApp.sendEmail(message);
+    console.log(JSON.stringify({ sent: 1, attachment: pdf.getName(), bytes: pdf.getBytes().length }));
   } finally {
     lock.releaseLock();
   }
@@ -117,7 +108,6 @@ function kdRecordMonthlyReportVisit_(body) {
   }
 }
 
-const KD_MONTHLY_REPORT_BUDGET = 'תקציבי דוח לפי חודש';
 const KD_MONTHLY_REPORT_DELIVERY = 'KD_MONTHLY_REPORT_DELIVERY:';
 const KD_MONTHLY_REPORT_EDIT = 'KD_MONTHLY_REPORT_EDIT:';
 const KD_MONTHLY_CHARACTERS_PER_PAGE = 1400;
@@ -149,11 +139,7 @@ function kdMonthlyReportPreferences_(master) {
   const quotaSettings = master.getSheetByName(KD_QUOTA_SETTINGS);
   const recipients = quotaSettings ? kdReadQuotaRecipients_(quotaSettings) : [];
   kdValidateQuotaRecipients_(recipients);
-  const rate = Number(sheet.getRange('B3').getValue());
-  if (!Number.isFinite(rate) || rate <= 0 || rate > 1000 || Number(rate.toFixed(3)) !== rate) {
-    throw new Error('תעריף הדוח החודשי אינו תקין.');
-  }
-  return { recipients: recipients, rate: rate };
+  return { recipients };
 }
 
 function kdMonthlyReportIsDue_(month, now) {
@@ -165,153 +151,53 @@ function kdMonthlyReportIsDue_(month, now) {
   return monthDaysAgo(0) === month && monthDaysAgo(28) === month && monthDaysAgo(29) !== month;
 }
 
-function kdMonthlyBudgetRows_(master, settings, month, limits, rate) {
-  const name = kdCreditMode_(settings) ? KD_CREDIT_OVERRIDES : KD_QUOTA_OVERRIDES;
-  const sheet = master.getSheetByName(name);
-  const rows = sheet ? sheet.getDataRange().getValues() : [];
-  const bought = new Map();
-  if (rows[0]?.[4] === KD_NEDARIM_MARKER) {
-    const seen = new Set();
-    for (const row of rows.slice(1)) {
-      if (row[0] !== month) continue;
-      const id = kdQuotaMappingId_(row[1]);
-      if (row[2] === '') bought.delete(id);
-      const transaction = String(row[4] || '');
-      if (id && transaction && !seen.has(transaction) && Number.isSafeInteger(row[5]) && row[5] > 0) {
-        seen.add(transaction);
-        bought.set(id, (bought.get(id) || 0) + row[5] * KD_CHARACTERS_PER_UNIT);
-      }
-    }
-  }
-  const ids = [...kdJournalStudentNames_(master).keys()].sort();
-  return [[month, '*', Math.round(settings.personalUnits * KD_CHARACTERS_PER_UNIT), rate],
-    ...ids.map(id => {
-      const limit = kdStudentQuotaLimit_(settings, limits, month, id);
-      return [month, id, Math.max(0, limit - (bought.get(id) || 0)), ''];
-    })];
-}
-
-function kdMonthlySaveBudget_(master, settings, month, limits, rate) {
-  const sheet = master.getSheetByName(KD_MONTHLY_REPORT_BUDGET);
-  const rows = sheet ? sheet.getDataRange().getValues().slice(1) : [];
-  const current = kdMonthlyBudgetRows_(master, settings, month, limits, rate);
-  if (JSON.stringify(rows.filter(row => row[0] === month)) !== JSON.stringify(current)) {
-    const budget = sheet || master.insertSheet(KD_MONTHLY_REPORT_BUDGET).setRightToLeft(true).setFrozenRows(1);
-    const values = [['מזהה חודש עברי', 'תעודת זהות', 'מכסה מקורית בתווים', 'תעריף ליחידה בש״ח'],
-      ...rows.filter(row => row[0] && row[0] !== month), ...current];
-    if (budget.getMaxRows() < values.length) budget.insertRowsAfter(budget.getMaxRows(), values.length - budget.getMaxRows());
-    budget.getRange('A:B').setNumberFormat('@');
-    budget.getRange(1, 1, values.length, 4).setValues(values);
-    if (budget.getLastRow() > values.length) budget.getRange(values.length + 1, 1, budget.getLastRow() - values.length, 4).clearContent();
-  }
-  return current;
-}
-
-function kdMonthlyReportPayments_(master, month) {
-  if (!master.getSheetByName(KD_NEDARIM_INPUT)) return { available: false, ignored: 0, byStudent: new Map() };
-  const source = kdNedarimRows_(master);
-  const counts = new Map();
-  for (const entry of source) counts.set(entry.values[0], (counts.get(entry.values[0]) || 0) + 1);
-  const names = kdJournalStudentNames_(master);
-  const byStudent = new Map();
-  let ignored = 0;
-  for (const entry of source) {
-    if (entry.values[5].replace(/\s+/g, ' ') !== KD_NEDARIM_CATEGORY) continue;
-    const time = kdNedarimDate_(entry.values[1]);
-    if (!Number.isFinite(time)) { ignored++; continue; }
-    if (kdHebrewMonthForDate_(Utilities.formatDate(new Date(time), 'Asia/Jerusalem', 'yyyy-MM-dd')) !== month) continue;
-    const payment = kdNedarimClassify_(entry, names);
-    if (payment.problem || counts.get(payment.transaction) !== 1) { ignored++; continue; }
-    const total = byStudent.get(payment.studentId) || { chars: 0, cents: 0 };
-    total.chars += payment.units * KD_CHARACTERS_PER_UNIT;
-    total.cents += payment.cents;
-    byStudent.set(payment.studentId, total);
-  }
-  return { available: true, ignored: ignored, byStudent: byStudent };
-}
-
-function kdMonthlyReportTotals_(budgetRows, usageRows, payments, users) {
-  const rateRow = budgetRows.find(row => row[1] === '*');
-  if (!rateRow) throw new Error('לא נשמרה תמונת תקציב לחודש הזה.');
-  const rate = Number(rateRow[3]);
-  const budget = new Map(budgetRows.filter(row => row[1] !== '*').map(row => [String(row[1]), Number(row[2])]));
-  const scannedByStudent = new Map();
-  let scannedPages = 0;
-  let unmatchedPages = 0;
-  for (const { id, pages } of usageRows) {
-    scannedPages += pages;
-    if (budget.has(id)) scannedByStudent.set(id, (scannedByStudent.get(id) || 0) + pages);
-    else unmatchedPages += pages;
-  }
-  let overCount = 0, overChars = 0, ratios = 0, ratioCount = 0;
-  let paidCount = 0, paidChars = 0, paidCents = 0, remaining = 0;
-  for (const [id, pages] of scannedByStudent) {
-    const limit = budget.get(id);
-    const excess = pages * KD_MONTHLY_CHARACTERS_PER_PAGE - limit;
-    if (excess <= 0) continue;
-    overCount++;
-    overChars += excess;
-    if (limit > 0) { ratios += 100 * excess / limit; ratioCount++; }
-    const payment = payments.byStudent.get(id);
-    if (payment) {
-      paidCount++;
-      paidChars += payment.chars;
-      paidCents += payment.cents;
-    }
-    remaining += Math.max(0, excess - (payment?.chars || 0));
-  }
-  const budgetChars = [...budget.values()].reduce((sum, value) => sum + value, 0);
-  const pages = chars => chars / KD_MONTHLY_CHARACTERS_PER_PAGE;
-  const amount = chars => chars * rate / KD_CHARACTERS_PER_UNIT;
-  return {
-    rate: rate, users: users, students: budget.size, defaultPages: pages(rateRow[2]), defaultAmount: amount(rateRow[2]),
-    budgetPages: pages(budgetChars), budgetAmount: amount(budgetChars),
-    scannedPages: scannedPages, usageAmount: amount(scannedPages * KD_MONTHLY_CHARACTERS_PER_PAGE),
-    overCount: overCount, overPercent: ratioCount ? ratios / ratioCount : overCount ? '' : 0,
-    overPages: pages(overChars), overAmount: amount(overChars),
-    paidCount: payments.available ? paidCount : '', paidPages: payments.available ? pages(paidChars) : '',
-    paidAmount: payments.available ? paidCents / 100 : '', remainingPages: payments.available ? pages(remaining) : '',
-    remainingAmount: payments.available ? amount(remaining) : '', unmatchedPages: unmatchedPages,
-  };
-}
-
-function kdMonthlyReportSource_(props, master, settings, month, budgetRows) {
+function kdMonthlyReportSource_(props, master, settings, month) {
   const charges = master.getSheetByName(KD_PROVIDER_CHARGES);
   if (!charges || props.getProperty(KD_PROVIDER_DETAILED_SOURCE) !== settings.sourceId ||
       charges.getRange(1, 11).getDisplayValue() !== 'עמודים') {
     throw new Error('הדוח החודשי ממתין לדוח ספק עם פירוט עמודים.');
   }
-  const raw = charges.getDataRange().getValues().slice(1).filter(row => row[8] === month && row[2] !== 'provider-credit');
-  if (!raw.length) {
-    const completedMonths = master.getSheetByName(KD_PROVIDER_BALANCE)?.getDataRange().getValues().slice(1) || [];
-    if (!completedMonths.some(row => kdMonth_(row[0]) === month)) {
-      throw new Error('דוח המקור עדיין אינו כולל את החודש שנסגר.');
+  const jobs = charges.getDataRange().getValues().slice(1).filter(row =>
+    row[8] === month && ['provider-charge', 'provider-action'].includes(row[2]));
+  if (!jobs.length) {
+    const balances = master.getSheetByName(KD_PROVIDER_BALANCE)?.getDataRange().getValues().slice(1) || [];
+    if (!balances.some(row => kdMonth_(row[0]) === month)) {
+      throw new Error('דוח הספק עדיין אינו כולל נתונים לחודש המבוקש.');
     }
   }
-  if (raw.some(row => row[2] === 'provider-charge' && (row[10] === '' || !Number.isSafeInteger(row[10]) || row[10] < 0))) {
+  const rows = jobs.filter(row => row[2] === 'provider-charge' || row[10] > 0);
+  if (rows.some(row => !Number.isSafeInteger(row[10]) || row[10] < 0)) {
     throw new Error('מספר העמודים חסר באחת מעבודות החודש.');
   }
-  const usage = raw.filter(row => Number.isSafeInteger(row[10]) && row[10] > 0)
-    .map(row => ({ id: kdQuotaMappingId_(row[3]), pages: row[10] }));
-  const payments = kdMonthlyReportPayments_(master, month);
   const visits = master.getSheetByName(KD_MONTHLY_REPORT_VISITS)?.getDataRange().getValues().slice(1) || [];
-  const start = props.getProperty(KD_MONTHLY_REPORT_STARTED);
-  const startDay = Utilities.formatDate(new Date(start), 'Asia/Jerusalem', 'yyyy-MM-dd');
-  const trackingBeganInMonth = kdHebrewMonthForDate_(startDay) === month;
-  const result = kdMonthlyReportTotals_(budgetRows, usage, payments, visits.filter(row => row[0] === month).length);
+  const secret = props.getProperty(KD_MONTHLY_REPORT_SECRET);
+  const visitors = new Set(visits.filter(row => row[0] === month && row[1]).map(row => row[1]));
+  const studentIds = new Set(rows.map(row => kdQuotaMappingId_(row[3])).filter(Boolean));
+  for (const id of studentIds) {
+    visitors.add(secret ? Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(month + ':' + id, secret)) : id);
+  }
+  const scannedPages = rows.reduce((sum, row) => sum + row[10], 0);
+  const knownCharacters = rows.every(row => Number.isSafeInteger(row[9]) && row[9] >= 0);
+  const characters = knownCharacters ? rows.reduce((sum, row) => sum + row[9], 0) : '';
+  const chargedCredits = rows.reduce((sum, row) => sum + (row[2] === 'provider-charge' ? Number(row[5]) : 0), 0);
+  const allowance = KD_MONTHLY_GIFT_CREDITS + (month === KD_MONTHLY_CARRYOVER_MONTH ? KD_MONTHLY_CARRYOVER_CREDITS : 0);
+  const usageCredits = Math.max(0, Number((chargedCredits - allowance).toFixed(3)));
   const notes = [];
-  if (trackingBeganInMonth) notes.push('ספירת הכניסות החלה במהלך החודש. המספר מכסה עמדות שמדווחות מאז ההפעלה.');
-  if (!payments.available) notes.push('נתוני התשלומים אינם זמינים לחודש זה.');
-  if (payments.ignored) notes.push('עסקאות שלא ניתן היה לאמת: ' + payments.ignored + '.');
-  if (result.unmatchedPages) notes.push('עמודים ללא שיוך נכללו בעלות הכללית בלבד.');
-  return { ...result, monthLabel: kdMonthLabel_(month), notes: notes };
+  const started = props.getProperty(KD_MONTHLY_REPORT_STARTED);
+  if (started && kdHebrewMonthForDate_(Utilities.formatDate(new Date(started), 'Asia/Jerusalem', 'yyyy-MM-dd')) === month) {
+    notes.push('מעקב הכניסות בעמדות החל במהלך החודש.');
+  }
+  if (!knownCharacters) notes.push('מספר התווים חסר בחלק מעבודות החודש.');
+  return {
+    layout: 'compact', monthLabel: kdMonthLabel_(month), users: visitors.size, scannedPages, characters, usageCredits,
+    packageShekels: KD_MONTHLY_PACKAGE_SHEKELS, packageCredits: KD_MONTHLY_PACKAGE_CREDITS, notes,
+  };
 }
 
-function kdMonthlyReportAfterSync_(props, master, settings, month, limits) {
+function kdMonthlyReportAfterSync_(props, master, settings, month) {
   if (!props.getProperty(KD_MONTHLY_REPORT_STARTED)) return;
   const preferences = kdMonthlyReportPreferences_(master);
   if (!preferences) return;
-  const budget = kdMonthlySaveBudget_(master, settings, month, limits, preferences.rate);
   const now = new Date();
   if (!preferences.recipients.length || !kdMonthlyReportIsDue_(month, now)) return;
   const deliveryKey = KD_MONTHLY_REPORT_DELIVERY + month;
@@ -320,10 +206,8 @@ function kdMonthlyReportAfterSync_(props, master, settings, month, limits) {
   const plan = JSON.parse(props.getProperty(deliveryKey) || 'null') || { recipients: preferences.recipients, sent: {}, sending: '' };
   // An ambiguous mail result must be investigated before retrying to avoid a duplicate.
   if (plan.sending) return;
-  const form = kdOpenMonthlyReportForm_(props);
-  kdMonthlyReportFormReaders_(form, preferences.recipients);
-  if (!form.isAcceptingResponses()) throw new Error('טופס תיקון הדוח אינו פתוח למענה.');
-  const report = kdMonthlyReportSource_(props, master, settings, month, budget);
+  const report = kdMonthlyReportSource_(props, master, settings, month);
+  const form = kdEnsureCompactMonthlyForm_(props, preferences.recipients);
   const cutoff = Utilities.formatDate(now, 'Asia/Jerusalem', 'HH:mm');
   report.notes.push('הנתונים נכונים עד כ״ט ' + kdMonthLabel_(month) + ' בשעה ' + cutoff + '.');
   const issuedAt = now.getTime();
@@ -355,7 +239,7 @@ function kdMonthlyReportFormat_(value, decimals) {
 
 function kdMonthlyReportMessage_(form, record, token, pdf) {
   const report = record.report;
-  const fields = kdMonthlyReportFormFields_();
+  const fields = kdMonthlyReportFormFields_(report.layout === 'compact');
   const values = { ...report, code: token + ':' + record.revision, notes: report.notes.join('\n') };
   const items = new Map(form.getItems().map(item => [item.getTitle(), item]));
   let response = form.createResponse();
@@ -460,6 +344,7 @@ function kdMonthlyReportPdf_(report, revision) {
 }
 
 function kdMonthlyReportPdfHtml_(report, revision, logo) {
+  if (report.layout === 'compact') return kdCompactMonthlyReportHtml_(report, revision, logo);
   const fields = new Map(KD_MONTHLY_REPORT_FIELDS.map(([key, label, digits]) => [key, [label, digits]]));
   const groups = [
     ['משתמשים, מכסות ותקציב', ['users', 'students', 'defaultPages', 'defaultAmount', 'budgetPages', 'budgetAmount']],
@@ -507,6 +392,7 @@ function kdMonthlyReportPdfHtml_(report, revision, logo) {
 }
 
 function kdMonthlyReportValidateEdit_(params, original) {
+  if (original.layout === 'compact') return kdValidateCompactMonthlyEdit_(params);
   const monthLabel = String(params.monthLabel || '').trim();
   if (!kdMonth_(monthLabel)) throw new Error('יש להזין חודש עברי ושנה תקינים.');
   const report = { monthLabel: kdMonthLabel_(kdMonth_(monthLabel)) };
@@ -547,15 +433,15 @@ const KD_MONTHLY_REPORT_FORM_HANDLER = 'onKitveiDaatMonthlyReportFormSubmit';
 const KD_MONTHLY_REPORT_OPTIONAL = new Set(['users', 'overPercent', 'paidCount', 'paidPages',
   'paidAmount', 'remainingPages', 'remainingAmount']);
 
-function kdMonthlyReportFormFields_() {
+function kdMonthlyReportFormFields_(compact) {
+  if (compact) {
+    return [['monthLabel', 'החודש העברי', null], ['users', 'מספר הבחורים שהשתמשו במערכת', 0],
+      ['scannedPages', 'סך הדפים שנסרקו', 0], ['characters', 'סך התווים', 0],
+      ['usageCredits', 'קרדיטים לחיוב', 3], ['packageShekels', 'מחיר החבילה בשקלים', 2],
+      ['packageCredits', 'קרדיטים בחבילה', 3], ['notes', 'הערות', null], ['code', 'קוד הדוח', null]];
+  }
   return [['monthLabel', 'החודש העברי', null], ['rate', 'תעריף ל־1,000 תווים בש״ח', 3],
     ...KD_MONTHLY_REPORT_FIELDS, ['notes', 'הערות', null], ['code', 'קוד הדוח', null]];
-}
-
-function kdOpenMonthlyReportForm_(props) {
-  const id = props.getProperty(KD_MONTHLY_REPORT_FORM);
-  if (!id) throw new Error('טופס תיקון הדוח עדיין לא הותקן.');
-  return FormApp.openById(id);
 }
 
 function kdMonthlyReportFormReaders_(form, recipients) {
@@ -567,12 +453,13 @@ function kdMonthlyReportFormReaders_(form, recipients) {
   if (added.length) form.addPublishedReaders(added);
 }
 
-function kdPrepareMonthlyReportForm_(props, recipients) {
-  let id = props.getProperty(KD_MONTHLY_REPORT_FORM);
+function kdPrepareMonthlyReportForm_(props, recipients, compact) {
+  const key = compact ? KD_COMPACT_REPORT_FORM : KD_MONTHLY_REPORT_FORM;
+  let id = props.getProperty(key);
   const form = id ? FormApp.openById(id) : FormApp.create('כתבי דעת — תיקון הדוח החודשי', false);
   if (!id) {
     id = form.getId();
-    props.setProperty(KD_MONTHLY_REPORT_FORM, id);
+    props.setProperty(key, id);
   }
   DriveApp.getFileById(id).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
   form.setDescription('בדקו את הנתונים הממולאים ועדכנו את השדות הדרושים. בסיום יישלח עותק מתוקן לכתובת שקיבלה את הדוח.')
@@ -580,13 +467,13 @@ function kdPrepareMonthlyReportForm_(props, recipients) {
     .setCollectEmail(true).setPublishingSummary(false).setAllowResponseEdits(false)
     .setLimitOneResponsePerUser(false);
   const existingLabels = new Set(form.getItems().map(item => item.getTitle()));
-  for (const [key, label, digits] of kdMonthlyReportFormFields_()) {
+  for (const [key, label, digits] of kdMonthlyReportFormFields_(compact)) {
     if (existingLabels.has(label)) continue;
     if (key === 'notes') {
       form.addParagraphTextItem().setTitle(label);
       continue;
     }
-    const item = form.addTextItem().setTitle(label).setRequired(!KD_MONTHLY_REPORT_OPTIONAL.has(key));
+    const item = form.addTextItem().setTitle(label).setRequired(compact ? key !== 'characters' : !KD_MONTHLY_REPORT_OPTIONAL.has(key));
     if (key === 'code') {
       item.setHelpText('הקוד ממולא אוטומטית מהקישור במייל. יש להשאיר אותו כפי שהוא.')
         .setValidation(FormApp.createTextValidation().requireTextMatchesPattern('^[a-f0-9]{64}:\\d+$').build());
@@ -606,9 +493,11 @@ function onKitveiDaatMonthlyReportFormSubmit(event) {
   const response = event?.response;
   const form = event?.source;
   const props = PropertiesService.getScriptProperties();
-  if (!response || !form || form.getId() !== props.getProperty(KD_MONTHLY_REPORT_FORM)) return;
+  if (!response || !form) return;
+  const compact = form.getId() === props.getProperty(KD_COMPACT_REPORT_FORM);
+  if (!compact && form.getId() !== props.getProperty(KD_MONTHLY_REPORT_FORM)) return;
   const answers = new Map(response.getItemResponses().map(answer => [answer.getItem().getTitle(), answer.getResponse()]));
-  const params = Object.fromEntries(kdMonthlyReportFormFields_().map(([key, label]) => [key, answers.get(label) ?? '']));
+  const params = Object.fromEntries(kdMonthlyReportFormFields_(compact).map(([key, label]) => [key, answers.get(label) ?? '']));
   const match = /^([a-f0-9]{64}):(\d+)$/.exec(String(params.code));
   if (!match) return;
   const [, token, revision] = match;
@@ -620,7 +509,9 @@ function onKitveiDaatMonthlyReportFormSubmit(event) {
     const record = JSON.parse(props.getProperty(key) || 'null');
     const preferences = kdMonthlyReportPreferences_(kdQuotaMaster_(props));
     if (!record || record.expires <= Date.now() || record.sending || String(record.revision) !== revision ||
-        respondent !== record.recipient || !preferences?.recipients.includes(respondent)) return;
+        respondent !== record.recipient || compact !== (record.report.layout === 'compact') ||
+        !(preferences?.recipients.includes(respondent) || (record.test &&
+          respondent === String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase()))) return;
     let report;
     try {
       report = kdMonthlyReportValidateEdit_(params, record.report);
@@ -642,4 +533,90 @@ function onKitveiDaatMonthlyReportFormSubmit(event) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function kdEnsureCompactMonthlyForm_(props, recipients) {
+  const id = props.getProperty(KD_COMPACT_REPORT_FORM);
+  const form = id ? FormApp.openById(id) : kdPrepareMonthlyReportForm_(props, recipients, true);
+  kdMonthlyReportFormReaders_(form, recipients);
+  if (!form.isAcceptingResponses()) throw new Error('טופס תיקון הדוח אינו פתוח למענה.');
+  if (!ScriptApp.getProjectTriggers().some(trigger => trigger.getHandlerFunction() === KD_MONTHLY_REPORT_FORM_HANDLER &&
+      trigger.getTriggerSourceId() === form.getId())) {
+    ScriptApp.newTrigger(KD_MONTHLY_REPORT_FORM_HANDLER).forForm(form).onFormSubmit().create();
+  }
+  return form;
+}
+
+function kdValidateCompactMonthlyEdit_(params) {
+  const month = kdMonth_(String(params.monthLabel || '').trim());
+  if (!month) throw new Error('יש להזין חודש עברי ושנה תקינים.');
+  const report = { layout: 'compact', monthLabel: kdMonthLabel_(month) };
+  for (const [key, label, digits] of kdMonthlyReportFormFields_(true)) {
+    if (digits === null) continue;
+    const raw = String(params[key] ?? '').trim();
+    if (key === 'characters' && !raw) { report[key] = ''; continue; }
+    const value = Number(raw);
+    if (!/^\d+(?:\.\d{1,3})?$/.test(raw) || value > 1000000000 || Number(value.toFixed(digits)) !== value) {
+      throw new Error('ערך לא תקין בשדה "' + label + '".');
+    }
+    report[key] = value;
+  }
+  if (!report.packageCredits || !report.packageShekels) throw new Error('מחיר וגודל החבילה חייבים להיות חיוביים.');
+  const note = String(params.notes || '').trim();
+  if (note.length > 1200) throw new Error('שדה ההערות ארוך מדי.');
+  report.notes = note.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  return report;
+}
+
+function kdCompactMonthlyReportHtml_(report, revision, logo) {
+  const { users, scannedPages, characters, usageCredits, packageCredits, packageShekels } = report;
+  const escape = kdQuotaHtml_;
+  const number = (value, digits = 0) => value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const ltr = text => '<span dir="ltr" style="unicode-bidi:embed">' + text + '</span>';
+  const price = (credits, digits = 0) => '<strong>' + ltr('₪' + number(credits * packageShekels / packageCredits, 2)) +
+    '</strong> <span class="credits">(' + ltr(number(credits, digits)) + ' קרדיטים)</span>';
+  const row = (label, value, highlight = false) => '<tr' + (highlight ? ' class="total"' : '') +
+    '><th scope="row">' + label + '</th><td>' + value + '</td></tr>';
+  const pages = number(scannedPages) + ' דפים';
+  const averageCharacters = scannedPages && characters !== '' ? number(characters / scannedPages) + ' תווים' : '—';
+  const averagePrice = scannedPages ? price(usageCredits / scannedPages, 2) : '—';
+  const remaining = Math.max(0, packageCredits - usageCredits);
+  const digits = value => Number.isInteger(value) ? 0 : Number(value.toFixed(2)) === value ? 2 : 3;
+  const usage = row('מספר הבחורים שהשתמשו במערכת', number(users) + ' בחורים') +
+    row('סך הדפים שנסרקו', pages) + row('ממוצע תווים לדף', averageCharacters);
+  const costs = row('עלות ממוצעת לדף', averagePrice) +
+    row('עלות השימוש לישיבה בחודש', price(usageCredits, digits(usageCredits)), true);
+  const notes = report.notes.map(note => '<p>' + escape(note) + '</p>').join('');
+  return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="UTF-8"><style>
+    @page { size:A4; margin:15mm; }
+    * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    body { margin:0; color:#342113; font:11pt Arial,sans-serif; }
+    .frame { border:1pt solid #decbb4; border-top:3pt solid #ab8053; padding:24pt; background:#fffaf3; }
+    .masthead { width:100%; border-collapse:collapse; border-bottom:1pt solid #d6bb9c; }
+    .masthead td { vertical-align:middle; padding:2pt 0 19pt; }
+    .brand { width:100pt; text-align:left; }
+    .brand img { width:94pt; height:auto; }
+    h1 { margin:0 0 7pt; font:bold 25pt Georgia,serif; }
+    .period { margin:0; color:#714f34; font-size:12pt; }
+    section { margin-top:27pt; page-break-inside:avoid; }
+    h2 { margin:0; padding:8pt 11pt; background:#f0e0cc; border-right:3pt solid #ad8458; color:#57381d; font-size:12pt; }
+    section table { width:100%; border-collapse:collapse; }
+    section th, section td { border-bottom:.5pt solid #e8d9c7; padding:11pt; text-align:right; }
+    section th { font-weight:normal; }
+    section td { width:45%; white-space:nowrap; font-weight:bold; }
+    .credits { color:#6b513a; font-size:10pt; font-weight:normal; }
+    .total { background:#f5e9da; }
+    .total th { font-weight:bold; }
+    .total strong { font-size:15pt; }
+    .package { margin:15pt 11pt 0; line-height:1.85; color:#684d35; }
+    footer { margin-top:38pt; padding-top:9pt; border-top:1pt solid #d6bb9c; color:#714f34; font-size:9pt; }
+    footer p { margin:4pt 0 0; }
+    </style></head><body><div class="frame">
+    <table class="masthead"><tr><td><h1>דוח שימוש חודשי</h1><p class="period">${escape(report.monthLabel)}${revision ? ' · דוח מתוקן' : ''}</p></td>
+    <td class="brand"><img src="data:image/png;base64,${logo}" alt="כתבי דעת"></td></tr></table>
+    <section><h2>שימוש וסריקה</h2><table><tbody>${usage}</tbody></table></section>
+    <section><h2>עלויות</h2><table><tbody>${costs}</tbody></table>
+    <div class="package">חבילה חודשית ${price(packageCredits, digits(packageCredits))}<br>
+    יתרה בחבילה ${price(remaining, digits(remaining))}</div></section>
+    <footer><strong>כתבי דעת</strong>${notes}</footer></div></body></html>`;
 }

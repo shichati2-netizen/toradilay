@@ -11,16 +11,19 @@ const props = {
   getProperty: key => stored.get(key) ?? null,
   setProperty: (key, value) => stored.set(key, value),
   getKeys: () => [...stored.keys()],
+  deleteProperty: key => stored.delete(key),
   setProperties: entries => Object.entries(entries).forEach(([key, value]) => stored.set(key, value)),
 };
 const box = vm.createContext({
   console,
+  Session: { getEffectiveUser: () => ({ getEmail: () => "manager@example.test" }) },
   PropertiesService: { getScriptProperties: () => props },
   LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
   ScriptApp: { getService: () => ({ getUrl: () => "https://example.test/exec" }) },
   MailApp: { sendEmail: message => sent.push(message), getRemainingDailyQuota: () => 1 },
   Utilities: {
-    newBlob: html => ({ getAs: type => ({ setName: name => ({ html, type, name }) }) }),
+    computeHmacSha256Signature: input => input, base64EncodeWebSafe: input => input,
+    newBlob: html => ({ getAs: type => ({ setName: name => ({ html, type, name, getName: () => name, getBytes: () => Buffer.from(html) }) }) }),
     getUuid: () => (++serial).toString(16).padStart(32, "0"), formatDate: (_date, _zone, format) => format === "H" ? String(hour) : format === "HH:mm" ? "15:00" : localDate },
 });
 for (const file of ["ToraDelia_Combined_Mail_Transcription.gs", "Kitvei_Daat_Usage_Quotas.gs", "Kitvei_Daat_Monthly_Report.gs"]) {
@@ -40,40 +43,47 @@ localDate = new Date(Date.parse(day29) + 86400000).toISOString().slice(0, 10);
 assert.equal(box.kdMonthlyReportIsDue_(month, new Date()), false);
 localDate = day29;
 
-const budget = [[month, "*", 10000, 1.8], [month, "000000001", 10000], [month, "000000002", 14000], [month, "000000003", 10000]];
-const usage = [{ id: "000000001", pages: 6 }, { id: "000000001", pages: 4 },
-  { id: "000000002", pages: 12 }, { id: "", pages: 2 }];
-const payments = { available: true, byStudent: new Map([
-  ["000000001", { chars: 3000, cents: 540 }],
-  ["000000003", { chars: 25000, cents: 4500 }],
-]) };
-const result = box.kdMonthlyReportTotals_(budget, usage, payments, 7);
-assert.equal(result.users, 7);
-assert.equal(result.students, 3);
-assert.equal(result.defaultAmount, 18);
-assert.equal(result.budgetAmount, 61.2);
-assert.equal(result.scannedPages, 24);
-assert.equal(result.usageAmount, 60.48);
-assert.equal(result.overCount, 2);
-assert.equal(result.overPercent, 30);
-assert.equal(result.overPages, 6800 / 1400);
-assert.equal(result.paidCount, 1);
-assert.equal(result.paidAmount, 5.4);
-assert.equal(result.paidPages, 3000 / 1400);
-assert.equal(result.remainingPages, 3800 / 1400);
-assert.equal(result.unmatchedPages, 2);
-
-const overpaid = { available: true, byStudent: new Map([["000000001", { chars: 25000, cents: 4500 }]]) };
-assert.equal(box.kdMonthlyReportTotals_(budget, usage, overpaid, 7).remainingPages, 2);
-assert.equal(box.kdMonthlyReportTotals_(budget, usage, { available: false, byStudent: new Map() }, 7).remainingPages, "");
-
-const report = { ...result, monthLabel: box.kdMonthLabel_(month), notes: [] };
-box.kdQuotaMaster_ = () => ({});
+const charge = (key, student, kind, credits, characters, pages) =>
+  [key, "", kind, student, "", credits, "", "", month, characters, pages];
+const providerRows = [
+  charge("job-1", "000000001", "provider-charge", 240, 200000, 150),
+  charge("job-2", "000000002", "provider-charge", 292.29, 238000, 198),
+  charge("job-3", "", "provider-action", "", 3000, 2),
+  charge("credit", "", "provider-credit", 1500, "", ""),
+];
+const sheets = {
+  "חיובי ספק לפי עבודה": {
+    getRange: () => ({ getDisplayValue: () => "עמודים" }),
+    getDataRange: () => ({ getValues: () => [[], ...providerRows] }),
+  },
+  "ספירת משתמשים חודשית": {
+    getDataRange: () => ({ getValues: () => [[], [month, month + ":000000001"], [month, "another-visitor"]] }),
+  },
+};
+const master = { getSheetByName: name => sheets[name] };
+const settings = { sourceId: "provider-spreadsheet" };
+props.setProperty("KD_PROVIDER_DETAILED_SOURCE", settings.sourceId);
+props.setProperty("KD_MONTHLY_REPORT_VISIT_SECRET", "fixture-key");
+const report = box.kdMonthlyReportSource_(props, master, settings, month);
+assert.equal(report.users, 3);
+assert.equal(report.scannedPages, 350);
+assert.equal(report.characters, 441000);
+assert.equal(report.usageCredits, 525);
+const action = providerRows[2];
+action[9] = "";
+assert.equal(box.kdMonthlyReportSource_(props, master, settings, month).characters, "");
+action[9] = 3000;
+const differentMonth = "5787-05";
+for (const row of providerRows) row[8] = differentMonth;
+assert.equal(box.kdMonthlyReportSource_(props, master, settings, differentMonth).usageCredits, 527.29);
+for (const row of providerRows) row[8] = month;
+assert.throws(() => box.kdMonthlyReportSource_(props, master, settings, differentMonth), /אינו כולל נתונים/);
+box.kdQuotaMaster_ = () => master;
+box.kdQuotaConfig_ = () => settings;
+box.kdCurrentMonth_ = () => month;
 const recipients = ["manager@example.test", "quota@example.test"];
-box.kdMonthlyReportPreferences_ = () => ({ recipients, rate: 1.8 });
-box.kdMonthlySaveBudget_ = () => budget;
-box.kdMonthlyReportSource_ = () => ({ ...report, notes: [] });
-const schema = box.kdMonthlyReportFormFields_();
+box.kdMonthlyReportPreferences_ = () => ({ recipients });
+const schema = box.kdMonthlyReportFormFields_(true);
 const readers = new Set(["former@example.test"]);
 const form = {
   getId: () => "google-form-id",
@@ -93,19 +103,26 @@ const form = {
     };
   },
 };
-box.kdOpenMonthlyReportForm_ = () => form;
-props.setProperty("KD_MONTHLY_REPORT_FORM_ID", form.getId());
+box.kdEnsureCompactMonthlyForm_ = (_props, allowed) => {
+  box.kdMonthlyReportFormReaders_(form, allowed);
+  return form;
+};
+props.setProperty("KD_COMPACT_MONTHLY_REPORT_FORM_ID", form.getId());
 props.setProperty("KD_MONTHLY_REPORT_STARTED_AT", "2026-12-28T08:00:00.000Z");
-box.kdMonthlyReportAfterSync_(props, {}, {}, month, new Map());
-box.kdMonthlyReportAfterSync_(props, {}, {}, month, new Map());
+box.kdMonthlyReportAfterSync_(props, master, settings, month);
+box.kdMonthlyReportAfterSync_(props, master, settings, month);
 assert.deepEqual([...readers], recipients);
 assert.deepEqual(sent.map(item => item.to), recipients);
 const pdf = sent[0].attachments[0];
 assert.equal(pdf.type, "application/pdf");
 assert.match(pdf.name, /דוח חודשי.*\.pdf$/);
 assert.match(pdf.html, /img src="data:image\/png;base64,/);
-assert.match(pdf.html, /עמודים שנסרקו בפועל<\/th><td dir="ltr">24/);
-assert.match(pdf.html, /תשלומים ויתרת חריגה/);
+assert.match(pdf.html, /סך הדפים שנסרקו<\/th><td>350 דפים/);
+assert.match(pdf.html, /1,260 תווים/);
+assert.match(pdf.html, /₪1\.10/);
+assert.match(pdf.html, /₪385\.00/);
+assert.match(pdf.html, /₪715\.00/);
+assert.doesNotMatch(pdf.html, /2\.29|מתנה|הפחתה/);
 assert.doesNotMatch(pdf.html, /docs\.google\.com/);
 assert.doesNotMatch(sent[0].body, /עמודים שנסרקו בפועל/);
 assert.match(sent[0].htmlBody, /<td align="right" dir="rtl" style="text-align:right;/);
@@ -114,10 +131,10 @@ function linkParams(message) {
   return new URL(url).searchParams;
 }
 const prefill = linkParams(sent[0]);
-assert.equal(prefill.get("scannedPages"), "24");
+assert.equal(prefill.get("scannedPages"), "350");
 assert.notEqual(prefill.get("code"), linkParams(sent[1]).get("code"));
 const edited = Object.fromEntries(prefill);
-Object.assign(edited, { scannedPages: "25", paidAmount: "7.2", notes: "<script>note</script>" });
+Object.assign(edited, { scannedPages: "300", usageCredits: "450", notes: "<script>note</script>" });
 function submit(email, answers, source = form) {
   return box.onKitveiDaatMonthlyReportFormSubmit({ source, response: {
     getId: () => "response-1",
@@ -133,12 +150,17 @@ assert.equal(sent.length, 2);
 submit(recipients[0], edited);
 assert.equal(sent.length, 3);
 assert.equal(sent[2].to, recipients[0]);
-assert.equal(linkParams(sent[2]).get("usageAmount"), "63");
-assert.equal(linkParams(sent[2]).get("paidAmount"), "7.2");
+assert.equal(linkParams(sent[2]).get("usageCredits"), "450");
+assert.match(sent[2].attachments[0].html, /₪330\.00/);
 assert.doesNotMatch(sent[2].htmlBody, /<script>note/);
 assert.match(sent[2].attachments[0].name, /מתוקן\.pdf$/);
 assert.match(sent[2].attachments[0].html, /&lt;script&gt;note&lt;\/script&gt;/);
-assert.match(sent[2].attachments[0].html, /עמודים שנסרקו בפועל<\/th><td dir="ltr">25/);
+assert.match(sent[2].attachments[0].html, /סך הדפים שנסרקו<\/th><td>300 דפים/);
 submit(recipients[0], edited);
 assert.equal(sent.length, 3);
-console.log("Monthly report: Hebrew day 29, page costs, recipient isolation, Google Forms prefill and correction passed.");
+box.sendKitveiDaatMonthlyReportTest();
+assert.equal(sent.length, 4);
+assert.equal(sent[3].to, recipients[0]);
+assert.match(sent[3].subject, /ניסיון/);
+assert.match(sent[3].attachments[0].html, /₪385\.00/);
+console.log("Monthly report: Hebrew day 29, package costs, carryover, single-recipient trial, and form correction passed.");

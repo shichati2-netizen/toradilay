@@ -60,6 +60,7 @@ export interface KioskConfig {
   hiSichosiReplyNotes: boolean;
   /** צבע הרקע הראשי של העמדה בפורמט HEX */
   backgroundColor: string;
+  transparentStartupLogo: boolean;
   autoLogoutSeconds: number;
   targetDriveLetter: string;
   targetFolderName: string;

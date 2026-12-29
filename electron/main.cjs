@@ -473,7 +473,9 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
   let outputDirectory = "";
   try {
     const deviceId = String(payload?.deviceId || "").slice(0, 512);
-    const duplex = payload?.duplex === true;
+    const source = payload?.source ?? "auto";
+    if (source !== "auto" && source !== "feeder" && source !== "flatbed") throw new Error("מקור הסריקה אינו תקין.");
+    const duplex = source !== "flatbed" && payload?.duplex === true;
     const compatibilityMode = payload?.compatibilityMode === true;
     const fastMode = payload?.fastMode === true;
     const scale = Number(payload?.scale);
@@ -483,7 +485,7 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
     fs.mkdirSync(outputDirectory, { recursive: true });
     const result = await runWiaScript([
       "-Action", "scan", "-DeviceId", deviceId, "-OutputDirectory", outputDirectory,
-      "-Duplex", duplex ? "true" : "false", "-Scale", String(scale),
+      "-Source", source, "-Duplex", duplex ? "true" : "false", "-Scale", String(scale),
       "-CompatibilityMode", compatibilityMode ? "true" : "false", "-FastMode", fastMode ? "true" : "false"
     ], 15 * 60 * 1000);
     const files = [];
@@ -497,11 +499,11 @@ ipcMain.handle("toradelia:scanner-scan", async (event, payload) => {
       files.push({ name: path.basename(filePath), mimeType: "image/jpeg", base64: fs.readFileSync(filePath).toString("base64") });
     }
     if (!files.length) throw new Error("לא ניתן לקרוא את העמודים שהתקבלו מהסורק.");
-    writeDiagnosticLog("info", "scanner.scan.completed", { pageCount: files.length, totalBytes, duplex, scale, compatibilityMode, fastMode });
+    writeDiagnosticLog("info", "scanner.scan.completed", { pageCount: files.length, totalBytes, source, duplex, scale, compatibilityMode, fastMode });
     return { ok: true, files, pageCount: files.length };
   } catch (error) {
     if (error?.code === "no-paper") return { ok: false, files: [], code: "no-paper", error: error.message };
-    writeDiagnosticLog("error", "scanner.scan.failed", { error, duplex: payload?.duplex, scale: payload?.scale, compatibilityMode: payload?.compatibilityMode === true });
+    writeDiagnosticLog("error", "scanner.scan.failed", { error, source: payload?.source, duplex: payload?.duplex, scale: payload?.scale, compatibilityMode: payload?.compatibilityMode === true });
     return { ok: false, files: [], error: error instanceof Error ? error.message : "הסריקה נכשלה." };
   } finally {
     if (outputDirectory && fs.existsSync(outputDirectory)) {
@@ -619,6 +621,13 @@ ipcMain.handle("toradelia:print-original", async (event, payload) => {
 });
 
 function createStartupSplash() {
+  let transparentLogo = false;
+  try {
+    const settingsFile = path.join(process.env.KIOSK_DATA_DIR, "kiosk-settings.json");
+    transparentLogo = JSON.parse(fs.readFileSync(settingsFile, "utf8"))?.transparentStartupLogo === true;
+  } catch (error) {
+    if (error?.code !== "ENOENT") writeDiagnosticLog("warn", "window.splash.settings-failed", { error });
+  }
   const splash = new BrowserWindow({
     width: 420, height: 360, show: false, center: true, frame: false, transparent: true,
     backgroundColor: "#00000000", alwaysOnTop: true, focusable: false, resizable: false,
@@ -639,7 +648,8 @@ function createStartupSplash() {
       resolve();
     }, 5000);
     splash.once("ready-to-show", showSplash);
-    splash.loadFile(path.join(app.getAppPath(), "electron", "startup-splash.html")).catch(error => {
+    splash.loadFile(path.join(app.getAppPath(), "electron", "startup-splash.html"),
+      { hash: transparentLogo ? "transparent-logo" : "" }).catch(error => {
       clearTimeout(loadTimeout);
       splash.removeListener("ready-to-show", showSplash);
       writeDiagnosticLog("warn", "window.splash.failed", { error });
