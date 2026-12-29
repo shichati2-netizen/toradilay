@@ -19,6 +19,8 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
   const [revision, setRevision] = useState(0);
   const [view, setView] = useState<"unread" | "read" | "trash">("unread");
   const trash = view === "trash";
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [opened, setOpened] = useState<Entry | null>(null);
   const [reply, setReply] = useState("");
@@ -33,7 +35,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
 
   useEffect(() => {
     const controller = new AbortController();
-    const query = new URLSearchParams({ page: String(page), view });
+    const query = new URLSearchParams({ page: String(page), view, q: search });
     void fetch("/api/feedback?" + query, { headers: managementHeaders(pin, station), signal: controller.signal })
       .then(async response => {
         const result = await response.json();
@@ -44,7 +46,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
         }
       }).catch(reason => { if (!controller.signal.aborted) setError(reason.message); });
     return () => controller.abort();
-  }, [page, pin, station, revision, onCount, view]);
+  }, [page, pin, station, revision, onCount, search, view]);
 
   function load(next = page) {
     setSelected([]);
@@ -132,8 +134,19 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
           <button type="button" className={button} disabled={!selected.length || busy} onClick={() => bulk("trash")}>העבר לאשפה</button>
         </>}
     </div>
+    <form className="mb-3 flex flex-wrap gap-2" onSubmit={event => {
+      event.preventDefault();
+      setData(null); setError(""); setSearch(searchInput.trim()); load(0);
+    }}>
+      <input type="search" value={searchInput} maxLength={120} aria-label="חיפוש בפניות" placeholder="חיפוש לפי שם, תעודת זהות, כותרת או תוכן"
+        onChange={event => setSearchInput(event.target.value)} className={inputClass + " min-w-48 flex-1"} />
+      <button className={button} disabled={busy}>חפש</button>
+      {search && <button type="button" className={button} onClick={() => {
+        setData(null); setError(""); setSearchInput(""); setSearch(""); load(0);
+      }}>נקה חיפוש</button>}
+    </form>
     {!data && !error && <p role="status">טוען פניות…</p>}
-    {data?.entries.length === 0 && <p>אין פניות להצגה.</p>}
+    {data?.entries.length === 0 && <p>{search ? 'לא נמצאו פניות שמתאימות לחיפוש.' : 'אין פניות להצגה.'}</p>}
     <ul className="divide-y divide-[#c6a778]/50 rounded-xl border border-[#c6a778]/70">
       {data?.entries.map(item => <li key={item.id} className={`flex items-center gap-3 px-3 ${!item.adminReadAt && !item.reply && !trash ? "bg-white text-[#46331c]" : "bg-[#c6a778]/10"}`}>
         <input type="checkbox" aria-label={`בחירת ${item.subject}`} checked={selected.includes(item.id)}

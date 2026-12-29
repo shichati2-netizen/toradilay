@@ -1,7 +1,10 @@
 
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
-const box={console,KD_QUOTA_SETTINGS:"quota-settings",SpreadsheetApp:{flush(){}},Utilities:{getUuid:()=>'aa111111-1111-4111-8111-111111111111'},
+const {createHash}=require('node:crypto');
+const box={console,KD_QUOTA_SETTINGS:"quota-settings",SpreadsheetApp:{flush(){}},Utilities:{getUuid:()=>'aa111111-1111-4111-8111-111111111111',
+    DigestAlgorithm:{SHA_256:'sha256'},computeDigest:(algo,value)=>createHash(algo).update(value).digest(),
+    base64EncodeWebSafe:value=>Buffer.from(value).toString('base64url')},
   kdSafeCell_:x=>x,kdQuotaHtml_:x=>String(x),kdQuotaPage_:(html)=>html};
 vm.createContext(box);
 const sourceCode=require('node:fs').readFileSync('apps-script/Kitvei_Daat_Usage_Quotas.gs','utf8');
@@ -19,7 +22,7 @@ for(const [index,value] of [[2,'12345678'],[3,'18.01'],[3,'-18'],[4,'USD'],[5,'�
   const values=[...input];values[index]=value;
   assert.equal(box.kdNedarimClassify_({values},names).units,0);
 }
-const p={getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k),getKeys:()=>[...props.keys()]};
+const p={getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k),getKeys:()=>[...props.keys()],getProperties:()=>Object.fromEntries(props)};
 let rows=[];
 const sheet={
   getLastRow:()=>rows.length+3,
@@ -158,7 +161,7 @@ assert.equal(box.kdQuotaAction_(modeRequest).ok,false);
 console.log('Passed: explicit and concurrent-safe control of automatic mode.');
 
  
-// Unmatched identities are visible to full management, not approvable, and remain open on reruns.
+// Payment exceptions are visible to full management, not approvable, and remain open on reruns.
 const missing={row:12,values:['1005',input[1],'','9.00',...input.slice(4)],details:{payerName:'משלם ללא תעודה',phone:'0500000001',email:'test@example.test',receipt:'123',comments:'בירור'}};
 const unknown={row:13,values:['1006',input[1],'001234567','5.40',...input.slice(4)],details:{payerName:'משלם לא רשום',phone:'0500000002'}};
 const wrongAmount={row:14,values:['1007',input[1],id,'5.41',...input.slice(4)]};
@@ -174,7 +177,8 @@ assert.equal(rows.find(row=>row[0]==='1005')[6],'חריגה');
 assert.equal(rows.find(row=>row[0]==='1006')[6],'חריגה');
 assert.equal(box.kdNedarimPendingAlerts_(p,master).length,0);
 let verification=box.kdNedarimVerificationAlerts_(p,master);
-assert.equal(verification.length,2);
+assert.equal(verification.length,3);
+assert.match(verification.find(row=>row.transaction==='1007').detail,/כפולה/);
 let alert=verification.find(row=>row.transaction==='1005');
 assert.equal(alert.payerName,missing.details.payerName);
 assert.equal(alert.studentId,'');
@@ -199,10 +203,15 @@ box.kdManagementAlerts_=()=>({alertCount:0,paymentDeclarations:[]});
 box.kdScanDeclarationBlockHistory_=()=>[];
 const navigation={action:'quota-payment-alerts',creditsSupported:true,includeNedarim:true,countOnly:true};
 const count=box.kdReadQuotaNavigation_(p,navigation);
-assert.equal(count.alertCount,2);
+assert.equal(count.alertCount,3);
 assert.equal(count.nedarimVerificationAlerts,undefined);
 const full=box.kdReadQuotaNavigation_(p,{...navigation,countOnly:false});
-assert.equal(full.nedarimVerificationAlerts.length,2);
+assert.equal(full.nedarimVerificationAlerts.length,3);
+const readKey='KD_MANAGEMENT_ALERT_READ:'+full.nedarimVerificationAlerts[0].alertId;
+p.setProperty(readKey,'2026-12-29T19:00:00.000Z');
+assert.equal(box.kdReadQuotaNavigation_(p,navigation).alertCount,2);
+p.setProperty(readKey,'unread');
+assert.equal(box.kdReadQuotaNavigation_(p,navigation).alertCount,3);
 const station=box.kdReadQuotaNavigation_(p,{...navigation,countOnly:false,includeNedarim:false});
 assert.equal(station.nedarimVerificationAlerts.length,0);
 assert.equal(station.alertCount,0);

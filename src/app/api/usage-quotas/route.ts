@@ -46,6 +46,7 @@ export function GET(req: Request) {
     }
     return adminRequest(req, "quota-accounts-journal", { month, offset });
   }
+  if (params.get("view") === "nedarim-mode") return adminRequest(req, "quota-nedarim-mode");
   if (params.get("view") === "payment-alerts") {
     return adminRequest(req, "quota-payment-alerts", {
       countOnly: params.get("count") === "1",
@@ -68,7 +69,7 @@ export async function PATCH(req: Request) {
       return Response.json({ error: "מזהה ההתראה אינו תקין." }, { status: 400 });
     }
     return adminRequest(req, "quota-read-alert", {
-      alertId: body.alertId, handled: body.handled === true, includeNedarim: !req.headers.has("x-station-pin"),
+      alertId: body.alertId, handled: body.handled === true, unread: body.unread === true, includeNedarim: !req.headers.has("x-station-pin"),
     });
   }
   if (body?.action === "set-nedarim-mode") {

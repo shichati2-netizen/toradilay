@@ -94,6 +94,9 @@ assert.equal(run("feedback-admin-seen", {id: pending.id}).adminReadAt, seen.admi
 assert.equal(run("feedback-list").entries[0].adminReadAt, seen.adminReadAt);
 assert.equal(run("feedback-list", {readState: "unread"}).entries.length, 0);
 assert.equal(run("feedback-list", {readState: "read"}).entries[0].id, pending.id);
+assert.equal(run("feedback-list", {readState: "read", query: pending.studentId + " " + pending.subject}).entries[0].id, pending.id);
+assert.equal(run("feedback-list", {query: "לא מופיע בטקסט"}).entries.length, 0);
+assert.equal(run("feedback-list", {readState: "unread", query: pending.studentId}).entries.length, 0);
 assert.equal(run("feedback-answer", {id: pending.id, reply: "מענה לבדיקה"}).ok, true);
 assert.equal(run("feedback-count").pendingCount, 0);
 console.log("Feedback badge counts unanswered requests only.");

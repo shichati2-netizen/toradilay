@@ -10,9 +10,9 @@ const buttonClass = "shrink-0 rounded-lg border border-sky-400/30 bg-sky-900 px-
 const formatter = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 const unitsLabel = (characters: number) => formatter.format(characters / CHARACTERS_PER_UNIT);
 
-export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: { pin: string; monthLabel: string; basis: QuotaUsageBasis; station?: boolean }) {
+export function QuotaStudentEditor({ pin, monthLabel, basis, station = false, initialQuery = "" }: { pin: string; monthLabel: string; basis: QuotaUsageBasis; station?: boolean; initialQuery?: string }) {
   const runSave = useBackgroundSettingsSave();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<{ month: string; monthLabel: string; students: QuotaStudentMatch[] } | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [units, setUnits] = useState("");

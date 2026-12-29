@@ -752,7 +752,7 @@ function doPost(e) {
   }
   if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients',
       'quota-alerts', 'quota-link-student', 'quota-reset-credits', 'quota-accounts-journal',
-      'quota-payment-alerts', 'quota-review-payment', 'quota-read-alert', 'quota-approve-nedarim', 'quota-set-nedarim-mode'].includes(body.action)) {
+      'quota-payment-alerts', 'quota-review-payment', 'quota-read-alert', 'quota-approve-nedarim', 'quota-set-nedarim-mode', 'quota-nedarim-mode'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
   if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-count', 'feedback-answer', 'feedback-admin-seen', 'feedback-admin-bulk', 'feedback-send-notice'].includes(body.action)) {
@@ -1818,9 +1818,12 @@ function kdStudentFeedback_(body) {
         const page = Number.isSafeInteger(body.page) && body.page >= 0 ? body.page : 0;
         const start = page * KD_FEEDBACK_PAGE_SIZE;
         const priority = item => item.reply ? 2 : item.adminReadAt ? 1 : 0;
+        const search = typeof body.query === 'string' ? body.query.slice(0, 120).normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean) : [];
         const entries = rowCount > 1 ? read(2, rowCount - 1).reverse().map(record)
           .filter(item => {
             if (!item.id || item.kind === 'notice' || Boolean(item.trashedAt) !== (body.trash === true)) return false;
+            const text = [item.name, item.studentId, item.subject, item.message, item.reply].join(' ').normalize('NFKC').toLowerCase();
+            if (!search.every(word => text.includes(word))) return false;
             const read = Boolean(item.adminReadAt || item.reply);
             return item.trashedAt || !['read', 'unread'].includes(body.readState) || read === (body.readState === 'read');
           }) : [];

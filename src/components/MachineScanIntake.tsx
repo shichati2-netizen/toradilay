@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Loader2, ScanLine } from "lucide-react";
 import type { TranscriptionDriveFile } from "@/lib/types";
 
 type IntakeState = { id: string; files: TranscriptionDriveFile[]; pageCount: number; notices: string[]; pending: number };
@@ -157,15 +158,15 @@ export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, 
       {error && <p role="alert" className="text-rose-200">{error}</p>}
       {confirmCancel && <p className="text-amber-200">לבטל את הקליטה ולמחוק את הדפים שנקלטו בפעולה זו?</p>}
       <div className="flex flex-wrap gap-2">
-        {!intake && <button type="button" disabled={working} onClick={() => void run("start")} className="btn btn-gold">התחל קליטה</button>}
+        {!intake && <button type="button" disabled={working} onClick={() => void run("start")} className="btn btn-gold min-h-11 px-4 py-2 text-sm">{working ? <Loader2 className="size-4 animate-spin" /> : <ScanLine className="size-4" />} התחל קליטה</button>}
         {intake && !confirmCancel && <>
           <button type="button" disabled={working || !intake.pageCount || Boolean(intake.pending)} onClick={() => void run("finish")}
-            className="btn btn-gold disabled:opacity-50">סיום ומעבר למיון</button>
-          <button type="button" disabled={working} onClick={() => setConfirmCancel(true)} className="btn btn-navy">ביטול קליטה</button>
+            className="btn btn-gold min-h-11 px-4 py-2 text-sm">סיום ומעבר למיון <ArrowLeft className="size-4" /></button>
+          <button type="button" disabled={working} onClick={() => setConfirmCancel(true)} className="btn btn-navy min-h-11 px-4 py-2 text-sm">ביטול קליטה</button>
         </>}
         {confirmCancel && <>
-          <button type="button" disabled={working} onClick={() => void run("cancel")} className="btn btn-navy">בטל ומחק דפים</button>
-          <button type="button" disabled={working} onClick={() => setConfirmCancel(false)} className="btn btn-gold">חזרה לקליטה</button>
+          <button type="button" disabled={working} onClick={() => void run("cancel")} className="btn btn-navy min-h-11 px-4 py-2 text-sm">בטל ומחק דפים</button>
+          <button type="button" disabled={working} onClick={() => setConfirmCancel(false)} className="btn btn-gold min-h-11 px-4 py-2 text-sm">חזרה לקליטה</button>
         </>}
       </div>
     </div>
