@@ -32,13 +32,14 @@ async fn select_student_folder(
     state: State<'_, RuntimeState>,
 ) -> Result<Value, String> {
     let current = window.url().map_err(|e| e.to_string())?;
-    let trusted = state.origin.lock().map_err(|e| e.to_string())?;
-    let allowed = trusted.as_ref().is_some_and(|value| current.origin().ascii_serialization() == *value);
-    drop(trusted);
+    let allowed = {
+        let trusted = state.origin.lock().map_err(|e| e.to_string())?;
+        trusted.as_ref().is_some_and(|value| current.origin().ascii_serialization() == *value)
+    };
     if !allowed || window.label() != "main" {
         return Err("בקשת פתיחת תיקייה לא מורשית.".into());
     }
-    let (send, receive) = tokio_channel();
+    let (send, receive) = mpsc::channel();
     app.dialog()
         .file()
         .set_title("בחירת תיקיית תלמידים")
@@ -54,10 +55,6 @@ async fn select_student_folder(
     })
 }
 
-fn tokio_channel() -> (mpsc::Sender<Option<PathBuf>>, mpsc::Receiver<Option<PathBuf>>) {
-    mpsc::channel()
-}
-
 fn terminate(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
@@ -68,10 +65,14 @@ fn start_backend() -> Result<(Ready, Child), Box<dyn Error>> {
     let root = executable.parent().ok_or("Missing application directory")?;
     let resources = root.join("resources");
     let mut command = Command::new(resources.join("node.exe"));
+    let no_proxy = std::env::var("NO_PROXY").unwrap_or_default();
     command
         .arg(resources.join("app/desktop-tauri/server.cjs"))
         .current_dir(root)
         .env("KITVEI_TAURI_LAUNCHER_PID", std::process::id().to_string())
+        .env("NODE_USE_SYSTEM_CA", "1")
+        .env("NODE_USE_ENV_PROXY", "1")
+        .env("NO_PROXY", format!("{no_proxy},localhost,127.0.0.1,::1"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

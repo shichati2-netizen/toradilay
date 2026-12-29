@@ -7,13 +7,15 @@ New-Item -ItemType Directory -Force $test, $env:APPDATA, $env:LOCALAPPDATA | Out
 $env:KITVEI_TAURI_SMOKE_FILE = Join-Path $test 'window-ready'
 $process = Start-Process -FilePath $app -PassThru
 try {
+  $bridgeMarker = "$env:KITVEI_TAURI_SMOKE_FILE.bridge"
   $deadline = [DateTime]::UtcNow.AddMinutes(4)
-  while ([DateTime]::UtcNow -lt $deadline -and !$process.HasExited -and !(Test-Path $env:KITVEI_TAURI_SMOKE_FILE)) {
+  while ([DateTime]::UtcNow -lt $deadline -and !$process.HasExited -and (!(Test-Path $env:KITVEI_TAURI_SMOKE_FILE) -or !(Test-Path $bridgeMarker))) {
     Start-Sleep -Milliseconds 500
   }
   if (!(Test-Path $env:KITVEI_TAURI_SMOKE_FILE)) {
     throw 'The Tauri WebView2 window did not load.'
   }
+  if (!(Test-Path $bridgeMarker)) { throw 'The application did not initialize the authenticated WebView2 bridge.' }
   $url = Get-Content -Raw -LiteralPath $env:KITVEI_TAURI_SMOKE_FILE
   if ($url -notmatch '^http://localhost:\d+$') { throw 'Unexpected local application URL.' }
   $response = Invoke-WebRequest -Uri "$url/" -TimeoutSec 15

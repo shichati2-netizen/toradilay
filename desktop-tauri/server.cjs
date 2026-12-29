@@ -154,8 +154,11 @@ async function handleBridge(request, response, url) {
   const payload = JSON.parse((await body(request, 64 * 1024)).toString("utf8") || "null");
   switch (operation) {
     case "ready":
-      if (!wroteReady && readyMarker) {
-        markPortableUpdateReady(executable, readyMarker, version);
+      if (!wroteReady) {
+        if (readyMarker) markPortableUpdateReady(executable, readyMarker, version);
+        if (process.env.KITVEI_TAURI_SMOKE_FILE) {
+          await fsp.writeFile(process.env.KITVEI_TAURI_SMOKE_FILE + ".bridge", "ready");
+        }
         wroteReady = true;
       }
       return send(response, 200, true);
