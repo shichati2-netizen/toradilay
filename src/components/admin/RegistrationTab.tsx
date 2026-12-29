@@ -200,32 +200,35 @@ export function RegistrationTab({
         {message && <p role="status" className="mb-3 text-sm text-emerald-200">{message}</p>}
         {students && (
           <div className="overflow-x-auto rounded-xl border border-white/10">
-            <table className="w-full min-w-[28rem] text-right text-sm">
+            <table className="w-full min-w-[28rem] text-right text-xs leading-tight">
               <thead className="bg-white/[0.07] text-gold-200">
                 <tr>{["שם מלא", "תעודת זהות", "שליחת סריקות והגהות", "היא שיחתי", "תיקיית כתב יד", "פעולות"].map((label) =>
-                  <th scope="col" key={label} className="px-3 py-2.5">{label}</th>)}</tr>
+                  <th scope="col" key={label} className="px-2 py-1.5"
+                    title={label === "תיקיית כתב יד" ? "האם נמצאה במערכת תיקיית כתב יד המשויכת לתלמיד" : undefined}>{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-white/10 text-slate-100">
                 {visibleStudents.map((student, index) => (
                   <tr key={student.id + ":" + index} className="even:bg-white/[0.025]">
-                    <td className="px-3 py-2.5 font-medium">{student.fullName || "חסר שם"}</td>
-                    <td className="px-3 py-2.5"><bdi className="font-mono">{student.id}</bdi></td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-2 py-1.5 font-medium">{student.fullName || "חסר שם"}</td>
+                    <td className="px-2 py-1.5"><bdi className="font-mono">{student.id}</bdi></td>
+                    <td className="px-2 py-1.5">
                       <span className={student.blocked ? "text-red-300" : "text-emerald-300"}>{student.blocked ? "השליחה חסומה" : "מותרת"}</span>
                     </td>
-                    <td className="px-3 py-2.5">{student.hiSichosiAllowed ? "מאושר" : "ללא הרשאה"}</td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-2 py-1.5">{student.hiSichosiAllowed ? "מאושר" : "ללא הרשאה"}</td>
+                    <td className="px-2 py-1.5">
                       {student.handwritingFolderLinked === undefined ? "טרם אומת" : student.handwritingFolderLinked ? "משויך" : "ללא תיקייה"}
                     </td>
-                    <td className="space-x-3 space-x-reverse px-3 py-2.5">
-                      <button type="button" className="font-bold text-sky-200 hover:underline"
-                        onClick={() => { setEditing({ previous: student, student }); setDeleting(null); setError(""); setMessage(""); }}>עריכה</button>
-                      <button type="button" className="font-bold text-amber-200 hover:underline"
-                        onClick={() => void updateStudent(student, { ...student, blocked: !student.blocked })}>
-                        {student.blocked ? "בטל חסימה" : "חסום שליחה"}
-                      </button>
-                      <button type="button" className="font-bold text-red-200 hover:underline"
-                        onClick={() => { setDeleting(student); setEditing(null); setError(""); }}>מחיקה</button>
+                    <td className="px-2 py-1.5">
+                      <div className="flex min-w-24 flex-wrap gap-x-2 gap-y-1">
+                        <button type="button" className="font-bold text-sky-200 hover:underline"
+                          onClick={() => { setEditing({ previous: student, student }); setDeleting(null); setError(""); setMessage(""); }}>עריכה</button>
+                        <button type="button" className="font-bold text-amber-200 hover:underline"
+                          onClick={() => void updateStudent(student, { ...student, blocked: !student.blocked })}>
+                          {student.blocked ? "בטל חסימה" : "חסום שליחה"}
+                        </button>
+                        <button type="button" className="font-bold text-red-200 hover:underline"
+                          onClick={() => { setDeleting(student); setEditing(null); setError(""); }}>מחיקה</button>
+                      </div>
                     </td>
                   </tr>
                 ))}

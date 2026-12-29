@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, ScanLine, X } from "lucide-react";
+import { Check, Layers, Loader2, PanelTop, Printer, ScanLine, X } from "lucide-react";
 import { MachineScanIntake } from "./MachineScanIntake";
 import type { KioskConfig, TranscriptionDriveFile } from "@/lib/types";
 import type { DesktopScannerPage } from "@/lib/client/api";
@@ -199,16 +199,19 @@ export function ScannerHardwareDialog({
           )}
           <fieldset disabled={scanning || machineLocked || batch !== null} className="space-y-2">
             <legend className="mb-2 text-sm font-bold text-white">מקור הסריקה</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {([["feeder", "מזין מסמכים"], ["flatbed", "משטח סריקה"], ["machine", "כפתור המכונה"]] as const).filter(([value]) => value !== "machine" || machine).map(([value, label]) => (
-                <label key={value} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm font-bold text-white">
+            <div className={machine ? "grid grid-cols-3 justify-items-center gap-2" : "grid grid-cols-2 justify-items-center gap-2"}>
+              {([["feeder", "מזין מסמכים", Layers], ["flatbed", "משטח סריקה", PanelTop], ["machine", "כפתור המכונה", Printer]] as const)
+                .filter(([value]) => value !== "machine" || machine).map(([value, label, Icon]) => (
+                <label key={value} className={`relative grid aspect-square w-full max-w-32 cursor-pointer content-center justify-items-center gap-2 rounded-xl border p-2 text-center text-xs font-bold transition focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-amber-500 sm:text-sm ${source === value ? "border-amber-600 bg-amber-100 text-amber-950 ring-1 ring-amber-600" : "border-white/15 bg-white/[0.04] text-white"}`}>
                   <input type="radio" name="scan-source" value={value} checked={source === value} onChange={() => {
                     setSource(value);
                     setShowCompatibility(false);
                     setNoPaper(false);
                     setError("");
-                  }} className="accent-amber-400" />
+                  }} className="sr-only" />
+                  <Icon className="size-5" aria-hidden="true" />
                   {label}
+                  {source === value && <Check className="absolute end-1.5 top-1.5 size-4" aria-hidden="true" />}
                 </label>
               ))}
             </div>

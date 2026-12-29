@@ -37,6 +37,7 @@ import { DriveTab, HandwritingFolderSettings } from "./DriveTab";
 import { EffectsTab } from "./EffectsTab";
 import { FeedbackTab } from "./FeedbackTab";
 import { GeneralTab } from "./GeneralTab";
+import { NedarimCreditSettings } from "./NedarimCreditSettings";
 import { PortableUpdateFeedback, PortableUpdateNotice, usePortableUpdate } from "./PortableUpdateCard";
 import { GoogleTab } from "./GoogleTab";
 import { ScannerTab } from "./ScannerTab";
@@ -462,7 +463,10 @@ export function AdminPanel({
                     {tab === "quotas" && pin && <QuotaTab pin={pin} station={station} />}
                     {tab === "accounts-journal" && pin && <AccountsJournalTab pin={pin} station={station} />}
                     {!station && tab === "general" && (
-                      <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} newStationPin={newStationPin} setNewStationPin={setNewStationPin} />
+                      <>
+                        <GeneralTab draft={draft} update={update} newPin={newPin} setNewPin={setNewPin} newStationPin={newStationPin} setNewStationPin={setNewStationPin} />
+                        {pin && <div className="mt-4"><NedarimCreditSettings pin={pin} /></div>}
+                      </>
                     )}
                     {tab === "stats" && <StatsTab pin={pin} usageOnly={station} />}
                     {tab === "alerts" && <StationAlertsTab pin={pin} station={station} onAlertCount={setAlertCount} />}

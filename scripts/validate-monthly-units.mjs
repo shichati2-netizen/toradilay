@@ -366,7 +366,9 @@ const managementBadgeCount = vm.runInNewContext(source + `
     const journal = {
       setRightToLeft() { return this; }, setFrozenRows() { return this; },
       getLastRow: () => history.length,
-      getRange: () => ({ setNumberFormat() {}, createTextFinder: id => ({
+      getLastColumn: () => 9,
+      getRange: () => ({ setNumberFormat() {}, getDisplayValue: () => 'פרטי ההתראה',
+        getDisplayValues: () => history.slice(1), createTextFinder: id => ({
         matchEntireCell() { return this; }, findNext: () => history.find(row => row[0] === id)
       }) }),
       appendRow: row => history.push(row)
@@ -391,10 +393,12 @@ const managementBadgeCount = vm.runInNewContext(source + `
     const after = mark();
     const repeated = mark();
     const reopened = make();
+    const markedUnread = kdQuotaAction_({action:'quota-read-alert', metric:'characters', alertId, unread:true});
+    const reread = mark();
     document.at = '2026-12-23T06:00:00Z';
     const next = make();
     return { before: before.alertCount, after: after.alertCount, repeated: repeated.alertCount,
-      reopened: reopened.paymentDeclarations[0].unread, next: next.alertCount, keys: saved.size,
+      reopened: reopened.paymentDeclarations[0].unread, markedUnread: markedUnread.alertCount, reread: reread.alertCount, next: next.alertCount, keys: saved.size,
       archived: history.length - 1, status: history[1]?.[3] };
   })()
 `, {
@@ -411,6 +415,8 @@ assert.equal(managementBadgeCount.before, 3);
 assert.equal(managementBadgeCount.after, 2);
 assert.equal(managementBadgeCount.repeated, 2);
 assert.equal(managementBadgeCount.reopened, false);
+assert.equal(managementBadgeCount.markedUnread, 3);
+assert.equal(managementBadgeCount.reread, 2);
 assert.equal(managementBadgeCount.next, 3);
 assert.equal(managementBadgeCount.keys, 1);
 assert.equal(managementBadgeCount.archived, 1);

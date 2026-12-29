@@ -33,7 +33,7 @@ export async function GET(req: Request) {
     const page = Number(query.get("page") ?? 0);
     if (!Number.isSafeInteger(page) || page < 0) return error("מספר העמוד אינו תקין.", 400);
     const view = query.get("view");
-    return callFeedback("feedback-list", { page, trash: view === "trash", readState: view === "read" || view === "unread" ? view : undefined });
+    return callFeedback("feedback-list", { page, query: (query.get("q") || "").slice(0, 120), trash: view === "trash", readState: view === "read" || view === "unread" ? view : undefined });
   }
   const student = getFeedbackStudent(req);
   if (!student) return Response.json({ available: false, replies: [] });

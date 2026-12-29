@@ -449,23 +449,57 @@ function kdManagementAlertId_(kind, ...parts) {
     JSON.stringify([kind, ...parts]))).replace(/=+$/, '');
 }
 
+function kdAlertUnread_(state, defaultUnread) {
+  return state === 'unread' || (!state && defaultUnread);
+}
+
+function kdReadManagementHistory_(props, master, includeNedarim) {
+  const sheet = master.getSheetByName(KD_MANAGEMENT_ALERT_HISTORY);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const saved = props.getProperties();
+  const width = Math.min(sheet.getLastColumn(), 9);
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getDisplayValues();
+  const entries = new Map();
+  for (const [alertId, at, title, status, monthLabel, name, studentId, units, json] of rows) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(alertId) || (!includeNedarim && title.includes('נדרים'))) continue;
+    let details = null;
+    try { if (json) details = JSON.parse(json); } catch (_) {}
+    entries.set(alertId, { alertId, at, title, status, monthLabel, name, studentId, units, details,
+      unread: kdAlertUnread_(saved[KD_MANAGEMENT_ALERT_READ + alertId], false) });
+  }
+  return [...entries.values()];
+}
+
+function kdNedarimAlertState_(props, rows, kind) {
+  return rows.map(row => {
+    const alertId = kdManagementAlertId_(kind, row.transaction);
+    return { ...row, alertId, unread: kdAlertUnread_(props.getProperty(KD_MANAGEMENT_ALERT_READ + alertId), true) };
+  });
+}
+
 function kdArchiveManagementAlert_(props, master, entry, kind, month, handled) {
   const key = KD_MANAGEMENT_ALERT_READ + entry.alertId;
-  if (props.getProperty(key)) return;
+  const state = props.getProperty(key);
+  if (state && state !== 'unread' && !handled) return;
   const timestamp = new Date().toISOString();
   const sheet = master.getSheetByName(KD_MANAGEMENT_ALERT_HISTORY) || master.insertSheet(KD_MANAGEMENT_ALERT_HISTORY);
   if (!sheet.getLastRow()) {
     sheet.setRightToLeft(true).setFrozenRows(1);
     sheet.getRange('A:F').setNumberFormat('@');
-    sheet.appendRow(['מזהה התראה', 'זמן עדכון', 'סוג התראה', 'מצב', 'חודש עברי', 'שם', 'תעודת זהות', 'יחידות שנוצלו']);
+    sheet.appendRow(['מזהה התראה', 'זמן עדכון', 'סוג התראה', 'מצב', 'חודש עברי', 'שם', 'תעודת זהות', 'יחידות שנוצלו', 'פרטי ההתראה']);
     sheet.getRange('G:G').setNumberFormat('@');
   }
   const existing = sheet.getLastRow() > 1 && sheet.getRange(2, 1, sheet.getLastRow() - 1, 1)
     .createTextFinder(entry.alertId).matchEntireCell(true).findNext();
   if (!existing) {
+    const heading = sheet.getRange(1, 9);
+    if (!heading.getDisplayValue()) heading.setValue('פרטי ההתראה');
     sheet.appendRow([entry.alertId, timestamp, kind, handled ? 'טופלה' : 'נקראה', kdMonthLabel_(month),
-      kdSafeCell_(entry.name || ''), entry.studentId || '', typeof entry.used === 'number' ? entry.used / KD_CHARACTERS_PER_UNIT : '']);
+      kdSafeCell_(entry.name || entry.payerName || ''), kdSafeCell_(entry.studentId || ''),
+      typeof entry.used === 'number' ? entry.used / KD_CHARACTERS_PER_UNIT : '', JSON.stringify(entry)]);
     SpreadsheetApp.flush();
+  } else if (handled) {
+    sheet.getRange(existing.getRow(), 4).setValue('טופלה');
   }
   props.setProperty(key, timestamp);
 }
@@ -480,7 +514,7 @@ function kdManagementAlerts_(props, master, settings, month, pending) {
   const saved = props.getProperties();
   const item = (data, alertId, active = true) => Object.assign({}, data, {
     alertId: alertId,
-    unread: active && !saved[KD_MANAGEMENT_ALERT_READ + alertId]
+    unread: kdAlertUnread_(saved[KD_MANAGEMENT_ALERT_READ + alertId], active)
   });
   const overages = data.overages.map(entry => item(entry, kdManagementAlertId_('quota', month, entry.id), !blocked.has(entry.id)));
   const unlinked = data.unlinked.map(entry => item(entry, kdManagementAlertId_('unlinked', entry.month, kdName_(entry.name))));
@@ -496,6 +530,10 @@ function kdReadQuotaNavigation_(props, body) {
   const master = kdQuotaMaster_(props);
   const month = kdCurrentMonth_();
   const output = { ok: true, metric: 'characters' };
+  if (body.action === 'quota-nedarim-mode') {
+    return Object.assign(output, { nedarimMode: props.getProperty(KD_NEDARIM_BASELINE)
+      ? kdNedarimLedger_(master, false).getRange('B1').getDisplayValue() : null });
+  }
   if (body.action === 'quota-alerts') {
     return Object.assign(output, kdManagementAlerts_(props, master, settings, month, []));
   }
@@ -523,11 +561,18 @@ function kdReadQuotaNavigation_(props, body) {
     const reviews = enabled ? kdScanOverageReviews_(props) : [];
     const pending = reviews.filter(review => !review.resolved && !review.revokedAt);
     const alerts = kdManagementAlerts_(props, master, settings, month, pending);
-    const nedarim = body.includeNedarim === true ? kdNedarimPendingAlerts_(props, master) : [];
-    const nedarimVerification = body.includeNedarim === true ? kdNedarimVerificationAlerts_(props, master) : [];
+    const includeNedarim = body.includeNedarim === true;
+    const nedarim = includeNedarim ? kdNedarimAlertState_(props, kdNedarimPendingAlerts_(props, master), 'nedarim-pending') : [];
+    const nedarimVerification = includeNedarim ? kdNedarimAlertState_(props, kdNedarimVerificationAlerts_(props, master), 'nedarim-verification') : [];
+    const active = new Set([...(alerts.overages || []), ...(alerts.unlinked || []), ...alerts.paymentDeclarations,
+      ...nedarim, ...nedarimVerification].map(entry => entry.alertId));
+    const history = body.countOnly !== true || Object.entries(props.getProperties()).some(([key, value]) =>
+      key.startsWith(KD_MANAGEMENT_ALERT_READ) && value === 'unread') ? kdReadManagementHistory_(props, master, includeNedarim)
+        .filter(entry => !active.has(entry.alertId)) : [];
     return Object.assign(output, {
       enabled, count: pending.length,
-      alertCount: alerts.alertCount + nedarim.length + nedarimVerification.length,
+      alertCount: alerts.alertCount + [...nedarim, ...nedarimVerification, ...history].filter(entry => entry.unread).length,
+      alertHistory: body.countOnly === true ? undefined : history,
       nedarimPayments: body.countOnly === true ? undefined : nedarim,
       nedarimVerificationAlerts: body.countOnly === true ? undefined : nedarimVerification,
       nedarimMode: body.includeNedarim === true && body.countOnly !== true && props.getProperty(KD_NEDARIM_BASELINE)
@@ -560,7 +605,7 @@ function kdQuotaAction_(body) {
   const props = PropertiesService.getScriptProperties();
   // Opening management screens reads the last stored settings and synced report.
   // An ongoing report import must not prevent navigation.
-  if (['quota-config', 'quota-alerts', 'quota-payment-alerts'].includes(body.action)) {
+  if (['quota-config', 'quota-alerts', 'quota-payment-alerts', 'quota-nedarim-mode'].includes(body.action)) {
     try {
       return transcriptionJsonOutput_(kdReadQuotaNavigation_(props, body));
     } catch (error) {
@@ -617,21 +662,33 @@ function kdQuotaAction_(body) {
         const pending = settings.requireScanOverageDeclaration ? kdScanOverageReviews_(props)
           .filter(review => !review.resolved && !review.revokedAt) : [];
         const alerts = kdManagementAlerts_(props, master, settings, month, pending);
-        const nedarimCount = body.includeNedarim === true
-          ? kdNedarimPendingAlerts_(props, master).length + kdNedarimVerificationAlerts_(props, master).length : 0;
+        const includeNedarim = body.includeNedarim === true;
+        const payments = includeNedarim ? kdNedarimAlertState_(props, kdNedarimPendingAlerts_(props, master), 'nedarim-pending') : [];
+        const verification = includeNedarim ? kdNedarimAlertState_(props, kdNedarimVerificationAlerts_(props, master), 'nedarim-verification') : [];
         const find = rows => rows.find(item => item.alertId === body.alertId);
         const overage = find(alerts.overages);
         const unlinked = find(alerts.unlinked);
         const payment = find(alerts.paymentDeclarations);
-        const entry = overage || unlinked || payment;
-        if (!entry && props.getProperty(KD_MANAGEMENT_ALERT_READ + body.alertId)) {
-          return transcriptionJsonOutput_(Object.assign(output, { alertCount: alerts.alertCount + nedarimCount }));
-        }
-        if (!entry) throw new Error('ההתראה כבר אינה פתוחה.');
-        kdArchiveManagementAlert_(props, master, Object.assign({ studentId: overage?.id }, entry),
-          overage ? 'חריגה מהמכסה' : unlinked ? 'שימוש שטרם שויך' : 'הצהרת תשלום',
+        const pendingNedarim = find(payments);
+        const verifyNedarim = find(verification);
+        const active = new Set([...alerts.overages, ...alerts.unlinked, ...alerts.paymentDeclarations,
+          ...payments, ...verification].map(item => item.alertId));
+        const history = kdReadManagementHistory_(props, master, includeNedarim).filter(item => !active.has(item.alertId));
+        const archived = find(history);
+        const entry = overage || unlinked || payment || pendingNedarim || verifyNedarim || archived;
+        if (!entry) throw new Error('ההתראה אינה זמינה.');
+        const nextUnread = body.unread === true;
+        const key = KD_MANAGEMENT_ALERT_READ + body.alertId;
+        if (nextUnread) props.setProperty(key, 'unread');
+        else if (archived) props.setProperty(key, new Date().toISOString());
+        else kdArchiveManagementAlert_(props, master, Object.assign({ studentId: overage?.id }, entry),
+          overage ? 'חריגה מהמכסה' : unlinked ? 'שימוש שטרם שויך' : payment ? 'הצהרת תשלום' :
+            pendingNedarim ? 'תשלום נדרים ממתין לאישור' : 'עסקת נדרים טעונה אימות',
           unlinked?.month || (payment ? payment.id.split(':')[0] : month), body.handled === true);
-        return transcriptionJsonOutput_(Object.assign(output, { alertCount: alerts.alertCount + nedarimCount - Number(entry.unread) }));
+        return transcriptionJsonOutput_(Object.assign(output, {
+          alertCount: alerts.alertCount + [...payments, ...verification, ...history].filter(item => item.unread).length
+            - Number(entry.unread) + Number(nextUnread)
+        }));
       }
       if (body.action === 'quota-review-payment') {
         const reviews = settings.requireScanOverageDeclaration ? kdScanOverageReviews_(props) : [];
@@ -2965,6 +3022,7 @@ const KD_NEDARIM_INPUT = 'תשלומי נדרים פלוס';
 const KD_NEDARIM_REVIEW = 'קליטת תשלומי נדרים';
 const KD_NEDARIM_BASELINE = 'KD_NEDARIM_BASELINE';
 const KD_NEDARIM_TOKEN = 'KD_NEDARIM_TOKEN_';
+const KD_NEDARIM_CENTS_PER_UNIT = 180;
 const KD_NEDARIM_CATEGORY = 'תשלום עבור סריקות - כתבי דעת (1.8 על כל 1000 תווים) התשלום בכפולות של 1.8';
 const KD_NEDARIM_HEADERS = ['מספר עסקה', 'מועד קליטה', 'תעודת זהות', 'שם תלמיד', 'סכום בש״ח', 'יחידות מחושבות',
   'מצב', 'הודעת אישור', 'פירוט', 'יחידות שזוכו', 'מועד זיכוי'];
@@ -3015,8 +3073,8 @@ function kdNedarimClassify_(entry, names) {
     problem = 'אין מספר אישור לחיוב בנדרים';
   } else if (/זיכוי|ביטול|החזר|הוראת קבע|הו["״']?ק/i.test(type) || Number(installments) > 1) {
     problem = 'סוג העסקה דורש בירור';
-  } else if (!cents || cents % 180 !== 0) problem = 'הסכום אינו כפולה מדויקת של 1.80 ש״ח';
-  return { transaction, date, studentId, name, cents, units: problem ? 0 : cents / 180, problem };
+  } else if (!cents || cents % KD_NEDARIM_CENTS_PER_UNIT !== 0) problem = 'הסכום אינו כפולה מדויקת של 1.80 ש״ח';
+  return { transaction, date, studentId, name, cents, units: problem ? 0 : cents / KD_NEDARIM_CENTS_PER_UNIT, problem };
 }
 
 function kdNedarimDate_(value) {
@@ -3160,17 +3218,16 @@ function kdNedarimVerificationAlerts_(props, master) {
   const ledger = kdNedarimLedger_(master, false);
   if (ledger.getLastRow() < 4) return [];
   const records = ledger.getRange(4, 1, ledger.getLastRow() - 3, KD_NEDARIM_HEADERS.length).getValues()
-    .filter(record => record[6] === 'חריגה');
+    .filter(record => ['חריגה', 'דורשת בדיקה'].includes(record[6]) ||
+      (record[6] === 'ממתין לזיכוי אוטומטי' && Boolean(record[8])));
   if (!records.length) return [];
   const byTransaction = new Map();
-  let names = null;
   try {
     for (const entry of kdNedarimRows_(master)) {
       // Do not associate payer details without a unique, nonempty transaction identifier.
       const key = entry.values[0];
       if (key) byTransaction.set(key, byTransaction.has(key) ? null : entry);
     }
-    names = kdJournalStudentNames_(master);
   } catch (_) {
     // Preserve alerts already recorded in the ledger when the source or roster cannot be read.
     console.error('Kitvei Daat: verification alert details could not be loaded.');
@@ -3181,15 +3238,12 @@ function kdNedarimVerificationAlerts_(props, master) {
     const [ , date = '', sourceStudentId, amount, currency = '', category = '', confirmation = '', type = '', installments = ''] = entry?.values || [];
     const originalStudentId = String(record[2] ?? '').trim();
     const studentId = String(sourceStudentId ?? originalStudentId).trim();
-    const recordedIdentityProblem = record[8] === KD_NEDARIM_IDENTITY_PROBLEM;
-    const unmatched = id => !/^\d{9}$/.test(id) || (names !== null && !names.get(id));
-    if (!recordedIdentityProblem && !unmatched(originalStudentId) && !(entry && unmatched(studentId))) return [];
     const cents = kdNedarimMoney_(entry ? amount : record[4]);
-    const estimatedUnits = cents && cents % 180 === 0 && ['ILS', '1', 'ש״ח'].includes(currency) ? cents / 180 : null;
+    const estimatedUnits = cents && cents % KD_NEDARIM_CENTS_PER_UNIT === 0 && ['ILS', '1', 'ש״ח'].includes(currency) ? cents / KD_NEDARIM_CENTS_PER_UNIT : null;
     const loggedAt = new Date(record[1]);
     return [{
       transaction, date, at: Number.isFinite(loggedAt.valueOf()) ? loggedAt.toISOString() : '',
-      studentId, originalStudentId, payerName: entry?.details?.payerName || '', phone: entry?.details?.phone || '',
+      studentId, originalStudentId, name: String(record[3] || ''), payerName: entry?.details?.payerName || '', phone: entry?.details?.phone || '',
       email: entry?.details?.email || '', receipt: entry?.details?.receipt || '', comments: entry?.details?.comments || '',
       cents, amount: amount || '', currency, category, confirmation, type, installments, estimatedUnits,
       detail: String(record[8] || KD_NEDARIM_IDENTITY_PROBLEM),
