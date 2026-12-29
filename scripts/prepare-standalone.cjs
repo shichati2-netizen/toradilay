@@ -20,9 +20,14 @@ if (fs.existsSync(aliasSource)) {
     const input = path.join(aliasSource, entry.name);
     if (!fs.lstatSync(input).isSymbolicLink()) continue;
     const linked = fs.realpathSync(input);
-    const relative = path.relative(tracedDependencies, linked);
+    let relative = path.relative(tracedDependencies, linked);
     if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
-      throw new Error("External package alias is outside the traced dependencies: " + entry.name);
+      // Windows builds may leave the alias as a junction into the build's
+      // original npm directory. Copy only the matching traced package.
+      relative = /^(mammoth|pdfjs-dist)-[a-f0-9]{16}$/i.exec(entry.name)?.[1];
+      if (!relative || !fs.existsSync(path.join(tracedDependencies, relative, "package.json"))) {
+        throw new Error("External package alias is outside the traced dependencies: " + entry.name);
+      }
     }
     const output = path.join(target, ".next", "node_modules", entry.name);
     fs.unlinkSync(output);
