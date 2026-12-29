@@ -5,7 +5,7 @@ import { CheckCircle2, MessageSquare, X } from "lucide-react";
 
 const field = "block w-full min-w-0 rounded-xl border border-[#c4aa83] bg-[#fffdf8] px-4 py-3 text-base text-[#382613] outline-none focus-visible:border-[#8d6122] focus-visible:ring-2 focus-visible:ring-[#d6ae65]";
 const action = "inline-flex min-h-11 max-w-full items-center justify-center whitespace-normal break-words rounded-lg border border-[#916429] bg-[#ddba76] px-5 py-2.5 text-center text-sm font-bold leading-snug text-[#35210f] hover:bg-[#ebca90] disabled:opacity-50";
-export type FeedbackReply = { id: string; subject: string; reply: string; replyAt: string; kind?: string; broadcast?: boolean };
+export type FeedbackReply = { id: string; subject: string; reply: string; replyAt: string; kind?: string; broadcast?: boolean; providerNotice?: boolean };
 
 function FeedbackDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -95,8 +95,9 @@ export function StudentFeedbackInbox({ replies, onRead, onClose }: {
   const [opened, setOpened] = useState<FeedbackReply | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const broadcast = replies.find(message => message.broadcast === true && !skipped.includes(message.id));
-  const personal = replies.filter(message => message.broadcast !== true);
+  const prominent = (message: FeedbackReply) => message.broadcast === true || message.providerNotice === true;
+  const direct = replies.find(message => prominent(message) && !skipped.includes(message.id));
+  const personal = replies.filter(message => !prominent(message));
 
   async function read(message: FeedbackReply) {
     if (saving) return;
@@ -104,7 +105,7 @@ export function StudentFeedbackInbox({ replies, onRead, onClose }: {
     setError("");
     try {
       await onRead(message.id);
-      if (message.broadcast && !replies.some(other => other.id !== message.id && !skipped.includes(other.id))) onClose();
+      if (prominent(message) && !replies.some(other => other.id !== message.id && !skipped.includes(other.id))) onClose();
     } catch {
       setError("אישור הקריאה לא נשמר. אפשר לנסות שוב.");
     } finally {
@@ -112,7 +113,7 @@ export function StudentFeedbackInbox({ replies, onRead, onClose }: {
     }
   }
 
-  function skipBroadcast(message: FeedbackReply) {
+  function skipDirect(message: FeedbackReply) {
     if (saving) return;
     setError("");
     setSkipped(current => [...current, message.id]);
@@ -132,10 +133,10 @@ export function StudentFeedbackInbox({ replies, onRead, onClose }: {
     else setShowSubjects(true);
   }
 
-  if (broadcast) return <FeedbackDialog title="הודעה ממערכת כתבי דעת" onClose={() => skipBroadcast(broadcast)}>
-    <FeedbackMessage message={broadcast} />
+  if (direct) return <FeedbackDialog title={direct.providerNotice ? "הערה מהיא שיחתי" : "הודעה ממערכת כתבי דעת"} onClose={() => skipDirect(direct)}>
+    <FeedbackMessage message={direct} />
     {error && <p className="mt-3 text-sm text-[#932f24]" role="alert">{error}</p>}
-    <button className={action + " mt-4"} type="button" disabled={saving} onClick={() => void read(broadcast)}>
+    <button className={action + " mt-4"} type="button" disabled={saving} onClick={() => void read(direct)}>
       {saving ? "שומר…" : "קראתי"}
     </button>
   </FeedbackDialog>;

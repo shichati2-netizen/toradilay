@@ -56,6 +56,8 @@ export interface KioskConfig {
   studentTourEnabled: boolean;
   studentFeedbackEnabled: boolean;
   hiSichosiModelEnabled: boolean;
+  hiSichosiOnly: boolean;
+  hiSichosiReplyNotes: boolean;
   /** צבע הרקע הראשי של העמדה בפורמט HEX */
   backgroundColor: string;
   autoLogoutSeconds: number;

@@ -537,7 +537,7 @@ function normalizeTranscriptionStudentIds(raw: unknown): string[] {
 }
 
 export function isAudioAccessAllowed(studentId: string, config: StoredConfig): boolean {
-  return !config.transcriptionAudioFolderHidden &&
+  return !config.hiSichosiOnly && !config.transcriptionAudioFolderHidden &&
     (!config.transcriptionAudioAccessRestricted || config.transcriptionAudioAllowedStudentIds.includes(studentId));
 }
 

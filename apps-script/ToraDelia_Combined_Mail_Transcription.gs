@@ -1772,6 +1772,24 @@ function groupKitveiDaatManagementNotices() {
   }
 }
 
+function kdFeedbackSheetForWrite_(master) {
+  const sheet = master.getSheetByName(KD_FEEDBACK_SHEET) || master.insertSheet(KD_FEEDBACK_SHEET);
+  if (!sheet.getLastRow()) {
+    sheet.setRightToLeft(true).setFrozenRows(1);
+    sheet.getRange('A:M').setNumberFormat('@');
+    sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).setValues([KD_FEEDBACK_COLUMNS]);
+    sheet.hideColumns(1);
+  }
+  return sheet;
+}
+
+function kdValidateFeedbackHeaders_(sheet) {
+  if (sheet && sheet.getLastRow() && sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).getDisplayValues()[0]
+    .some((heading, index) => heading !== KD_FEEDBACK_COLUMNS[index] && (index < 9 || heading))) {
+    throw new Error('כותרות הגיליון של הפניות אינן תקינות.');
+  }
+}
+
 function kdStudentFeedback_(body) {
   if (!isAuthorizedTranscriptionToken_(body.token)) {
     return transcriptionJsonOutput_({ ok: false, error: 'מפתח החיבור אינו תקין.' });
@@ -1783,22 +1801,10 @@ function kdStudentFeedback_(body) {
     if (lock && !lock.tryLock(4000)) throw new Error('הגיליון מתעדכן. נסה שוב בעוד מספר רגעים.');
     try {
       const master = kdQuotaMaster_(PropertiesService.getScriptProperties());
-      let sheet = master.getSheetByName(KD_FEEDBACK_SHEET);
       const addsRow = ['feedback-submit', 'feedback-send-notice'].includes(body.action);
-      if (addsRow && !sheet) {
-        sheet = master.insertSheet(KD_FEEDBACK_SHEET);
-      }
-      if (sheet && !sheet.getLastRow() && addsRow) {
-        sheet.setRightToLeft(true).setFrozenRows(1);
-        sheet.getRange('A:M').setNumberFormat('@');
-        sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).setValues([KD_FEEDBACK_COLUMNS]);
-        sheet.hideColumns(1);
-      }
+      const sheet = addsRow ? kdFeedbackSheetForWrite_(master) : master.getSheetByName(KD_FEEDBACK_SHEET);
       const rowCount = sheet ? sheet.getLastRow() : 0;
-      if (rowCount && sheet.getRange(1, 1, 1, KD_FEEDBACK_COLUMNS.length).getDisplayValues()[0]
-        .some((heading, index) => heading !== KD_FEEDBACK_COLUMNS[index] && (index < 9 || heading))) {
-        throw new Error('כותרות הגיליון של הפניות אינן תקינות.');
-      }
+      kdValidateFeedbackHeaders_(sheet);
       const read = (start, length) => sheet.getRange(start, 1, length, KD_FEEDBACK_COLUMNS.length).getDisplayValues();
       const record = ([id, at, studentId, name, subject, message, reply, replyAt, seenAt, adminReadAt, trashedAt, kind, dispatchId]) =>
         ({ id, at, studentId, name, subject, message, reply, replyAt, seenAt, adminReadAt, trashedAt, kind, dispatchId });
@@ -1884,9 +1890,12 @@ function kdStudentFeedback_(body) {
           if (row.kind === 'notice') dispatched.add(row.dispatchId);
         }
         const replies = rows
-          .filter(row => row.studentId === studentId && row.reply && !row.seenAt && (body.onlyNotices !== true || row.kind === 'notice'))
+          .filter(row => row.studentId === studentId && row.reply && !row.seenAt &&
+            (body.onlyNotices !== true || row.kind === 'notice') &&
+            (body.onlyProviderNotes !== true || row.dispatchId.startsWith('hi-sichosi:')))
           .map(({ id, subject, reply, replyAt, kind, dispatchId }) =>
-            ({ id, subject, reply, replyAt, kind, broadcast: kind === 'notice' && broadcasts.has(dispatchId) }));
+            ({ id, subject, reply, replyAt, kind, broadcast: kind === 'notice' && broadcasts.has(dispatchId),
+              ...(dispatchId.startsWith('hi-sichosi:') ? { providerNotice: true } : {}) }));
         return send({ available: true, replies });
       }
       const id = String(body.id || '');
@@ -2209,8 +2218,15 @@ function installKitveiDaatStudentMailDeliveryTrigger() {
 const HI_SICHOSI_CONFIG = 'TD_HI_SICHOSI_MAIL';
 const HI_SICHOSI_SCAN = 'TD_HI_SICHOSI_WINDOW:';
 const HI_SICHOSI_HANDLER = 'pollHiSichosiScanReplies';
+const HI_SICHOSI_POLL_DUE = 'TD_HI_SICHOSI_POLL_DUE';
 const HI_SICHOSI_CHECK_MS = 120000;
 const HI_SICHOSI_WINDOW_MS = 600000;
+const HI_SICHOSI_NOTE_WINDOW_MS = 48 * 60 * 60000;
+const HI_SICHOSI_LATE_CHECK_MS = 15 * 60000;
+
+function hiSichosiWindowMs_(configuration) {
+  return configuration.showReplyNotes === true ? HI_SICHOSI_NOTE_WINDOW_MS : HI_SICHOSI_WINDOW_MS;
+}
 
 function normalizeHiSichosiEmail_(value) {
   const email = normalizeEmail_(value);
@@ -2226,6 +2242,7 @@ function hiSichosiPollTriggers_() {
 }
 
 function clearHiSichosiTracking_(props) {
+  props.deleteProperty(HI_SICHOSI_POLL_DUE);
   props.getKeys().filter(key => key.startsWith(HI_SICHOSI_SCAN)).forEach(key => props.deleteProperty(key));
   hiSichosiPollTriggers_().forEach(trigger => ScriptApp.deleteTrigger(trigger));
 }
@@ -2244,9 +2261,10 @@ function configureHiSichosiMail_(body) {
     try {
       const props = PropertiesService.getScriptProperties();
       const previous = hiSichosiMailConfig_(props);
-      props.setProperty(HI_SICHOSI_CONFIG, JSON.stringify({ enabled: body.enabled, email: email || previous.email || '' }));
+      const showReplyNotes = typeof body.showReplyNotes === 'boolean' ? body.showReplyNotes : previous.showReplyNotes === true;
+      props.setProperty(HI_SICHOSI_CONFIG, JSON.stringify({ enabled: body.enabled, email: email || previous.email || '', showReplyNotes }));
       if (!body.enabled || (previous.email && previous.email !== email)) clearHiSichosiTracking_(props);
-      return transcriptionJsonOutput_({ ok: true, metric: 'characters', hiSichosiReady: true });
+      return transcriptionJsonOutput_({ ok: true, metric: 'characters', hiSichosiReady: true, hiSichosiReplyNotes: showReplyNotes });
     } finally {
       lock.releaseLock();
     }
@@ -2256,18 +2274,27 @@ function configureHiSichosiMail_(body) {
 }
 
 function scheduleHiSichosiPoll_(delay, firedTriggerId) {
+  const props = PropertiesService.getScriptProperties();
   const triggers = hiSichosiPollTriggers_();
   const next = triggers.filter(trigger => trigger.getUniqueId() !== firedTriggerId);
-  if (next.length === 0) ScriptApp.newTrigger(HI_SICHOSI_HANDLER).timeBased().after(Math.max(1000, delay)).create();
+  const interval = Math.max(1000, delay);
+  const due = Date.now() + interval;
+  const previousDue = Number(props.getProperty(HI_SICHOSI_POLL_DUE));
+  if (!next.length || (previousDue && due + 5000 < previousDue)) {
+    ScriptApp.newTrigger(HI_SICHOSI_HANDLER).timeBased().after(interval).create();
+    props.setProperty(HI_SICHOSI_POLL_DUE, String(due));
+    next.forEach(trigger => ScriptApp.deleteTrigger(trigger));
+  }
   if (firedTriggerId) triggers.filter(trigger => trigger.getUniqueId() === firedTriggerId)
     .forEach(trigger => ScriptApp.deleteTrigger(trigger));
 }
 
 function rememberHiSichosiScan_(props, requestId, studentId, folderId, monitorFrom, sentAt) {
-  if (!Number.isFinite(sentAt) || Date.now() - sentAt >= HI_SICHOSI_WINDOW_MS) return;
+  const duration = hiSichosiWindowMs_(hiSichosiMailConfig_(props));
+  if (!Number.isFinite(sentAt) || Date.now() - sentAt >= duration) return;
   const key = HI_SICHOSI_SCAN + requestId;
   if (!props.getProperty(key)) props.setProperty(key, JSON.stringify({ studentId, folderId, sentAt, monitorFrom }));
-  scheduleHiSichosiPoll_(Math.min(HI_SICHOSI_CHECK_MS, sentAt + HI_SICHOSI_WINDOW_MS - Date.now()));
+  scheduleHiSichosiPoll_(Math.min(HI_SICHOSI_CHECK_MS, sentAt + duration - Date.now()));
 }
 
 function hiSichosiSubjectId_(subject) {
@@ -2275,9 +2302,9 @@ function hiSichosiSubjectId_(subject) {
   return ids.size === 1 ? [...ids][0] : '';
 }
 
-function hiSichosiReplyFolder_(windows, studentId, arrivedAt) {
+function hiSichosiReplyFolder_(windows, studentId, arrivedAt, duration = HI_SICHOSI_WINDOW_MS) {
   const ids = new Set(windows.filter(w => w.studentId === studentId &&
-    arrivedAt >= (w.monitorFrom ?? w.sentAt) && arrivedAt <= w.sentAt + HI_SICHOSI_WINDOW_MS).map(w => w.folderId));
+    arrivedAt >= (w.monitorFrom ?? w.sentAt) && arrivedAt <= w.sentAt + duration).map(w => w.folderId));
   return ids.size === 1 ? [...ids][0] : '';
 }
 
@@ -2326,6 +2353,54 @@ function saveHiSichosiReplyFile_(folder, attachment, messageId, index, studentId
   file.setName(slot.name);
 }
 
+function hiSichosiReplyNote_(text) {
+  const lines = String(text || '').slice(0, 20000)
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').split(/\r?\n/);
+  const notes = new Set();
+  for (const line of lines) {
+    const value = line.trim().replace(/^[-*•]+\s*/, '').replace(/\s+/g, ' ');
+    if (!/^(?:הערות?\s*[:：]|שים לב[!:\s]|יתרת התווים נגמרה|התווים נגמרו|.*?עמודים[^.]{0,70}(?:לא פוענחו|לא תומללו)|.*?(?:הפענוח חלקי|לא הצלחנו לפענח|לא ניתן היה לפענח))/.test(value)) continue;
+    const safe = value.replace(/https?:\/\/\S+/gi, '').replace(/\b[^\s@]+@[^\s@]+\.[^\s@]+\b/g, '')
+      .replace(/\b\d{9}\b/g, '').trim();
+    if (safe) notes.add(safe);
+  }
+  return [...notes].join('\n').slice(0, 1500);
+}
+
+function hiSichosiBodyStudentId_(text) {
+  const ids = new Set([...String(text || '').matchAll(/(?:תעודת\s+זהות|ת[.״'׳"]\s*ז[.״'׳"]?)\s*[:：]?\s*(\d{9})(?!\d)/g)]
+    .map(match => match[1]));
+  return ids.size === 1 ? [...ids][0] : ids.size ? null : '';
+}
+
+function saveHiSichosiReplyNotice_(props, studentId, messageId, note, at) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(4000)) throw new Error('הגיליון מתעדכן.');
+  try {
+    const master = kdQuotaMaster_(props);
+    const name = kdJournalStudentNames_(master).get(studentId);
+    if (!name) return;
+    const sheet = kdFeedbackSheetForWrite_(master);
+    const hex = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'hi-sichosi:' + messageId + ':' + studentId)
+      .map(byte => (byte & 255).toString(16).padStart(2, '0')).join('');
+    const id = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-');
+    const last = sheet.getLastRow();
+    if (last > 1 && sheet.getRange(2, 1, last - 1, 1).createTextFinder(id).matchEntireCell(true).findNext()) return;
+    kdValidateFeedbackHeaders_(sheet);
+    if (!sheet.getRange(1, 12).getDisplayValue()) {
+      sheet.getRange(1, 12, 1, 2).setValues([KD_FEEDBACK_COLUMNS.slice(11)]);
+    }
+    if (last === sheet.getMaxRows()) sheet.insertRowsAfter(last, 1);
+    sheet.getRange(last + 1, 1, 1, KD_FEEDBACK_COLUMNS.length).setNumberFormat('@').setValues([
+      [id, at, studentId, kdFeedbackCell_(name), 'הערה מהיא שיחתי', '',
+        kdFeedbackCell_(note), at, '', at, '', 'notice', 'hi-sichosi:' + id],
+    ]);
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function pollHiSichosiScanReplies(event) {
   const fired = event?.triggerUid;
   const props = PropertiesService.getScriptProperties();
@@ -2342,21 +2417,37 @@ function pollHiSichosiScanReplies(event) {
       ({ key, ...JSON.parse(props.getProperty(key)) }));
     if (!windows.length) return;
     const start = Math.min(...windows.map(row => row.monitorFrom ?? row.sentAt));
-    const query = 'from:' + configuration.email + ' has:attachment after:' + Math.floor(start / 1000);
+    const notesEnabled = configuration.showReplyNotes === true;
+    const duration = hiSichosiWindowMs_(configuration);
+    const query = 'from:' + configuration.email + (notesEnabled ? '' : ' has:attachment') + ' after:' + Math.floor(start / 1000);
     const folders = new Map();
     const seen = new Set();
     for (const thread of getAllThreads(query)) {
       for (const message of thread.getMessages()) {
         const messageId = message.getId();
         if (seen.has(messageId) || extractEmailAddress_(message.getFrom()) !== configuration.email) continue;
-        const studentId = hiSichosiSubjectId_(message.getSubject());
-        const folderId = hiSichosiReplyFolder_(windows, studentId, message.getDate().getTime());
+        const subject = message.getSubject();
+        const subjectId = hiSichosiSubjectId_(subject);
+        const text = notesEnabled ? message.getPlainBody() : '';
+        const bodyId = hiSichosiBodyStudentId_(text);
+        if (bodyId === null || (!subjectId && /\d{9}/.test(subject)) || (subjectId && bodyId && subjectId !== bodyId)) continue;
+        const studentId = subjectId || bodyId;
+        const arrivedAt = message.getDate();
+        const folderId = hiSichosiReplyFolder_(windows, studentId, arrivedAt.getTime(), duration);
         if (!folderId) continue;
         seen.add(messageId);
         try {
-          if (!folders.has(folderId)) folders.set(folderId, DriveApp.getFolderById(folderId));
-          message.getAttachments({ includeInlineImages: false, includeAttachments: true }).forEach((attachment, index) =>
-            saveHiSichosiReplyFile_(folders.get(folderId), attachment, messageId, index, studentId));
+          const attachments = message.getAttachments({ includeInlineImages: false, includeAttachments: true });
+          if (attachments.length) {
+            if (!folders.has(folderId)) folders.set(folderId, DriveApp.getFolderById(folderId));
+            attachments.forEach((attachment, index) =>
+              saveHiSichosiReplyFile_(folders.get(folderId), attachment, messageId, index, studentId));
+          }
+          if (notesEnabled && (attachments.some(item => /\.(?:docx?|pdf)$/i.test(item.getName())) ||
+              /(?:פענוח כתב היד הושלם|יתרת התווים נגמרה|לא פוענח)/.test(subject + '\n' + text))) {
+            const note = hiSichosiReplyNote_(text);
+            if (note) saveHiSichosiReplyNotice_(props, studentId, messageId, note, arrivedAt.toISOString());
+          }
         } catch (error) {
           console.error('Hi Sichosi result could not be saved.', error.name || 'Error');
         }
@@ -2365,11 +2456,16 @@ function pollHiSichosiScanReplies(event) {
   } finally {
     try {
       const now = Date.now();
-      const remaining = windows.filter(row => row.sentAt + HI_SICHOSI_WINDOW_MS > now);
-      windows.filter(row => row.sentAt + HI_SICHOSI_WINDOW_MS <= now).forEach(row => props.deleteProperty(row.key));
-      if (remaining.length && hiSichosiMailConfig_(props).enabled) {
-        scheduleHiSichosiPoll_(Math.min(HI_SICHOSI_CHECK_MS, ...remaining.map(row => row.sentAt + HI_SICHOSI_WINDOW_MS - now)), fired);
+      const configuration = hiSichosiMailConfig_(props);
+      const duration = hiSichosiWindowMs_(configuration);
+      const remaining = windows.filter(row => row.sentAt + duration > now);
+      windows.filter(row => row.sentAt + duration <= now).forEach(row => props.deleteProperty(row.key));
+      if (remaining.length && configuration.enabled) {
+        const cadence = remaining.some(row => row.sentAt + HI_SICHOSI_WINDOW_MS > now)
+          ? HI_SICHOSI_CHECK_MS : HI_SICHOSI_LATE_CHECK_MS;
+        scheduleHiSichosiPoll_(Math.min(cadence, ...remaining.map(row => row.sentAt + duration - now)), fired);
       } else {
+        props.deleteProperty(HI_SICHOSI_POLL_DUE);
         hiSichosiPollTriggers_().forEach(trigger => ScriptApp.deleteTrigger(trigger));
       }
     } finally {

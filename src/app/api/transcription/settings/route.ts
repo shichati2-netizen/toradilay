@@ -28,7 +28,7 @@ export async function PUT(req: Request) {
     const shared = selectChanged(previous, settings, sharedTranscriptionKeys);
     if (config.hiSichosiModelEnabled) {
       try {
-        await syncHiSichosiMailSettings(true, settings.hiSichosiEmail);
+        await syncHiSichosiMailSettings(true, settings.hiSichosiEmail, config.hiSichosiReplyNotes);
         settings.hiSichosiSynced = true;
         // Include the address on retries, even when it was already saved locally.
         shared.hiSichosiEmail = settings.hiSichosiEmail;

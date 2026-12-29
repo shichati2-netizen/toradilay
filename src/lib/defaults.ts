@@ -47,6 +47,8 @@ export const DEFAULT_CONFIG: KioskConfig = {
   studentTourEnabled: false,
   studentFeedbackEnabled: false,
   hiSichosiModelEnabled: false,
+  hiSichosiOnly: false,
+  hiSichosiReplyNotes: false,
   backgroundColor: "#f9ece0",
   autoLogoutSeconds: 60,
   targetDriveLetter: "D",
@@ -318,7 +320,9 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     showPersonalCodeLookup: bool(r.showPersonalCodeLookup, d.showPersonalCodeLookup),
     studentTourEnabled: bool(r.studentTourEnabled, d.studentTourEnabled),
     studentFeedbackEnabled: bool(r.studentFeedbackEnabled, d.studentFeedbackEnabled),
-    hiSichosiModelEnabled: bool(r.hiSichosiModelEnabled, d.hiSichosiModelEnabled),
+    hiSichosiModelEnabled: r.hiSichosiOnly === true || bool(r.hiSichosiModelEnabled, d.hiSichosiModelEnabled),
+    hiSichosiOnly: bool(r.hiSichosiOnly, d.hiSichosiOnly),
+    hiSichosiReplyNotes: bool(r.hiSichosiReplyNotes, d.hiSichosiReplyNotes),
     backgroundColor:
       typeof r.backgroundColor === "string" && /^#[0-9a-fA-F]{6}$/.test(r.backgroundColor) && r.backgroundColor.toLowerCase() !== "#0a1530"
         ? r.backgroundColor.toLowerCase()

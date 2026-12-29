@@ -79,6 +79,7 @@ export function StudentFilesScreen({
   onScanProofread,
   scanBlocked,
   initialQuota,
+  showQuota,
   pauseQuotaDialogs,
   onTour,
   onFeedback,
@@ -138,6 +139,7 @@ export function StudentFilesScreen({
   onScanProofread: () => void;
   scanBlocked: boolean;
   initialQuota: StudentQuota | null;
+  showQuota: boolean;
   pauseQuotaDialogs: boolean;
   onTour?: () => void;
   onFeedback?: () => void;
@@ -418,8 +420,8 @@ export function StudentFilesScreen({
                   : "מסמכי Word וקובצי PDF של כתב היד · " + handwritingDocuments.length + " מסמכים"}
               {source === "local" && <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200"><Database className="h-3 w-3" /> מכונן מקומי</span>}
             </p>
-            <StudentUsageQuota studentId={studentId} submitting={submittingScan} refreshRevision={quotaRefreshRevision}
-              initialQuota={initialQuota} pauseDialogs={pauseQuotaDialogs} />
+            {showQuota && <StudentUsageQuota studentId={studentId} submitting={submittingScan} refreshRevision={quotaRefreshRevision}
+              initialQuota={initialQuota} pauseDialogs={pauseQuotaDialogs} />}
           </div>
         </div>
 

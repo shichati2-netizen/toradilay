@@ -1,3 +1,4 @@
+import { routesToHiSichosi } from "@/lib/server/hi-sichosi-settings";
 import { getFeedbackStudent, setFeedbackSession } from "@/lib/server/feedback-session";
 import { getStudentMappingForLogin, parseHandwritingMappingName } from "@/lib/server/sheets";
 import { getStoredConfig, isAudioAccessAllowed, isHandwritingAccessAllowed } from "@/lib/server/settings";
@@ -19,12 +20,12 @@ export async function POST(req: Request) {
     let hiSichosiAllowed = false;
     if (valid) {
       try {
-        const mapping = await getStudentMappingForLogin(studentId, config.studentLoginRestricted);
+        const mapping = await getStudentMappingForLogin(studentId, config.studentLoginRestricted || config.hiSichosiOnly);
         mappingChecked = true;
         scanBlocked = mapping?.blocked === true;
         hiSichosiAllowed = mapping?.hiSichosiAllowed === true;
         const name = parseHandwritingMappingName(mapping?.fullName);
-        if (config.studentLoginRestricted && !name) {
+        if ((config.studentLoginRestricted || config.hiSichosiOnly) && !name) {
           return Response.json({
             enabled: true,
             allowed: false,
@@ -55,7 +56,7 @@ export async function POST(req: Request) {
       mappedStudentName,
       mappingChecked,
       scanBlocked,
-      hiSichosiAllowed: handwritingAllowed && config.hiSichosiModelEnabled && hiSichosiAllowed,
+      hiSichosiAllowed: handwritingAllowed && routesToHiSichosi(config, hiSichosiAllowed),
       audioAllowed,
       phoneUploadEnabled: audioAllowed && config.transcriptionPhoneUploadEnabled,
       handwritingConfigured,

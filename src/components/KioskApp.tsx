@@ -229,6 +229,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const [tour, setTour] = useState<"offer" | "start" | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackReplies, setFeedbackReplies] = useState<FeedbackReply[]>([]);
+  const shownProviderNotices = useRef(new Set<string>());
   const [showFeedbackReplies, setShowFeedbackReplies] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -377,7 +378,9 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
         setCopiedIds(new Set());
         setPrintedIds(new Set());
         setInitialQuota(quota);
-        setFeedbackReplies(feedback?.replies ?? []);
+        const replies = feedback?.replies ?? [];
+        shownProviderNotices.current = new Set(replies.filter(reply => reply.providerNotice).map(reply => reply.id));
+        setFeedbackReplies(replies);
         setShowFeedbackReplies(Boolean(feedback?.replies?.length));
         if (config.studentTourEnabled) {
           try {
@@ -417,6 +420,40 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     },
     [openStudentWorkspace, pendingDeclaration],
   );
+
+  useEffect(() => {
+    if (view !== "student-files" || !hiSichosi || !config.hiSichosiReplyNotes || adminOpen ||
+        showFeedbackReplies || feedbackOpen || tour || practice || handwritingAssociationOpen ||
+        scannerDialogOpen || scannerFiles || scanConfirmation || submittingScan) return;
+    const controller = new AbortController();
+    let checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const response = await fetch("/api/feedback?provider-notes=1", {
+          cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+        });
+        if (!response.ok) return;
+        const result = await response.json() as { replies?: FeedbackReply[] };
+        const unread = result.replies?.filter(reply => reply.providerNotice && !shownProviderNotices.current.has(reply.id));
+        if (controller.signal.aborted || !unread?.length) return;
+        unread.forEach(reply => shownProviderNotices.current.add(reply.id));
+        setFeedbackReplies(current => [...current, ...unread]);
+        setShowFeedbackReplies(true);
+      } catch {
+        // Unread notices remain available at the next check or login.
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = window.setInterval(() => void check(), 60000);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [view, studentId, hiSichosi, config.hiSichosiReplyNotes, adminOpen, showFeedbackReplies, feedbackOpen, tour,
+    practice, handwritingAssociationOpen, scannerDialogOpen, scannerFiles, scanConfirmation, submittingScan]);
 
   // Poll Gmail/Apps Script while this student has outstanding transcription requests.
   useEffect(() => {
@@ -687,6 +724,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     setFeedbackOpen(false);
     setShowFeedbackReplies(false);
     setFeedbackReplies([]);
+    shownProviderNotices.current.clear();
     setInitialQuota(null);
     feedbackLogout.current = fetch("/api/feedback", { method: "DELETE", signal: AbortSignal.timeout(3000) }).catch(() => new Response(null));
     setFolder(null);
@@ -1171,6 +1209,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
                     onScanProofread={handleProofreadScan}
                     scanBlocked={scanBlocked}
                     initialQuota={initialQuota}
+                    showQuota={!config.hiSichosiOnly}
                     pauseQuotaDialogs={Boolean(tour || practice || feedbackOpen || showFeedbackReplies || handwritingAssociationOpen)}
                     onTour={config.studentTourEnabled ? () => setTour("start") : undefined}
                     onFeedback={config.studentFeedbackEnabled ? () => setFeedbackOpen(true) : undefined}

@@ -1,3 +1,4 @@
+import { routesToHiSichosi } from "@/lib/server/hi-sichosi-settings";
 import { getFeedbackStudent } from "@/lib/server/feedback-session";
 import { fetchGoogleWorkspace } from "@/lib/server/google-workspace-fetch";
 import type { ScanPageSelection } from "@/lib/types";
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
     phase = "find-student-folder";
     const mapping = await getStudentMappingForLogin(studentId, true);
     if (mapping?.blocked) return rejectSubmission("חשבונך נחסם. לשחרור אנא פנה לאחראי.", 403);
-    const hiSichosi = config.hiSichosiModelEnabled && mapping?.hiSichosiAllowed === true;
+    const hiSichosi = routesToHiSichosi(config, mapping?.hiSichosiAllowed === true);
     if (hiSichosi && isProofread) return rejectSubmission("סריקת הגהה אינה זמינה במסלול היא שיחתי.", 403);
     if (!hiSichosi && !isProofread && requestedDocumentName.length < 2) return rejectSubmission("יש להזין שם מסמך תקין.", 400);
     const recipient = hiSichosi ? config.transcriptionHiSichosiEmail : standardRecipient;
@@ -228,7 +229,7 @@ export async function POST(req: Request) {
     if (latestMapping?.blocked) return rejectSubmission("חשבונך נחסם. לשחרור אנא פנה לאחראי.", 403);
     const latestConfig = await getStoredConfig();
     if (latestMapping?.fullName !== mapping?.fullName ||
-        (latestConfig.hiSichosiModelEnabled && latestMapping?.hiSichosiAllowed === true) !== hiSichosi ||
+        routesToHiSichosi(latestConfig, latestMapping?.hiSichosiAllowed === true) !== hiSichosi ||
         (hiSichosi && latestConfig.transcriptionHiSichosiEmail !== recipient)) {
       return rejectSubmission("פרטי התלמיד השתנו. יש להיכנס מחדש לעמדה.", 409);
     }

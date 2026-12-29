@@ -1,3 +1,4 @@
+import { normalizeConfig } from "@/lib/defaults";
 import { syncHiSichosiMailSettings } from "@/lib/server/hi-sichosi-settings";
 import { clearDriveCaches } from "@/lib/server/drive";
 import { publishStationSettings } from "@/lib/server/stations";
@@ -26,14 +27,15 @@ export async function PUT(req: Request) {
       return Response.json({ error: check.error }, { status: check.status });
     }
     const previous = await getPublicConfig();
-    const requested = (body.config as { hiSichosiModelEnabled?: unknown } | undefined)?.hiSichosiModelEnabled;
-    if (typeof requested === "boolean" && requested !== previous.hiSichosiModelEnabled) {
-      const stored = await getStoredConfig();
-      if (requested || stored.transcriptionHiSichosiEmail) {
-        await syncHiSichosiMailSettings(requested, stored.transcriptionHiSichosiEmail);
+    const requested = normalizeConfig(body.config);
+    if (requested.hiSichosiModelEnabled !== previous.hiSichosiModelEnabled ||
+        requested.hiSichosiReplyNotes !== previous.hiSichosiReplyNotes) {
+      if (requested.hiSichosiModelEnabled || previous.hiSichosiModelEnabled) {
+        const stored = await getStoredConfig();
+        await syncHiSichosiMailSettings(requested.hiSichosiModelEnabled, stored.transcriptionHiSichosiEmail, requested.hiSichosiReplyNotes);
       }
     }
-    const config = await saveConfig(body.config, {
+    const config = await saveConfig(requested, {
       newPin: body.newPin,
       newStationPin: body.newStationPin,
       sheetsWebhookUrl: body.sheetsWebhookUrl,

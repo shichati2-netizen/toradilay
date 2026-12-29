@@ -132,6 +132,50 @@ const scanCount = scans;
 box.pollHiSichosiScanReplies({});
 assert.equal(scans, scanCount);
 
+const completion = [
+  "פענוח כתב היד הושלם",
+  "תעודת זהות: 012345678",
+  "ירדו מהיתרה: 5,000 תווים.",
+  "יתרת התווים נגמרה, ולכן העמודים האלה לא פוענחו: 4, 5, 6, 7, 8, 9, 10, 11.",
+  "התווים נגמרו באמצע העמוד האחרון שפענחנו. השלמנו אותו בלי חיוב נוסף.",
+  "כניסה לאזור האישי",
+].join("\n");
+assert.equal(box.hiSichosiBodyStudentId_(completion), studentId);
+assert.equal(box.hiSichosiBodyStudentId_(completion + "\nת.ז. 987654321"), null);
+assert.equal(box.hiSichosiReplyNote_("הפענוח הושלם.\nירדו מהיתרה: 5,000 תווים."), "");
+const note = box.hiSichosiReplyNote_(completion);
+assert.match(note, /לא פוענחו: 4, 5, 6, 7, 8, 9, 10, 11/);
+assert.match(note, /השלמנו אותו בלי חיוב נוסף/);
+assert.doesNotMatch(note, /012345678|ירדו מהיתרה|כניסה לאזור האישי/);
+
+const notices = new Map();
+box.saveHiSichosiReplyNotice_ = (_props, id, messageId, text) => notices.set(messageId, [id, text]);
+assert.equal(box.configureHiSichosiMail_({ enabled: true, email: "provider@example.test", token: "secret", showReplyNotes: true }).hiSichosiReplyNotes, true);
+assert.equal(configure(true).hiSichosiReplyNotes, true);
+const requestTime = now;
+box.rememberHiSichosiScan_(props, "noted", studentId, "folder1", now, now);
+now += 20 * 60000;
+function incomingNote(id, sender, subject, body) {
+  return { ...incoming(id, sender, subject, now), getPlainBody: () => body, getAttachments: () => [] };
+}
+messages = [
+  incomingNote("body-id", "provider@example.test", "פענוח כתב היד הושלם", completion),
+  incomingNote("mismatched", "provider@example.test", "פענוח 987654321", completion),
+  incomingNote("unknown", "nobody@example.test", "פענוח כתב היד הושלם", completion),
+  incomingNote("routine", "provider@example.test", studentId, "פענוח כתב היד הושלם"),
+];
+box.pollHiSichosiScanReplies({ triggerUid: triggers[0].getUniqueId() });
+assert.deepEqual([...notices], [["body-id", [studentId, note]]]);
+assert.equal(triggers[0].delay, 15 * 60000);
+box.rememberHiSichosiScan_(props, "noted-new", studentId, "folder1", now, now);
+assert.equal(triggers.length, 1);
+assert.equal(triggers[0].delay, 120000);
+now = requestTime + 49 * 60 * 60000;
+messages = [];
+box.pollHiSichosiScanReplies({ triggerUid: triggers[0].getUniqueId() });
+assert.equal(triggers.length, 0);
+assert.equal(configure(false).ok, true);
+
 const scan = { row: 2, at: new Date(first).toISOString(), studentId: "012345678", name: "עבודה", proofread: false };
 const charge = { id: "provider:example:1", credits: 15840, timestamp: new Date(first + 120000).toISOString(),
   month: "5787-04", studentId: scan.studentId, action: "תמלול", file: "012345678.pdf" };

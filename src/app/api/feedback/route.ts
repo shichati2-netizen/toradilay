@@ -37,7 +37,10 @@ export async function GET(req: Request) {
   }
   const student = getFeedbackStudent(req);
   if (!student) return Response.json({ available: false, replies: [] });
-  return callFeedback("feedback-replies", { studentId: student.studentId, onlyNotices: !(await getStoredConfig()).studentFeedbackEnabled });
+  const config = await getStoredConfig();
+  const onlyProviderNotes = new URL(req.url).searchParams.get("provider-notes") === "1";
+  if (onlyProviderNotes && !config.hiSichosiReplyNotes) return Response.json({ available: true, replies: [] });
+  return callFeedback("feedback-replies", { studentId: student.studentId, onlyNotices: !config.studentFeedbackEnabled, onlyProviderNotes });
 }
 
 export async function POST(req: Request) {
