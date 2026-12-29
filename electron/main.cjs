@@ -9,6 +9,7 @@ const { randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const execFileAsync = promisify(execFile);
 const { checkPortableUpdate, preparePortableUpdate, markPortableUpdateReady, compareVersions } = require("./portable-update.cjs");
+const { prepareDesktopRuntime, pruneDesktopRuntime } = require("./desktop-runtime.cjs");
 const { isNedarimPaymentUrl, openNedarimPayment } = require("./nedarim-payment.cjs");
 const portableUpdateReadyFile = process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
@@ -783,7 +784,8 @@ app.whenReady().then(async () => {
   try {
     const startup = process.platform === "win32" && app.isPackaged ? createStartupSplash() : null;
     const update = findStartupUpdate();
-    const standaloneDir = path.join(app.getAppPath(), "standalone");
+    const runtimeCache = path.join(process.env.LOCALAPPDATA || app.getPath("userData"), "KitveiDaat", "runtime");
+    const standaloneDir = await prepareDesktopRuntime(path.join(app.getAppPath(), "standalone"), runtimeCache);
     const serverScript = path.join(standaloneDir, "server.js");
     if (!fs.existsSync(serverScript)) throw new Error(`קובץ השרת לא נמצא: ${serverScript}`);
     writeDiagnosticLog("info", "server.starting", { standaloneDir, serverScript });
@@ -800,6 +802,7 @@ app.whenReady().then(async () => {
     const appUrl = `http://localhost:${activePort}`;
     const [, available] = await Promise.all([waitForServer(appUrl), update]);
     startupUpdateVersion = available;
+    if (path.dirname(standaloneDir) === runtimeCache) void pruneDesktopRuntime(runtimeCache, standaloneDir).catch(() => {});
     writeDiagnosticLog("info", "server.ready", { url: appUrl });
     createWindow(startupUpdateVersion ? appUrl + "/?startupUpdate=1" : appUrl, startup);
   } catch (err) {
