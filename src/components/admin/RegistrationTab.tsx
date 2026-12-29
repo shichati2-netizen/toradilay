@@ -7,6 +7,14 @@ import { addStudentMappingApi, deleteRegisteredStudentApi, fetchRegisteredStuden
 import { useBackgroundSettingsSave } from "./settings-save";
 import { Field, SectionCard, ToggleRow, inputClass } from "./ui";
 
+const studentFilters = [
+  { field: "hiSichosiAllowed", label: "היא שיחתי", yes: "מאושרים", no: "ללא הרשאה" },
+  { field: "blocked", label: "שליחת סריקות והגהות", yes: "חסומים", no: "מורשים לשלוח" },
+  { field: "handwritingFolderLinked", label: "תיקיית כתב יד", yes: "משויכים", no: "ללא תיקייה" },
+] as const;
+
+type StudentFilterField = (typeof studentFilters)[number]["field"];
+
 export function RegistrationTab({
   draft,
   update,
@@ -28,13 +36,14 @@ export function RegistrationTab({
   const [students, setStudents] = useState<RegisteredStudent[] | null>(null);
   const [listError, setListError] = useState("");
   const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<Partial<Record<StudentFilterField, string>>>({});
   const [deleting, setDeleting] = useState<RegisteredStudent | null>(null);
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<{ previous: RegisteredStudent; student: RegisteredStudent } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchRegisteredStudents(pin, station, controller.signal).then((result) => {
+    fetchRegisteredStudents(pin, station, controller.signal, true).then((result) => {
       if (controller.signal.aborted) return;
       if (!result.students) throw new Error(result.error || "טעינת רשימת התלמידים נכשלה.");
       setStudents(result.students);
@@ -87,8 +96,16 @@ export function RegistrationTab({
   }
 
   const search = query.trim().toLowerCase();
-  const visibleStudents = students?.filter((student) =>
-    student.id.includes(search) || student.fullName.toLowerCase().includes(search)) ?? [];
+  const hasFilters = studentFilters.some(({ field }) => filters[field]);
+  const visibleStudents = students?.filter((student) => {
+    if (!student.id.includes(search) && !student.fullName.toLowerCase().includes(search)) return false;
+    return studentFilters.every(({ field }) => {
+      const selected = filters[field];
+      if (!selected) return true;
+      const status = field === "hiSichosiAllowed" ? Boolean(student[field]) : student[field];
+      return selected === "unknown" ? status === undefined : status === (selected === "yes");
+    });
+  }) ?? [];
 
   async function addStudent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -153,6 +170,30 @@ export function RegistrationTab({
             רענן רשימה
           </button>
         </div>
+        <fieldset className="mb-3 grid gap-2 sm:grid-cols-3">
+          <legend className="sr-only">סינון תלמידים לפי קטגוריות</legend>
+          {studentFilters.map(({ field, label, yes, no }) => (
+            <label key={field} className="grid gap-1 text-sm text-slate-200">
+              {label}
+              <select className={inputClass} value={filters[field] ?? ""} onChange={(event) => {
+                const value = event.target.value;
+                setFilters((current) => ({ ...current, [field]: value }));
+              }}>
+                <option value="">הכול</option>
+                <option value="yes">{yes}</option>
+                <option value="no">{no}</option>
+                {field === "handwritingFolderLinked" && <option value="unknown">טרם אומת</option>}
+              </select>
+            </label>
+          ))}
+        </fieldset>
+        {students && (hasFilters || search) && (
+          <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+            <p role="status" className="text-slate-300">{visibleStudents.length} מתוך {students.length} תלמידים</p>
+            <button type="button" className="font-bold text-sky-200 hover:underline"
+              onClick={() => { setQuery(""); setFilters({}); }}>נקה חיפוש וסינון</button>
+          </div>
+        )}
         {listError && <p role="alert" className="text-sm text-red-200">{listError}</p>}
         {!students && !listError && <p role="status" className="text-sm text-slate-300">טוען תלמידים…</p>}
         {error && <p role="alert" className="mb-3 text-sm text-red-200">{error}</p>}
@@ -161,7 +202,7 @@ export function RegistrationTab({
           <div className="overflow-x-auto rounded-xl border border-white/10">
             <table className="w-full min-w-[28rem] text-right text-sm">
               <thead className="bg-white/[0.07] text-gold-200">
-                <tr>{["שם מלא", "תעודת זהות", "שליחת סריקות והגהות", "היא שיחתי", "פעולות"].map((label) =>
+                <tr>{["שם מלא", "תעודת זהות", "שליחת סריקות והגהות", "היא שיחתי", "תיקיית כתב יד", "פעולות"].map((label) =>
                   <th scope="col" key={label} className="px-3 py-2.5">{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-white/10 text-slate-100">
@@ -172,7 +213,10 @@ export function RegistrationTab({
                     <td className="px-3 py-2.5">
                       <span className={student.blocked ? "text-red-300" : "text-emerald-300"}>{student.blocked ? "השליחה חסומה" : "מותרת"}</span>
                     </td>
-                    <td className="px-3 py-2.5">{student.hiSichosiAllowed ? "מאושר" : "כבוי"}</td>
+                    <td className="px-3 py-2.5">{student.hiSichosiAllowed ? "מאושר" : "ללא הרשאה"}</td>
+                    <td className="px-3 py-2.5">
+                      {student.handwritingFolderLinked === undefined ? "טרם אומת" : student.handwritingFolderLinked ? "משויך" : "ללא תיקייה"}
+                    </td>
                     <td className="space-x-3 space-x-reverse px-3 py-2.5">
                       <button type="button" className="font-bold text-sky-200 hover:underline"
                         onClick={() => { setEditing({ previous: student, student }); setDeleting(null); setError(""); setMessage(""); }}>עריכה</button>
@@ -185,7 +229,9 @@ export function RegistrationTab({
                     </td>
                   </tr>
                 ))}
-                {!visibleStudents.length && <tr><td colSpan={5} className="px-3 py-4 text-slate-400">אין תלמידים להצגה.</td></tr>}
+                {!visibleStudents.length && <tr><td colSpan={6} className="px-3 py-4 text-slate-400">
+                  {students.length ? "לא נמצאו תלמידים שמתאימים לסינון." : "אין תלמידים להצגה."}
+                </td></tr>}
               </tbody>
             </table>
           </div>

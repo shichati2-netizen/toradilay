@@ -229,8 +229,9 @@ export async function addStudentMappingApi(
   return await json(res);
 }
 
-export async function fetchRegisteredStudents(pin: string, station: boolean, signal?: AbortSignal) {
-  const res = await fetch("/api/register", { headers: managementHeaders(pin, station), signal, cache: "no-store" });
+export async function fetchRegisteredStudents(pin: string, station: boolean, signal?: AbortSignal, includeHandwritingFolders = false) {
+  const url = includeHandwritingFolders ? "/api/register?handwritingFolders=1" : "/api/register";
+  const res = await fetch(url, { headers: managementHeaders(pin, station), signal, cache: "no-store" });
   return await json<{ students?: RegisteredStudent[]; error?: string }>(res);
 }
 

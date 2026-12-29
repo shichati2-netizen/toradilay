@@ -302,6 +302,7 @@ export interface RegisteredStudent {
   fullName: string;
   blocked: boolean;
   hiSichosiAllowed?: boolean;
+  handwritingFolderLinked?: boolean;
 }
 
 export interface StatsResponse {
