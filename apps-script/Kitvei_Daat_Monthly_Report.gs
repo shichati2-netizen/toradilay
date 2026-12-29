@@ -594,8 +594,8 @@ function kdCompactMonthlyReportHtml_(report, revision, logo) {
     .frame { border:1pt solid #decbb4; border-top:3pt solid #ab8053; padding:24pt; background:#fffaf3; }
     .masthead { width:100%; border-collapse:collapse; border-bottom:1pt solid #d6bb9c; }
     .masthead td { vertical-align:middle; padding:2pt 0 19pt; }
-    .brand { width:100pt; text-align:left; }
-    .brand img { width:94pt; height:auto; }
+    .brand { width:100pt; text-align:center; color:#805122; font-weight:bold; font-size:9pt; }
+    .brand img { display:block; width:94pt; height:auto; margin:0 auto 3pt; }
     h1 { margin:0 0 7pt; font:bold 25pt Georgia,serif; }
     .period { margin:0; color:#714f34; font-size:12pt; }
     section { margin-top:27pt; page-break-inside:avoid; }
@@ -613,7 +613,7 @@ function kdCompactMonthlyReportHtml_(report, revision, logo) {
     footer p { margin:4pt 0 0; }
     </style></head><body><div class="frame">
     <table class="masthead"><tr><td><h1>דוח שימוש חודשי</h1><p class="period">${escape(report.monthLabel)}${revision ? ' · דוח מתוקן' : ''}</p></td>
-    <td class="brand"><img src="data:image/png;base64,${logo}" alt="כתבי דעת"></td></tr></table>
+    <td class="brand"><img src="data:image/png;base64,${logo}" alt="כתבי דעת">ישיבת דעת אהרן</td></tr></table>
     <section><h2>שימוש וסריקה</h2><table><tbody>${usage}</tbody></table></section>
     <section><h2>עלויות</h2><table><tbody>${costs}</tbody></table>
     <div class="package">חבילה חודשית ${price(packageCredits, digits(packageCredits))}<br>
