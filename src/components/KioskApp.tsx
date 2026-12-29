@@ -1012,7 +1012,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const glassRadius = 5 + (effects.glassShape / 100) * 19;
   const gel = effects.glassGel / 100;
   const busy =
-    refreshingDocuments || printingWritingInstructions || printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
+    printingWritingInstructions || printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
 
   const canSyncStation = view === "id-entry" && isIdle && !busy && !isLoading && !registerOpen &&
     !exitOpen && !isShuttingDown && !isShutDown && !scannerDialogOpen && !scannerFiles &&

@@ -121,18 +121,21 @@ export function AdminPanel({
   const [webhookUrl, setWebhookUrl] = useState("");
   const [savedWebhookUrl, setSavedWebhookUrl] = useState("");
   const [googleEmail, setGoogleEmail] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const saveActive = useRef(false);
+  const [pendingSaves, setPendingSaves] = useState(0);
+  const saving = pendingSaves > 0;
+  const [savingSettings, setSavingSettings] = useState(false);
+  const settingsSaveActive = useRef(false);
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const runBackgroundSave: BackgroundSettingsSave = useCallback(async (successTitle, write, detail) => {
-    if (saveActive.current) throw new Error("שמירה כבר מתבצעת ברקע.");
-    saveActive.current = true;
-    setSaving(true);
+    setPendingSaves(count => count + 1);
+    const job = saveQueue.current.then(write);
+    saveQueue.current = job.then(() => undefined, () => undefined);
     try {
-      const result = await write();
-      onSaveNotification({ type: "success", title: successTitle, message: detail?.(result) });
+      const result = await job;
+      if (successTitle) onSaveNotification({ type: "success", title: successTitle, message: detail?.(result) });
       return result;
     } catch (error) {
       onSaveNotification({
@@ -142,8 +145,7 @@ export function AdminPanel({
       });
       throw error;
     } finally {
-      saveActive.current = false;
-      setSaving(false);
+      setPendingSaves(count => count - 1);
     }
   }, [onSaveNotification]);
 
@@ -254,7 +256,7 @@ export function AdminPanel({
   }, [onClose, onPreview]);
 
   const submitPin = useCallback(async () => {
-    if (!pinInput || checking || saveActive.current) return;
+    if (!pinInput || checking) return;
     setChecking(true);
     setPinError(null);
     const res = await adminLogin(pinInput, station);
@@ -270,7 +272,10 @@ export function AdminPanel({
   }, [pinInput, checking, station]);
 
   const handleSave = async () => {
-    if (!pin || pinInvalid || station) return;
+    if (!pin || pinInvalid || station || settingsSaveActive.current) return;
+    settingsSaveActive.current = true;
+    setSavingSettings(true);
+    const submittedDraft = draft;
     setSaveError(null);
     setSaved(false);
     try {
@@ -286,15 +291,18 @@ export function AdminPanel({
       });
       playSound("success");
       if (newPin) setPin((current) => current === pin ? newPin : current);
-      setNewPin("");
-      setNewStationPin("");
+      setNewPin(current => current === newPin ? "" : current);
+      setNewStationPin(current => current === newStationPin ? "" : current);
       setSavedWebhookUrl(webhookUrl.trim());
-      setDraft(nextConfig);
+      setDraft(current => current === submittedDraft ? nextConfig : current);
       setSaved(true);
       onSaved(nextConfig);
     } catch (error) {
       playSound("error");
       setSaveError(error instanceof Error ? error.message : "השמירה נכשלה");
+    } finally {
+      settingsSaveActive.current = false;
+      setSavingSettings(false);
     }
   };
 
@@ -350,9 +358,7 @@ export function AdminPanel({
               </FxButton>
             </div>
 
-            {!pin && saving ? (
-              <p role="status" className="p-5 text-sm text-slate-200">השמירה מתבצעת ברקע. אפשר לסגור את החלונית.</p>
-            ) : !pin ? (
+            {!pin ? (
               <PinGate
                 value={pinInput}
                 onChange={setPinInput}
@@ -386,7 +392,6 @@ export function AdminPanel({
                           <button
                             key={t.id}
                             type="button"
-                            disabled={saving}
                             aria-current={tab === t.id ? "page" : undefined}
                             onClick={() => {
                               playSound("click");
@@ -416,7 +421,7 @@ export function AdminPanel({
                   </nav>
 
                   {/* תוכן */}
-                  <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-5">
+                  <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-5">
                     {!station && tab === "effects" && (
                       <EffectsTab
                         effects={draft.effects}
@@ -473,14 +478,14 @@ export function AdminPanel({
                     {!station && tab === "ui-copy" && pin && <UiCopyTab pin={pin} />}
                     {!station && tab === "stations" && pin && <StationsTab pin={pin} />}
                     {!station && tab === "setup" && <SetupTab update={portableUpdate} updateBlocked={updateBlocked} onShutdown={onShutdown} />}
-                  </fieldset>
+                  </div>
                 </div>
 
                 {/* שורת שמירה */}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-navy-950/50 px-5 py-3">
                   <div className="text-xs">
                     {saving ? (
-                      <span role="status" className="text-slate-200">השמירה מתבצעת ברקע. אפשר לסגור את החלונית.</span>
+                      <span role="status" className="text-slate-200">העדכונים מתבצעים ברקע. אפשר להמשיך לעבוד.</span>
                     ) : saveError ? (
                       <span className="font-bold text-red-300">{saveError}</span>
                     ) : dirty ? (
@@ -500,15 +505,16 @@ export function AdminPanel({
                     <FxButton
                       variant="gold"
                       onClick={handleSave}
-                      disabled={!dirty || saving || pinInvalid}
+                      disabled={!dirty || pinInvalid}
+                      aria-busy={savingSettings}
                       className="h-11 min-w-[9rem] px-6 text-sm"
                     >
-                      {saving ? (
+                      {savingSettings ? (
                         <Loader2 className="keep-anim h-4 w-4 animate-spin" />
                       ) : saved ? (
                         <Check className="h-4 w-4" />
                       ) : null}
-                      {saved ? "נשמר!" : "שמירת שינויים"}
+                      {savingSettings ? "השמירה ברקע" : saved && !dirty ? "נשמר!" : "שמירת שינויים"}
                     </FxButton>
                     )}
                   </div>

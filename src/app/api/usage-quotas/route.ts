@@ -81,6 +81,19 @@ export async function PATCH(req: Request) {
       mode: body.mode, expectedMode: body.expectedMode, confirm: true,
     });
   }
+  if (body?.action === "assign-nedarim") {
+    if (body.confirm !== true || !["ידני", "אוטומטי"].includes(body.expectedMode) ||
+        typeof body.sourceRevision !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.sourceRevision) ||
+        typeof body.transaction !== "string" || !/^[1-9]\d{0,19}$/.test(body.transaction) ||
+        typeof body.studentId !== "string" || !/^\d{9}$/.test(body.studentId) ||
+        !Number.isSafeInteger(body.expectedCents) || body.expectedCents < 1) {
+      return Response.json({ error: "פרטי שיוך העסקה אינם תקינים." }, { status: 400 });
+    }
+    return adminRequest(req, "quota-assign-nedarim", {
+      transaction: body.transaction, studentId: body.studentId, expectedCents: body.expectedCents,
+      expectedMode: body.expectedMode, sourceRevision: body.sourceRevision, confirm: true,
+    });
+  }
   if (body?.action === "approve-nedarim") {
     if (body.confirm !== true || typeof body.transaction !== "string" || !/^[1-9]\d{0,19}$/.test(body.transaction) ||
         typeof body.studentId !== "string" || !/^\d{9}$/.test(body.studentId) ||

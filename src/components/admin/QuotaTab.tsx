@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type QuotaSettings, type QuotaUsageBasis } from "@/lib/usage-quotas";
 import { managementHeaders } from "@/lib/client/api";
 import { QuotaStudentEditor } from "./QuotaStudentEditor";
 import { useBackgroundSettingsSave } from "./settings-save";
 
 const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
-const buttonClass = "rounded-lg border border-sky-400/30 bg-sky-900 px-4 py-2 font-bold text-sky-100 disabled:opacity-40";
+const buttonClass = "rounded-lg border border-sky-400/30 bg-sky-900 px-4 py-2 font-bold text-sky-100 active:scale-[0.97] disabled:opacity-40";
 
 export function QuotaTab({ pin, station = false }: { pin: string; station?: boolean }) {
   const runSave = useBackgroundSettingsSave();
@@ -19,7 +19,18 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
   const [recipientText, setRecipientText] = useState("");
   const [thresholds, setThresholds] = useState("");
   const [newId, setNewId] = useState("");
-  const [busy, setBusy] = useState(false);
+  const quotaActions = useRef(new Set<string>());
+  const [pending, setPending] = useState<string[]>([]);
+  function beginAction(key: string) {
+    if (quotaActions.current.has(key)) return false;
+    quotaActions.current.add(key);
+    setPending(current => [...current, key]);
+    return true;
+  }
+  function endAction(key: string) {
+    quotaActions.current.delete(key);
+    setPending(current => current.filter(action => action !== key));
+  }
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
@@ -47,10 +58,9 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
   }, [pin, station]);
 
   async function update(method: "PUT" | "POST") {
-    if (!settings || station) return;
+    if (!settings || station || !beginAction(method)) return;
     setError("");
     setFeedback("");
-    setBusy(true);
     try {
       const title = method === "PUT" ? "המכסות נשמרו." : "דוחות השימוש עודכנו.";
       const result = await runSave(title, async () => {
@@ -67,7 +77,7 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
       }, (data) => data.resetRequired ? "להפעלת דוח השימוש מול המקור החדש, יש לאשר איפוס."
         : data.purchaseSyncPending ? "הרכישה נשמרה בשיטס. הדוח יתעדכן בסנכרון הבא." : undefined);
       if (result.settings) {
-        setSettings(result.settings);
+        setSettings(current => current === settings ? result.settings : current);
         setSavedBasis(result.settings.usageBasis ?? "characters");
       }
       setReportId(result.reportId ?? null);
@@ -77,15 +87,14 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
     } catch (err) {
       setError(err instanceof Error ? err.message : "הפעולה נכשלה.");
     } finally {
-      setBusy(false);
+      endAction(method);
     }
   }
 
   async function saveRecipients() {
-    if (!recipients) return;
+    if (!recipients || !beginAction("recipients")) return;
     setError("");
     setFeedback("");
-    setBusy(true);
     try {
       const result = await runSave("נמעני ההתראות נשמרו בשיטס.", async () => {
         const response = await fetch("/api/usage-quotas", {
@@ -99,20 +108,19 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
         return data.recipients as string[];
       });
       setRecipients(result);
-      setRecipientText(result.join("\n"));
+      setRecipientText(current => current === recipientText ? result.join("\n") : current);
       setFeedback("נמעני ההתראות נשמרו בשיטס.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "שמירת הנמענים נכשלה.");
     } finally {
-      setBusy(false);
+      endAction("recipients");
     }
   }
 
   const basis = settings?.usageBasis ?? "characters";
   const unit = "ביחידות";
   async function resetCredits() {
-    if (station || settings?.resetEpoch === undefined || !/^\d{4,12}$/.test(resetPin)) return;
-    setBusy(true);
+    if (station || settings?.resetEpoch === undefined || !/^\d{4,12}$/.test(resetPin) || !beginAction("reset")) return;
     setError("");
     setFeedback("");
     try {
@@ -126,14 +134,14 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
         if (!response.ok || typeof result.resetEpoch !== "string") throw new Error(result.error || "איפוס השימוש נכשל.");
         return result as { synced: boolean; resetEpoch: string };
       }, ({ synced }) => synced ? undefined : "הדוחות יתעדכנו בסנכרון הבא.");
-      setSettings({ ...settings, resetEpoch: result.resetEpoch });
+      setSettings(current => current && ({ ...current, resetEpoch: result.resetEpoch }));
       setConfirmReset(false);
       setFeedback(result.synced ? "השימוש אופס בדוחות השוטפים." : "האיפוס נשמר. הדוחות יתעדכנו בסנכרון הבא.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "איפוס השימוש נכשל.");
     } finally {
       setResetPin("");
-      setBusy(false);
+      endAction("reset");
     }
   }
 
@@ -239,8 +247,8 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
             ))}
           </fieldset>
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className={buttonClass} disabled={busy} onClick={() => void update("PUT")}>שמור מכסות</button>
-            <button type="button" className={buttonClass} disabled={busy || !settings.enabled || basis !== savedBasis} onClick={() => void update("POST")}>סנכרן דוחות עכשיו</button>
+            <button type="button" className={buttonClass} aria-busy={pending.includes("PUT")} onClick={() => void update("PUT")}>שמור מכסות</button>
+            <button type="button" className={buttonClass} aria-busy={pending.includes("POST")} disabled={!settings.enabled || basis !== savedBasis} onClick={() => void update("POST")}>סנכרן דוחות עכשיו</button>
             {reportId && <a className="text-sky-300 underline" href={"https://docs.google.com/spreadsheets/d/" + reportId + "/edit"}
               target="_blank" rel="noreferrer">פתח דוח נפרד לשיתוף</a>}
           </div>
@@ -250,9 +258,9 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
               <>
                 <label className="block" htmlFor="quota-recipients">כתובות מייל, אחת בכל שורה או מופרדות בפסיקים</label>
                 <textarea id="quota-recipients" rows={3} dir="ltr" className={inputClass} maxLength={15000}
-                  value={recipientText} disabled={busy} onChange={(event) => setRecipientText(event.target.value)} />
+                  value={recipientText} onChange={(event) => setRecipientText(event.target.value)} />
                 <button type="button" className={buttonClass} onClick={() => void saveRecipients()}
-                  disabled={busy || recipientText === recipients.join("\n")}>שמור נמענים</button>
+                  aria-busy={pending.includes("recipients")} disabled={recipientText === recipients.join("\n")}>שמור נמענים</button>
               </>
             )}
             {settingsUrl && <a className="mr-3 text-sky-300 underline" href={settingsUrl} target="_blank" rel="noreferrer">פתח את רשימת הנמענים בשיטס</a>}
@@ -267,10 +275,10 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
                     <input className={inputClass} type="password" autoComplete="off" inputMode="numeric" maxLength={12}
                       value={resetPin} onChange={(event) => setResetPin(event.target.value.replace(/\D/g, ""))} required />
                   </label>
-                  <button type="submit" className={buttonClass} disabled={busy || resetPin.length < 4}>אשר איפוס שימוש</button>
+                  <button type="submit" className={buttonClass} aria-busy={pending.includes("reset")} disabled={resetPin.length < 4}>אשר איפוס שימוש</button>
                   <button type="button" className={buttonClass} onClick={() => { setConfirmReset(false); setResetPin(""); }}>ביטול</button>
                 </form>
-              ) : <button type="button" className={buttonClass} disabled={busy} onClick={() => setConfirmReset(true)}>
+              ) : <button type="button" className={buttonClass} onClick={() => setConfirmReset(true)}>
                 אפס את נתוני השימוש ביחידות
               </button>}
             </section>

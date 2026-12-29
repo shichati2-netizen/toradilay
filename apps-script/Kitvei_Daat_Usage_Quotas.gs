@@ -476,7 +476,7 @@ function kdReadManagementHistory_(props, master, includeNedarim) {
 
 function kdNedarimAlertState_(props, rows, kind) {
   return rows.map(row => {
-    const alertId = kdManagementAlertId_(kind, row.transaction);
+    const alertId = kdManagementAlertId_(row.assigned ? 'nedarim-verification' : kind, row.transaction);
     return { ...row, alertId, unread: kdAlertUnread_(props.getProperty(KD_MANAGEMENT_ALERT_READ + alertId), true) };
   });
 }
@@ -646,6 +646,16 @@ function kdQuotaAction_(body) {
         cell.setValue(body.mode);
         SpreadsheetApp.flush();
         return transcriptionJsonOutput_(Object.assign(output, { nedarimMode: body.mode }));
+      }
+      if (body.action === 'quota-assign-nedarim') {
+        if (body.confirm !== true || !['ידני', 'אוטומטי'].includes(body.expectedMode) ||
+            typeof body.sourceRevision !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(body.sourceRevision) ||
+            !Number.isSafeInteger(body.expectedCents) || body.expectedCents < 1 ||
+            typeof body.studentId !== 'string' || !/^\d{9}$/.test(body.studentId) ||
+            typeof body.transaction !== 'string' || !/^[1-9]\d{0,19}$/.test(body.transaction)) {
+          throw new Error('פרטי שיוך העסקה אינם תקינים.');
+        }
+        return transcriptionJsonOutput_(Object.assign(output, kdNedarimAssignStudent_(props, master, body)));
       }
       if (body.action === 'quota-approve-nedarim') {
         if (body.confirm !== true || !Number.isSafeInteger(body.units) || body.units < 1 || body.units > 10000000 ||
@@ -3030,6 +3040,8 @@ const KD_NEDARIM_CENTS_PER_UNIT = 180;
 const KD_NEDARIM_CATEGORY = 'תשלום עבור סריקות - כתבי דעת (1.8 על כל 1000 תווים) התשלום בכפולות של 1.8';
 const KD_NEDARIM_HEADERS = ['מספר עסקה', 'מועד קליטה', 'תעודת זהות', 'שם תלמיד', 'סכום בש״ח', 'יחידות מחושבות',
   'מצב', 'הודעת אישור', 'פירוט', 'יחידות שזוכו', 'מועד זיכוי'];
+const KD_NEDARIM_ASSIGNMENT_COLUMN = 12;
+const KD_NEDARIM_ASSIGNMENT_HEADER = 'שיוך תלמיד מאומת';
 const KD_NEDARIM_MARKER = 'מזהה עסקת נדרים';
 const KD_NEDARIM_IDENTITY_PROBLEM = 'ת״ז חסרה או שאינה תואמת תלמיד רשום';
 
@@ -3064,21 +3076,61 @@ function kdNedarimMoney_(raw) {
   return match ? Number(match[1].replace(/,/g, '')) * 100 + Number((match[2] || '').padEnd(2, '0')) : null;
 }
 
-function kdNedarimClassify_(entry, names) {
-  const [transaction, date, studentId, amount, currency, category, confirmation, type, installments] = entry.values;
+function kdNedarimPaymentIssue_(values, cents) {
+  const [, , , , currency, category, confirmation, type, installments] = values;
+  if (category.replace(/\s+/g, ' ') !== KD_NEDARIM_CATEGORY) return 'קטגוריה שונה מקטגוריית רכישת היחידות';
+  if (!['ILS', '1', 'ש״ח'].includes(currency)) return 'העסקה אינה בשקלים';
+  if (!/^[A-Za-z0-9]{1,25}$/.test(confirmation) || /^0+$/.test(confirmation) || confirmation === '1111111') {
+    return 'אין מספר אישור לחיוב בנדרים';
+  }
+  if (/זיכוי|ביטול|החזר|הוראת קבע|הו["״']?ק/i.test(type) || Number(installments) > 1) return 'סוג העסקה דורש בירור';
+  return !cents || cents % KD_NEDARIM_CENTS_PER_UNIT !== 0 ? 'הסכום אינו כפולה מדויקת של 1.80 ש״ח' : '';
+}
+
+function kdNedarimClassify_(entry, names, assignedId) {
+  const [transaction, date, sourceId, amount] = entry.values;
+  const studentId = assignedId || sourceId;
   const cents = kdNedarimMoney_(amount);
   const name = names.get(studentId) || '';
-  let problem = '';
-  if (!/^[1-9]\d{0,19}$/.test(transaction)) problem = 'מזהה עסקה חסר או שאינו תקין';
-  else if (!/^\d{9}$/.test(studentId) || !name) problem = KD_NEDARIM_IDENTITY_PROBLEM;
-  else if (category.replace(/\s+/g, ' ') !== KD_NEDARIM_CATEGORY) problem = 'קטגוריה שונה מקטגוריית רכישת היחידות';
-  else if (currency !== 'ILS' && currency !== '1' && currency !== 'ש״ח') problem = 'העסקה אינה בשקלים';
-  else if (!/^[A-Za-z0-9]{1,25}$/.test(confirmation) || /^0+$/.test(confirmation) || confirmation === '1111111') {
-    problem = 'אין מספר אישור לחיוב בנדרים';
-  } else if (/זיכוי|ביטול|החזר|הוראת קבע|הו["״']?ק/i.test(type) || Number(installments) > 1) {
-    problem = 'סוג העסקה דורש בירור';
-  } else if (!cents || cents % KD_NEDARIM_CENTS_PER_UNIT !== 0) problem = 'הסכום אינו כפולה מדויקת של 1.80 ש״ח';
+  const problem = !/^[1-9]\d{0,19}$/.test(transaction) ? 'מזהה עסקה חסר או שאינו תקין' :
+    !/^\d{9}$/.test(studentId) || !name ? KD_NEDARIM_IDENTITY_PROBLEM : kdNedarimPaymentIssue_(entry.values, cents);
   return { transaction, date, studentId, name, cents, units: problem ? 0 : cents / KD_NEDARIM_CENTS_PER_UNIT, problem };
+}
+
+function kdNedarimLedgerWidth_(ledger) {
+  return ledger.getMaxColumns() >= KD_NEDARIM_ASSIGNMENT_COLUMN &&
+    ledger.getRange(3, KD_NEDARIM_ASSIGNMENT_COLUMN).getDisplayValue() === KD_NEDARIM_ASSIGNMENT_HEADER
+    ? KD_NEDARIM_ASSIGNMENT_COLUMN : KD_NEDARIM_HEADERS.length;
+}
+
+function kdNedarimSourceRevision_(entry) {
+  return kdManagementAlertId_('nedarim-source', ...entry.values);
+}
+
+function kdNedarimAssignment_(record) {
+  const raw = record[KD_NEDARIM_ASSIGNMENT_COLUMN - 1];
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    if (/^[A-Za-z0-9_-]{43}$/.test(value?.source || '') && /^\d{9}$/.test(value.studentId)) return value;
+  } catch (_) {}
+  return { invalid: true };
+}
+
+function kdNedarimClassifyForLedger_(entry, names, record) {
+  const assignment = record ? kdNedarimAssignment_(record) : null;
+  const payment = kdNedarimClassify_(entry, names, assignment?.studentId);
+  if (assignment && (assignment.source !== kdNedarimSourceRevision_(entry) || assignment.studentId !== String(record[2]))) {
+    payment.problem = 'פרטי עסקת המקור השתנו לאחר השיוך';
+  }
+  return payment;
+}
+
+function kdNedarimAssignmentIssue_(props, entry, cents) {
+  const time = kdNedarimDate_(entry.values[1]);
+  if (!Number.isFinite(time)) return 'תאריך העסקה אינו ניתן לאימות';
+  if (time <= Number(props.getProperty(KD_NEDARIM_BASELINE))) return 'העסקה קדמה להפעלת קליטת התשלומים';
+  return kdNedarimPaymentIssue_(entry.values, cents);
 }
 
 function kdNedarimDate_(value) {
@@ -3131,9 +3183,9 @@ function kdNedarimLedger_(master, create) {
   return sheet;
 }
 
-function kdNedarimApprovalCode_(props, transaction) {
+function kdNedarimApprovalCode_(props, transaction, studentId) {
   const code = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-  props.setProperty(KD_NEDARIM_TOKEN + code, JSON.stringify({ transaction, expires: Date.now() + 30 * 86400000 }));
+  props.setProperty(KD_NEDARIM_TOKEN + code, JSON.stringify({ transaction, studentId, expires: Date.now() + 30 * 86400000 }));
   return code;
 }
 
@@ -3209,7 +3261,7 @@ function kdNedarimNotifyManager_(props, ledger, row, payment, recipients) {
   }
   const url = ScriptApp.getService().getUrl();
   if (!url || !url.endsWith('/exec')) throw new Error('פריסת האישור לנדרים אינה זמינה.');
-  const code = kdNedarimApprovalCode_(props, payment.transaction);
+  const code = kdNedarimApprovalCode_(props, payment.transaction, payment.studentId);
   const link = url + '?action=nedarim-payment&code=' + code;
   // Reserve the notification before contacting Gmail. Ambiguous sends require review.
   ledger.getRange(row, 8).setValue('ניסיון שליחה');
@@ -3228,20 +3280,24 @@ function kdNedarimNotifyManager_(props, ledger, row, payment, recipients) {
 function kdNedarimPendingAlerts_(props, master) {
   if (!props.getProperty(KD_NEDARIM_BASELINE)) return [];
   const ledger = kdNedarimLedger_(master, false);
-  return ledger.getLastRow() < 4 ? [] : ledger.getRange(4, 1, ledger.getLastRow() - 3, KD_NEDARIM_HEADERS.length).getValues()
+  return ledger.getLastRow() < 4 ? [] : ledger.getRange(4, 1, ledger.getLastRow() - 3, kdNedarimLedgerWidth_(ledger)).getValues()
     .filter(row => row[6] === 'ממתין לאישור' && Number.isSafeInteger(row[5]) && row[5] > 0)
-    .map(([transaction, at, studentId, name, amount, units]) => ({
-      transaction: String(transaction), at: new Date(at).toISOString(), studentId: String(studentId),
-      name, cents: Math.round(Number(amount) * 100), units,
-    })).reverse();
+    .map(kdNedarimPendingEntry_).reverse();
 }
 
-// Verification alerts are read-only; never offer an exception for automatic or manual credit.
+function kdNedarimPendingEntry_(record) {
+  const [transaction, at, studentId, name, amount, units] = record;
+  return { transaction: String(transaction), at: new Date(at).toISOString(), studentId: String(studentId),
+    name, cents: Math.round(Number(amount) * 100), units, assigned: Boolean(record[KD_NEDARIM_ASSIGNMENT_COLUMN - 1]) };
+}
+
+// Alerts show the original payer identity separately from the verified student.
+
 function kdNedarimVerificationAlerts_(props, master) {
   if (!props.getProperty(KD_NEDARIM_BASELINE)) return [];
   const ledger = kdNedarimLedger_(master, false);
   if (ledger.getLastRow() < 4) return [];
-  const records = ledger.getRange(4, 1, ledger.getLastRow() - 3, KD_NEDARIM_HEADERS.length).getValues()
+  const records = ledger.getRange(4, 1, ledger.getLastRow() - 3, kdNedarimLedgerWidth_(ledger)).getValues()
     .filter(record => ['חריגה', 'דורשת בדיקה'].includes(record[6]) ||
       (record[6] === 'ממתין לזיכוי אוטומטי' && Boolean(record[8])));
   if (!records.length) return [];
@@ -3260,8 +3316,9 @@ function kdNedarimVerificationAlerts_(props, master) {
     const transaction = String(record[0]);
     const entry = byTransaction.get(transaction);
     const [ , date = '', sourceStudentId, amount, currency = '', category = '', confirmation = '', type = '', installments = ''] = entry?.values || [];
-    const originalStudentId = String(record[2] ?? '').trim();
-    const studentId = String(sourceStudentId ?? originalStudentId).trim();
+    const assignment = kdNedarimAssignment_(record);
+    const originalStudentId = String(assignment?.originalStudentId ?? record[2] ?? '').trim();
+    const studentId = assignment?.studentId || String(sourceStudentId ?? originalStudentId).trim();
     const cents = kdNedarimMoney_(entry ? amount : record[4]);
     const estimatedUnits = cents && cents % KD_NEDARIM_CENTS_PER_UNIT === 0 && ['ILS', '1', 'ש״ח'].includes(currency) ? cents / KD_NEDARIM_CENTS_PER_UNIT : null;
     const loggedAt = new Date(record[1]);
@@ -3271,26 +3328,104 @@ function kdNedarimVerificationAlerts_(props, master) {
       email: entry?.details?.email || '', receipt: entry?.details?.receipt || '', comments: entry?.details?.comments || '',
       cents, amount: amount || '', currency, category, confirmation, type, installments, estimatedUnits,
       detail: String(record[8] || KD_NEDARIM_IDENTITY_PROBLEM),
-      sourceAvailable: Boolean(entry),
+      sourceAvailable: Boolean(entry), assigned: Boolean(assignment),
+      sourceRevision: entry ? kdNedarimSourceRevision_(entry) : '',
+      canAssign: Boolean(!assignment?.invalid && (assignment || ['חריגה', 'דורשת בדיקה'].includes(record[6])) && entry && /^[1-9]\d{0,19}$/.test(transaction) &&
+        cents === Math.round(Number(record[4]) * 100) && !kdNedarimAssignmentIssue_(props, entry, cents) &&
+        (!assignment || assignment.source === kdNedarimSourceRevision_(entry))),
     }];
   }).reverse();
 }
 
-function kdNedarimPaymentForApproval_(master, transaction) {
+function kdNedarimLedgerPayment_(master, transaction) {
   const ledger = kdNedarimLedger_(master, false);
   const match = ledger.getLastRow() > 3 && ledger.getRange(4, 1, ledger.getLastRow() - 3)
     .createTextFinder(transaction).matchEntireCell(true).findNext();
   if (!match) throw new Error('העסקה לא נמצאה ביומן הקליטה.');
   const row = match.getRow();
-  const logged = ledger.getRange(row, 1, 1, KD_NEDARIM_HEADERS.length).getValues()[0];
-  if (logged[6] === 'זוכה') return { ledger, row, logged };
-  if (logged[6] !== 'ממתין לאישור') throw new Error('העסקה אינה ממתינה לאישור.');
+  const logged = ledger.getRange(row, 1, 1, kdNedarimLedgerWidth_(ledger)).getValues()[0];
+  return { ledger, row, logged };
+}
+
+function kdNedarimUniqueSource_(master, transaction) {
   const matches = kdNedarimRows_(master).filter(entry => entry.values[0] === transaction);
   if (matches.length !== 1) throw new Error('העסקה חסרה או מופיעה יותר מפעם אחת.');
-  const payment = kdNedarimClassify_(matches[0], kdJournalStudentNames_(master));
+  return matches[0];
+}
+
+function kdNedarimPaymentForApproval_(master, transaction) {
+  const { ledger, row, logged } = kdNedarimLedgerPayment_(master, transaction);
+  if (logged[6] === 'זוכה') return { ledger, row, logged };
+  if (logged[6] !== 'ממתין לאישור') throw new Error('העסקה אינה ממתינה לאישור.');
+  const source = kdNedarimUniqueSource_(master, transaction);
+  const payment = kdNedarimClassifyForLedger_(source, kdJournalStudentNames_(master), logged);
   if (payment.problem || payment.studentId !== String(logged[2]) ||
       payment.cents !== Math.round(Number(logged[4]) * 100)) throw new Error('פרטי העסקה השתנו או דורשים בירור.');
   return { ledger, row, logged, payment };
+}
+
+function kdNedarimAssignStudent_(props, master, request) {
+  if (!props.getProperty(KD_NEDARIM_BASELINE)) throw new Error('קליטת תשלומי נדרים טרם הופעלה.');
+  const { ledger, row, logged } = kdNedarimLedgerPayment_(master, request.transaction);
+  if (Math.round(Number(logged[4]) * 100) !== request.expectedCents) throw new Error('סכום העסקה השתנה. רענן את ההתראות.');
+  const existing = kdNedarimAssignment_(logged);
+  if (existing?.invalid) throw new Error('רישום שיוך העסקה אינו תקין.');
+  if (existing && existing.studentId !== request.studentId) throw new Error('העסקה כבר שויכה לתלמיד אחר.');
+  if (logged[6] === 'זוכה') {
+    if (!existing) throw new Error('העסקה כבר זוכתה.');
+    kdNedarimFlushJournal_(props, master);
+    return { pendingPayment: null, creditedUnits: Number(logged[9]), studentName: String(logged[3]) };
+  }
+  if (!['חריגה', 'דורשת בדיקה'].includes(logged[6]) &&
+      !(existing && ['ממתין לאישור', 'ממתין לזיכוי אוטומטי'].includes(logged[6]))) {
+    throw new Error('העסקה אינה ממתינה לשיוך.');
+  }
+
+  const mode = ledger.getRange('B1').getDisplayValue();
+  if (mode !== request.expectedMode) throw new Error('מצב הזיכוי השתנה. רענן את ההתראות.');
+  const source = kdNedarimUniqueSource_(master, request.transaction);
+  if (kdNedarimSourceRevision_(source) !== request.sourceRevision) throw new Error('פרטי המקור השתנו. רענן את ההתראות.');
+  const names = kdJournalStudentNames_(master);
+  const payment = existing ? kdNedarimClassifyForLedger_(source, names, logged) : kdNedarimClassify_(source, names, request.studentId);
+  const issue = payment.problem || kdNedarimAssignmentIssue_(props, source, payment.cents);
+  if (issue) throw new Error(issue);
+  if (payment.cents !== request.expectedCents) throw new Error('סכום העסקה השתנה. רענן את ההתראות.');
+  if (!existing && kdNedarimRecordedCredit_(master, payment)) throw new Error('העסקה כבר זוכתה.');
+
+  const automatic = existing ? logged[6] === 'ממתין לזיכוי אוטומטי' && mode === 'אוטומטי' : mode === 'אוטומטי';
+  const state = automatic ? 'ממתין לזיכוי אוטומטי' : 'ממתין לאישור';
+  if (!existing) {
+    if (ledger.getMaxColumns() < KD_NEDARIM_ASSIGNMENT_COLUMN) {
+      ledger.insertColumnsAfter(ledger.getMaxColumns(), KD_NEDARIM_ASSIGNMENT_COLUMN - ledger.getMaxColumns());
+    }
+    const header = ledger.getRange(3, KD_NEDARIM_ASSIGNMENT_COLUMN);
+    const label = header.getDisplayValue();
+    if (label !== KD_NEDARIM_ASSIGNMENT_HEADER) {
+      if (label || ledger.getLastColumn() >= KD_NEDARIM_ASSIGNMENT_COLUMN) throw new Error('עמודת תיעוד השיוך כבר בשימוש.');
+      header.setValue(KD_NEDARIM_ASSIGNMENT_HEADER);
+    }
+    const assignment = JSON.stringify({ studentId: payment.studentId, originalStudentId: source.values[2], source: request.sourceRevision });
+    const updated = [payment.studentId, kdSafeCell_(payment.name), payment.cents / 100, payment.units, state, '', '', '', '', assignment];
+    ledger.getRange(row, 3, 1, updated.length).setValues([updated]);
+    SpreadsheetApp.flush();
+    logged.splice(2, updated.length, ...updated);
+  } else if (logged[6] !== state) {
+    ledger.getRange(row, 7).setValue(state);
+    logged[6] = state;
+  }
+
+  const output = { pendingPayment: automatic ? null : kdNedarimAlertState_(props, [kdNedarimPendingEntry_(logged)], 'nedarim-pending')[0],
+    creditedUnits: 0, studentName: payment.name };
+  if (automatic) {
+    try {
+      output.creditedUnits = kdNedarimCredit_(props, master, ledger, row, payment, payment.units);
+    } catch (error) {
+      ledger.getRange(row, 9).setValue(kdSafeCell_(error.message));
+      output.creditError = error.message;
+    }
+    kdNedarimFlushJournal_(props, master);
+  }
+  return output;
 }
 
 function kdNedarimPaymentPage_(params, save) {
@@ -3306,6 +3441,10 @@ function kdNedarimPaymentPage_(params, save) {
       if (!token || Date.now() >= token.expires) throw new Error('קישור האישור פג תוקף או כבר שימש.');
       const master = kdQuotaMaster_(props);
       const { ledger, row, logged, payment } = kdNedarimPaymentForApproval_(master, token.transaction);
+      if ((token.studentId && token.studentId !== String(logged[2])) ||
+          (kdNedarimAssignment_(logged) && token.studentId !== String(logged[2]))) {
+        throw new Error('שיוך התלמיד השתנה. יש לפתוח את האישור העדכני.');
+      }
       if (logged[6] === 'זוכה') return kdQuotaPage_('<p>העסקה כבר זוכתה.</p>', 'אישור תשלום נדרים');
       if (save) {
         const units = Number(params.units);
@@ -3342,7 +3481,7 @@ function syncKitveiDaatNedarimPayments() {
     const master = kdQuotaMaster_(props);
     const ledger = kdNedarimLedger_(master, false);
     const automatic = ledger.getRange('B1').getDisplayValue() === 'אוטומטי';
-    const records = ledger.getLastRow() > 3 ? ledger.getRange(4, 1, ledger.getLastRow() - 3, KD_NEDARIM_HEADERS.length).getValues() : [];
+    const records = ledger.getLastRow() > 3 ? ledger.getRange(4, 1, ledger.getLastRow() - 3, kdNedarimLedgerWidth_(ledger)).getValues() : [];
     const history = new Map(records.map((record, index) => [String(record[0]), { record, row: index + 4 }]));
     const source = kdNedarimRows_(master);
     const duplicates = new Set();
@@ -3358,9 +3497,9 @@ function syncKitveiDaatNedarimPayments() {
     const recipients = manager ? [manager] : configured.length === 1 ? configured : [];
     if (recipients.length) kdValidateQuotaRecipients_(recipients);
     for (const sourceRow of source) {
-      const payment = kdNedarimClassify_(sourceRow, names);
-      const key = payment.transaction || 'חסר:' + sourceRow.row;
+      const key = sourceRow.values[0] || 'חסר:' + sourceRow.row;
       let existing = history.get(key);
+      const payment = kdNedarimClassifyForLedger_(sourceRow, names, existing?.record);
       if (!existing) {
         const time = kdNedarimDate_(payment.date);
         if (Number.isFinite(time) && time <= Number(baseline)) continue;

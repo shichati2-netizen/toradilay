@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageSquareText, RefreshCw, X } from "lucide-react";
 import { managementHeaders } from "@/lib/client/api";
+import { useBackgroundSettingsSave } from "./settings-save";
 import { inputClass, SectionCard } from "./ui";
 
 type Entry = {
@@ -11,9 +12,12 @@ type Entry = {
 };
 type Inbox = { entries: Entry[]; hasMore: boolean; pendingCount: number };
 type Operation = "read" | "unread" | "trash" | "restore";
-const button = "rounded-lg border border-current/25 px-3 py-2 text-sm font-bold hover:bg-current/5 disabled:opacity-45";
+const button = "rounded-lg border border-current/25 px-3 py-2 text-sm font-bold hover:bg-current/5 active:scale-[0.97] disabled:opacity-45";
 
 export function FeedbackTab({ pin, station, onCount }: { pin: string; station: boolean; onCount: (count: number) => void }) {
+  const runSave = useBackgroundSettingsSave();
+  const submissions = useRef(new Set<string>());
+  const [pending, setPending] = useState<string[]>([]);
   const [data, setData] = useState<Inbox | null>(null);
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -25,7 +29,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
   const [opened, setOpened] = useState<Entry | null>(null);
   const [reply, setReply] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [loadingRecipients, setLoadingRecipients] = useState(false);
   const [notice, setNotice] = useState<{ id: string; students: { id: string; fullName: string }[] } | null>(null);
   const [recipient, setRecipient] = useState("");
   const [recipientQuery, setRecipientQuery] = useState("");
@@ -54,23 +58,30 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
     setRevision(value => value + 1);
   }
 
-  async function submit(payload: Record<string, unknown>, after: (result: { recipientCount?: number }) => void) {
-    setBusy(true);
+  async function submit(key: string, payload: Record<string, unknown>, after: (result: { recipientCount?: number }) => void) {
+    if (submissions.current.has(key)) return;
+    submissions.current.add(key);
+    setPending(current => [...current, key]);
     setError("");
     try {
-      const response = await fetch("/api/feedback", {
-        method: "POST",
-        headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+      const result = await runSave(payload.operation === "read" ? "" : "הפניות עודכנו", async () => {
+        const response = await fetch("/api/feedback", {
+          method: "POST",
+          headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "עדכון הפנייה נכשל.");
+        return data;
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "עדכון הפנייה נכשל.");
       if (typeof result.pendingCount === "number") onCount(result.pendingCount);
       after(result);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "עדכון הפנייה נכשל.");
+      setRevision(value => value + 1);
     } finally {
-      setBusy(false);
+      submissions.current.delete(key);
+      setPending(current => current.filter(item => item !== key));
     }
   }
 
@@ -78,15 +89,24 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
     setOpened(item);
     setError("");
     setReply("");
-    if (view === "unread" && !item.adminReadAt) void submit({ operation: "read", ids: [item.id] }, () => load(0));
+    if (view === "unread" && !item.adminReadAt) {
+      setData(current => current && ({ ...current, entries: current.entries.map(entry =>
+        entry.id === item.id ? { ...entry, adminReadAt: new Date().toISOString() } : entry) }));
+      void submit("read:" + item.id, { operation: "read", ids: [item.id] }, () => setRevision(value => value + 1));
+    }
   }
 
   function bulk(operation: Operation) {
-    void submit({ ids: selected, operation }, () => load(0));
+    const ids = operation === "unread" ? selected.filter(id => !data?.entries.find(item => item.id === id)?.reply) : selected;
+    void submit(operation + ":" + [...ids].sort().join(","), { ids, operation }, () => {
+      setSelected(current => current.filter(id => !ids.includes(id)));
+      setRevision(value => value + 1);
+    });
   }
 
   async function compose() {
-    setBusy(true);
+    if (loadingRecipients) return;
+    setLoadingRecipients(true);
     setError("");
     setStatus("");
     try {
@@ -101,7 +121,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "טעינת רשימת התלמידים נכשלה.");
     } finally {
-      setBusy(false);
+      setLoadingRecipients(false);
     }
   }
 
@@ -113,25 +133,26 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
 
   return <SectionCard title={trash ? "אשפת פניות" : "פניות למערכת"} icon={<MessageSquareText className="size-5" aria-hidden="true" />}
     hint={data ? `${data.pendingCount} פניות חדשות שלא נקראו` : undefined}
-    action={<button type="button" className={button} disabled={busy} onClick={() => load()}><RefreshCw className="inline size-4" aria-hidden="true" /> רענון</button>}>
+    action={<button type="button" className={button} onClick={() => load()}><RefreshCw className="inline size-4" aria-hidden="true" /> רענון</button>}>
+    {pending.some(key => !key.startsWith("read:")) && <p role="status" className="mb-3">העדכון מתבצע ברקע…</p>}
     {status && <p role="status" className="mb-3">{status}</p>}
     {error && !opened && !notice && <p role="alert" className="mb-3 text-red-700">{error}</p>}
     <div className="mb-3 flex flex-wrap items-center gap-2">
-      <button type="button" className={button} disabled={busy} onClick={() => void compose()}>הודעה חדשה</button>
+      <button type="button" className={button} aria-busy={loadingRecipients} onClick={() => void compose()}>הודעה חדשה</button>
       {([["unread", "פניות חדשות"], ["read", "פניות שנקראו"], ["trash", "אשפה"]] as const).map(([nextView, label]) => (
         <button key={nextView} type="button" className={button + (view === nextView ? " bg-[#c6a778]/25" : "")}
-          aria-pressed={view === nextView} disabled={busy} onClick={() => {
+          aria-pressed={view === nextView} onClick={() => {
             if (view !== nextView) { setView(nextView); setError(""); setData(null); load(0); }
           }}>{label}</button>
       ))}
       {trash
-        ? <button type="button" className={button} disabled={!selected.length || busy} onClick={() => bulk("restore")}>שחזר לפניות</button>
+        ? <button type="button" className={button} disabled={!selected.length} onClick={() => bulk("restore")}>שחזר לפניות</button>
         : <>
           {view === "unread"
-            ? <button type="button" className={button} disabled={!selected.length || busy} onClick={() => bulk("read")}>סמן כנקרא</button>
-            : <button type="button" className={button} disabled={!selected.length || busy || !data?.entries.some(item => selected.includes(item.id) && !item.reply)}
-              onClick={() => void submit({ ids: selected.filter(id => !data?.entries.find(item => item.id === id)?.reply), operation: "unread" }, () => load(0))}>סמן כלא נקרא</button>}
-          <button type="button" className={button} disabled={!selected.length || busy} onClick={() => bulk("trash")}>העבר לאשפה</button>
+            ? <button type="button" className={button} disabled={!selected.length} onClick={() => bulk("read")}>סמן כנקרא</button>
+            : <button type="button" className={button} disabled={!selected.length || !data?.entries.some(item => selected.includes(item.id) && !item.reply)}
+              onClick={() => bulk("unread")}>סמן כלא נקרא</button>}
+          <button type="button" className={button} disabled={!selected.length} onClick={() => bulk("trash")}>העבר לאשפה</button>
         </>}
     </div>
     <form className="mb-3 flex flex-wrap gap-2" onSubmit={event => {
@@ -140,7 +161,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
     }}>
       <input type="search" value={searchInput} maxLength={120} aria-label="חיפוש בפניות" placeholder="חיפוש לפי שם, תעודת זהות, כותרת או תוכן"
         onChange={event => setSearchInput(event.target.value)} className={inputClass + " min-w-48 flex-1"} />
-      <button className={button} disabled={busy}>חפש</button>
+      <button className={button}>חפש</button>
       {search && <button type="button" className={button} onClick={() => {
         setData(null); setError(""); setSearchInput(""); setSearch(""); load(0);
       }}>נקה חיפוש</button>}
@@ -151,7 +172,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
       {data?.entries.map(item => <li key={item.id} className={`flex items-center gap-3 px-3 ${!item.adminReadAt && !item.reply && !trash ? "bg-white text-[#46331c]" : "bg-[#c6a778]/10"}`}>
         <input type="checkbox" aria-label={`בחירת ${item.subject}`} checked={selected.includes(item.id)}
           onChange={event => setSelected(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} />
-        <button type="button" disabled={busy} className="grid min-w-0 flex-1 gap-x-4 gap-y-1 py-3 text-start sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,2fr)_auto]"
+        <button type="button" className="grid min-w-0 flex-1 gap-x-4 gap-y-1 py-3 text-start sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,2fr)_auto]"
           onClick={() => open(item)}>
           <span className="truncate font-bold">{item.name}</span><bdi className="text-sm">{item.studentId}</bdi>
           <span className="truncate font-semibold">{item.subject}</span>
@@ -160,68 +181,71 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
       </li>)}
     </ul>
     {data && (page > 0 || data.hasMore) && <div className="mt-3 flex gap-2">
-      <button type="button" className={button} disabled={page === 0 || busy} onClick={() => load(page - 1)}>הקודם</button>
-      <button type="button" className={button} disabled={!data.hasMore || busy} onClick={() => load(page + 1)}>הבא</button>
+      <button type="button" className={button} disabled={page === 0} onClick={() => load(page - 1)}>הקודם</button>
+      <button type="button" className={button} disabled={!data.hasMore} onClick={() => load(page + 1)}>הבא</button>
     </div>}
     {notice && <div className="fixed inset-0 z-[100] grid place-items-center bg-black/55 p-4">
       <form role="dialog" aria-modal="true" aria-labelledby="feedback-notice-title" dir="rtl"
         className="max-h-[85vh] w-full max-w-xl space-y-4 overflow-auto rounded-xl border border-[#c6a778] bg-[#fff9ed] p-5 text-[#46331c] shadow-xl"
         onSubmit={event => {
           event.preventDefault();
-          if (!busy && recipient) void submit({ id: notice.id, notice: true, all: recipient === "all",
+          if (recipient) void submit("notice:" + notice.id, { id: notice.id, notice: true, all: recipient === "all",
             studentId: recipient, subject: noticeSubject, message: noticeMessage }, result => {
-            setNotice(null);
+            setNotice(current => current?.id === notice.id ? null : current);
             setStatus(`ההודעה נשלחה ל־${result.recipientCount ?? 0} נמענים.`);
           });
         }}>
         <div className="flex justify-between gap-4">
           <h3 id="feedback-notice-title" className="text-lg font-bold">הודעה יזומה לתלמידים</h3>
-          <button type="button" className={button} disabled={busy} onClick={() => setNotice(null)} aria-label="סגור הודעה"><X className="size-4" /></button>
+          <button type="button" className={button} onClick={() => setNotice(null)} aria-label="סגור הודעה"><X className="size-4" /></button>
         </div>
         <label className="block">חיפוש נמען
-          <input type="search" value={recipientQuery} placeholder="שם או תעודת זהות" disabled={busy}
+          <input type="search" value={recipientQuery} placeholder="שם או תעודת זהות"
             onChange={event => { setRecipientQuery(event.target.value); setRecipient(""); }} className={inputClass + " mt-1 block w-full"} />
         </label>
         <label className="block">נמען
-          <select value={recipient} onChange={event => setRecipient(event.target.value)} required disabled={busy} className={inputClass + " mt-1 block w-full"}>
+          <select value={recipient} onChange={event => setRecipient(event.target.value)} required className={inputClass + " mt-1 block w-full"}>
             <option value="">{matchingRecipients?.length ? "בחר נמען" : "לא נמצאו נמענים"}</option>
             {!recipientTerms.length && <option value="all">כל התלמידים</option>}
             {matchingRecipients?.map(student => <option value={student.id} key={student.id}>{student.fullName} · {student.id}</option>)}
           </select>
         </label>
         <label className="block">נושא
-          <input required maxLength={120} value={noticeSubject} onChange={event => setNoticeSubject(event.target.value)} disabled={busy} className={inputClass + " mt-1 block w-full"} />
+          <input required maxLength={120} value={noticeSubject} onChange={event => setNoticeSubject(event.target.value)} className={inputClass + " mt-1 block w-full"} />
         </label>
         <label className="block">תוכן ההודעה
-          <textarea required maxLength={2000} rows={4} value={noticeMessage} onChange={event => setNoticeMessage(event.target.value)} disabled={busy} className={inputClass + " mt-1 block w-full"} />
+          <textarea required maxLength={2000} rows={4} value={noticeMessage} onChange={event => setNoticeMessage(event.target.value)} className={inputClass + " mt-1 block w-full"} />
         </label>
         {error && <p role="alert" className="text-red-700">{error}</p>}
-        <button type="submit" className={button} disabled={busy || !recipient || !noticeSubject.trim() || !noticeMessage.trim()}>
+        <button type="submit" className={button} aria-busy={pending.includes("notice:" + notice.id)} disabled={!recipient || !noticeSubject.trim() || !noticeMessage.trim()}>
           {recipient === "all" ? "שלח לכל התלמידים" : "שלח הודעה"}
         </button>
       </form>
     </div>}
     {opened && <div className="fixed inset-0 z-[100] grid place-items-center bg-black/55 p-4" onKeyDown={event => {
-      if (event.key === "Escape" && !busy) setOpened(null);
+      if (event.key === "Escape") setOpened(null);
     }}>
       <section role="dialog" aria-modal="true" aria-labelledby="feedback-item-title" dir="rtl"
         className="max-h-[85vh] w-full max-w-xl space-y-4 overflow-auto rounded-xl border border-[#c6a778] bg-[#fff9ed] p-5 text-[#46331c] shadow-xl">
         <div className="flex justify-between gap-4">
           <h3 id="feedback-item-title" className="break-words text-lg font-bold">{opened.subject}</h3>
-          <button type="button" className={button} disabled={busy} onClick={() => setOpened(null)} aria-label="סגור פנייה"><X className="size-4" /></button>
+          <button type="button" className={button} onClick={() => setOpened(null)} aria-label="סגור פנייה"><X className="size-4" /></button>
         </div>
         <p className="text-sm">{opened.name} · <bdi>{opened.studentId}</bdi></p>
         <p className="whitespace-pre-wrap break-words">{opened.message}</p>
         {error && <p role="alert" className="text-red-700">{error}</p>}
         {opened.reply ? <p className="whitespace-pre-wrap break-words rounded-lg border border-[#c6a778] p-3">{opened.reply}</p> : !trash && <form className="space-y-2" onSubmit={event => {
           event.preventDefault();
-          if (!busy && reply.trim()) void submit({ id: opened.id, reply }, () => { setOpened(null); load(0); });
+          if (reply.trim()) void submit("reply:" + opened.id, { id: opened.id, reply }, () => {
+            setOpened(current => current?.id === opened.id ? null : current);
+            setRevision(value => value + 1);
+          });
         }}>
           <label className="block">מענה לפנייה
             <textarea value={reply} onChange={event => setReply(event.target.value)} required rows={4} maxLength={2000}
-              className={inputClass + " mt-1 block w-full resize-y"} disabled={busy} />
+              className={inputClass + " mt-1 block w-full resize-y"} />
           </label>
-          <button type="submit" className={button} disabled={busy || !reply.trim()}>שלח מענה</button>
+          <button type="submit" className={button} aria-busy={pending.includes("reply:" + opened.id)} disabled={!reply.trim()}>שלח מענה</button>
         </form>}
       </section>
     </div>}

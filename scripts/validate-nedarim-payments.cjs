@@ -29,13 +29,16 @@ for(const [index,value] of [[2,'12345678'],[3,'18.01'],[3,'-18'],[4,'USD'],[5,'�
   assert.equal(box.kdNedarimClassify_({values},names).units,0);
 }
 const p={getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k),getKeys:()=>[...props.keys()],getProperties:()=>Object.fromEntries(props)};
-let rows=[];
+let rows=[],assignmentHeader="";
 const sheet={
   getLastRow:()=>rows.length+3,
+  getMaxColumns:()=>26,
+  getLastColumn:()=>assignmentHeader ? 12 : 11,
   getRange(a,b,c,d){
     if(typeof a==='string')return {getDisplayValue:()=>a==='B1'?mode:'',
       setValue(value){if(a==='B1')mode=value}};
-    return {getValues:()=>c!==undefined?rows.slice(a-4,a-4+c):[],
+    if(a===3&&b===12)return {getDisplayValue:()=>assignmentHeader,setValue:v=>{assignmentHeader=v}};
+    return {getValues:()=>c!==undefined?rows.slice(a-4,a-4+c).map(row=>row.slice(b-1,b-1+d)):[],
       getDisplayValue:()=>String(rows[a-4]?.[b-1]??''),
       setValue(v){rows[a-4][b-1]=v},
       setValues(vs){for(const [i,v] of vs[0].entries())rows[a-4][b-1+i]=v},
@@ -142,7 +145,7 @@ box.isAuthorizedTranscriptionToken_ = token => token === 'authorized';
 box.transcriptionJsonOutput_ = value => value;
 box.kdQuotaMaster_ = () => master;
 box.kdNedarimLedger_ = () => sheet;
-box.kdNedarimCredit_ = (_p,_m,_l,row,_payment,units) => { rows[row-4][6]='זוכה'; rows[row-4][9]=units; return units; };
+box.kdNedarimCredit_ = (_p,_m,_l,row,_payment,units) => { credits+=units; rows[row-4][6]='זוכה'; rows[row-4][9]=units; return units; };
 const newPayment = { values: ['1004',...input.slice(1)] };
 source.push(newPayment);
 rows.push(['1004',new Date(),id,'מדומה',18,10,'ממתין לאישור','','','','']);
@@ -236,3 +239,70 @@ assert.equal(alert.originalStudentId,'');
 assert.equal(alert.studentId,id);
 assert.equal(credits,previousCredits);
 console.log('Passed: unmatched-ID verification alerts, full-admin count and details, no credit, duplicate-source protection, leading zeros, and corrected-source safety.');
+
+const assignedRequest={...request,action:'quota-assign-nedarim',transaction:'1005',expectedCents:900,expectedMode:'ידני',sourceRevision:alert.sourceRevision};
+const beforeAssignment=credits;
+assert.equal(alert.canAssign,true);
+assert.equal(full.nedarimVerificationAlerts.find(row=>row.transaction==='1007').canAssign,false);
+assert.equal(box.kdQuotaAction_(assignedRequest).ok,false); // stale mode cannot credit
+mode='ידני';
+assert.equal(box.kdQuotaAction_({...assignedRequest,token:'bad'}).ok,false);
+assert.equal(box.kdQuotaAction_({...assignedRequest,studentId:'009999999'}).ok,false);
+assert.equal(box.kdQuotaAction_({...assignedRequest,expectedCents:901}).ok,false);
+source.push(missing);
+assert.equal(box.kdQuotaAction_(assignedRequest).ok,false);
+source.pop();
+missing.values[2]=''; // the chosen student is recorded independently of the provider's ID
+assert.equal(box.kdQuotaAction_(assignedRequest).ok,false); // same amount, but payer details changed
+assignedRequest.sourceRevision=box.kdNedarimVerificationAlerts_(p,master).find(row=>row.transaction==='1005').sourceRevision;
+const manual=box.kdQuotaAction_(assignedRequest);
+assert.equal(manual.ok,true);
+assert.equal(manual.pendingPayment.studentId,id);
+assert.equal(manual.pendingPayment.units,5);
+assert.equal(manual.pendingPayment.alertId,full.nedarimVerificationAlerts.find(row=>row.transaction==='1005').alertId);
+assert.equal(manual.creditedUnits,0);
+assert.equal(credits,beforeAssignment);
+assert.equal(missing.values[2],'');
+assert.equal(box.kdQuotaAction_(assignedRequest).pendingPayment.units,5);
+box.syncKitveiDaatNedarimPayments();
+assert.equal(box.kdNedarimPendingAlerts_(p,master).find(row=>row.transaction==='1005').studentId,id);
+const staleLink='b'.repeat(64);
+p.setProperty('KD_NEDARIM_TOKEN_'+staleLink,JSON.stringify({transaction:'1005',expires:Date.now()+10000}));
+assert.match(box.kdNedarimPaymentPage_({code:staleLink},false),/שיוך התלמיד השתנה/);
+const approveAssigned={...request,transaction:'1005',expectedCents:900,units:5};
+missing.values[4]='USD';
+assert.equal(box.kdQuotaAction_(approveAssigned).ok,false);
+missing.values[4]='ILS';
+assert.equal(box.kdQuotaAction_(approveAssigned).creditedUnits,5);
+assert.equal(box.kdQuotaAction_(approveAssigned).creditedUnits,5);
+assert.equal(credits,beforeAssignment+5);
+
+mode='אוטומטי';
+const autoRequest={...assignedRequest,transaction:'1006',expectedCents:540,expectedMode:mode,sourceRevision:box.kdNedarimSourceRevision_(unknown)};
+const automatic=box.kdQuotaAction_(autoRequest);
+assert.equal(automatic.ok,true);
+assert.equal(automatic.pendingPayment,null);
+assert.equal(automatic.creditedUnits,3);
+assert.equal(box.kdQuotaAction_(autoRequest).creditedUnits,3);
+assert.equal(credits,beforeAssignment+8);
+names.set('001234567','נמען אחר');
+assert.equal(box.kdQuotaAction_({...autoRequest,studentId:'001234567'}).ok,false);
+box.syncKitveiDaatNedarimPayments();
+assert.equal(credits,beforeAssignment+8);
+const recoverable={values:['1008',input[1],'','7.20',...input.slice(4)]};
+source.push(recoverable);
+box.syncKitveiDaatNedarimPayments();
+const retryRequest={...autoRequest,transaction:'1008',expectedCents:720,sourceRevision:box.kdNedarimSourceRevision_(recoverable)};
+const creditNormally=box.kdNedarimCredit_;
+box.kdNedarimCredit_=()=>{throw new Error('simulated credit failure');};
+const delayed=box.kdQuotaAction_(retryRequest);
+assert.equal(delayed.ok,true);
+assert.match(delayed.creditError,/simulated/);
+assert.equal(rows.find(row=>row[0]==='1008')[2],id);
+assert.equal(rows.find(row=>row[0]==='1008')[6],'ממתין לזיכוי אוטומטי');
+assert.equal(credits,beforeAssignment+8);
+box.kdNedarimCredit_=creditNormally;
+box.syncKitveiDaatNedarimPayments();
+assert.equal(box.kdQuotaAction_(retryRequest).creditedUnits,4);
+assert.equal(credits,beforeAssignment+12);
+console.log('Passed: manual and automatic assignment, duplicate and stale source rejection, retained payer ID, retry, and idempotent credit.');

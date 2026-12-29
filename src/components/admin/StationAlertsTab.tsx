@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, X } from "lucide-react";
 import type { RegisteredStudent } from "@/lib/types";
 import { CHARACTERS_PER_UNIT, type QuotaAlerts } from "@/lib/usage-quotas";
 import { fetchRegisteredStudents, managementHeaders, updateRegisteredStudent } from "@/lib/client/api";
 import { useBackgroundSettingsSave } from "./settings-save";
-import { QuotaStudentEditor } from "./QuotaStudentEditor";
 import { SectionCard, inputClass } from "./ui";
 
-const buttonClass = "rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-slate-100 hover:bg-white/10 disabled:opacity-40";
+const buttonClass = "rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-slate-100 hover:bg-white/10 active:scale-[0.97] disabled:opacity-40";
 const format = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 type Unlinked = QuotaAlerts["unlinked"][number];
 const alertKey = (row: Unlinked) => row.month + ":" + row.name;
@@ -21,11 +20,11 @@ type NedarimVerification = ReadState & {
   transaction: string; date: string; at: string; name?: string; studentId: string; originalStudentId: string; payerName: string;
   phone: string; email: string; receipt: string; comments: string; cents: number | null;
   amount: string; currency: string; category: string; confirmation: string; type: string;
-  installments: string; estimatedUnits: number | null; detail: string; sourceAvailable: boolean;
+  installments: string; estimatedUnits: number | null; detail: string; sourceAvailable: boolean; canAssign?: boolean; assigned?: boolean; sourceRevision?: string;
 };
 type AlertHistory = ReadState & { title: string; at: string; status: string; monthLabel: string;
   name: string; studentId: string; units: string; details?: Partial<NedarimVerification & NedarimPayment> & { used?: number; limit?: number; monthLabel?: string } };
-type AlertRow = ReadState & { key: string; kind: string; title: string; name: string; studentId: string; at?: string; body: ReactNode };
+type AlertRow = ReadState & { key: string; kind: string; title: string; name: string; studentId: string; at?: string; body: ReactNode; actions?: ReactNode; operationKey?: string };
 const alertKinds = [
   ["verification", "עסקאות טעונות אימות"], ["nedarim", "תשלומי נדרים"], ["payment", "הצהרות תשלום"],
   ["quota", "חריגות ממכסה"], ["unlinked", "שימוש ללא שיוך"],
@@ -46,18 +45,17 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   const [nedarimPayments, setNedarimPayments] = useState<NedarimPayment[]>([]);
   const [nedarimVerification, setNedarimVerification] = useState<NedarimVerification[]>([]);
   const [nedarimUnits, setNedarimUnits] = useState<Record<string, string>>({});
-  const [approvingNedarim, setApprovingNedarim] = useState("");
+  const [nedarimMode, setNedarimMode] = useState<"ידני" | "אוטומטי" | null>(null);
+  const operations = useRef(new Set<string>());
+  const [pendingOperations, setPendingOperations] = useState<string[]>([]);
+  const readWrites = useRef(new Map<string, symbol>());
   const [history, setHistory] = useState<AlertHistory[]>([]);
   const [view, setView] = useState<(typeof readFilters)[number][0]>("all");
   const [kind, setKind] = useState("");
   const [order, setOrder] = useState("unread");
   const [search, setSearch] = useState("");
   const [opened, setOpened] = useState<string | null>(null);
-  const [quotaQuery, setQuotaQuery] = useState<string | null>(null);
   const [readOverrides, setReadOverrides] = useState<Record<string, boolean>>({});
-  const [handlingPayment, setHandlingPayment] = useState("");
-  const [updatingBlock, setUpdatingBlock] = useState(false);
-  const [markingRead, setMarkingRead] = useState<string | null>(null);
   const [students, setStudents] = useState<RegisteredStudent[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -85,6 +83,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
           if (!station) {
             setNedarimPayments(data.nedarimPayments ?? []);
             setNedarimVerification(data.nedarimVerificationAlerts ?? []);
+            setNedarimMode(data.nedarimMode === "אוטומטי" || data.nedarimMode === "ידני" ? data.nedarimMode : null);
           }
           onAlertCount(data.alertCount ?? data.count ?? 0);
         }
@@ -120,127 +119,135 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   }, [pin, version, station, onAlertCount]);
 
   function refresh() {
-    setAlerts(null);
     setError("");
     setVersion((value) => value + 1);
   }
 
-  async function markAlertRead(alertId: string, handled = false, unread = false) {
-    setMarkingRead(alertId);
+  async function writeAlert<T>(body: Record<string, unknown>, validate: (result: T) => boolean, failure: string) {
+    const response = await fetch("/api/usage-quotas", {
+      method: "PATCH",
+      headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    if (!response.ok || !validate(result)) throw new Error(result.error || failure);
+    return result as T;
+  }
+
+  async function runOperation(key: string, action: () => Promise<void>) {
+    if (operations.current.has(key)) return;
+    operations.current.add(key);
+    setPendingOperations(current => [...current, key]);
     setError("");
+    setNotice("");
     try {
-      const response = await fetch("/api/usage-quotas", {
-        method: "PATCH",
-        headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "read-alert", alertId, handled, unread }),
-      });
-      const result = await response.json();
-      if (!response.ok || typeof result.alertCount !== "number") throw new Error(result.error || "סימון הקריאה נכשל.");
-      setReadOverrides(current => ({ ...current, [alertId]: unread }));
+      await action();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "העדכון נכשל.");
+    } finally {
+      operations.current.delete(key);
+      setPendingOperations(current => current.filter(item => item !== key));
+    }
+  }
+
+  async function markAlertRead(alertId: string, handled = false, unread = false) {
+    const write = Symbol(alertId);
+    readWrites.current.set(alertId, write);
+    setReadOverrides(current => ({ ...current, [alertId]: unread }));
+    try {
+      const result = await runSave("", () => writeAlert<{ alertCount: number }>({
+        action: "read-alert", alertId, handled, unread,
+      }, data => typeof data.alertCount === "number", "סימון הקריאה נכשל."));
       onAlertCount(result.alertCount);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "סימון הקריאה נכשל.");
+      if (readWrites.current.get(alertId) === write) {
+        setReadOverrides(current => {
+          const next = { ...current };
+          delete next[alertId];
+          return next;
+        });
+        refresh();
+        setError(reason instanceof Error ? reason.message : "סימון הקריאה נכשל.");
+      }
     } finally {
-      setMarkingRead(null);
+      if (readWrites.current.get(alertId) === write) readWrites.current.delete(alertId);
     }
   }
 
   async function approveNedarim(payment: NedarimPayment) {
     const units = Number(nedarimUnits[payment.transaction] ?? payment.units);
     if (!Number.isSafeInteger(units) || units < 1 || units > 10_000_000) return;
-    setApprovingNedarim(payment.transaction);
-    setError("");
-    setNotice("");
-    try {
-      const response = await fetch("/api/usage-quotas", {
-        method: "PATCH",
-        headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "approve-nedarim", transaction: payment.transaction, studentId: payment.studentId,
-          expectedCents: payment.cents, units, confirm: true,
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok || !Number.isSafeInteger(result.creditedUnits) || result.creditedUnits < 1) {
-        throw new Error(result.error || "זיכוי התשלום לא הושלם.");
-      }
+    await runOperation("nedarim:" + payment.transaction, async () => {
+      const result = await runSave("המכסה עודכנה", () => writeAlert<{ creditedUnits: number }>({
+        action: "approve-nedarim", transaction: payment.transaction, studentId: payment.studentId,
+        expectedCents: payment.cents, units, confirm: true,
+      }, data => Number.isSafeInteger(data.creditedUnits) && data.creditedUnits > 0, "זיכוי התשלום לא הושלם."),
+      data => `${format.format(data.creditedUnits)} יחידות נוספו למכסה של ${payment.name}.`);
       setNedarimPayments(current => current.filter(row => row.transaction !== payment.transaction));
       setNotice(`${format.format(result.creditedUnits)} יחידות נוספו למכסה של ${payment.name}.`);
       refresh();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "זיכוי התשלום לא הושלם.");
-    } finally {
-      setApprovingNedarim("");
-    }
+    });
+  }
+
+  async function assignNedarim(payment: NedarimVerification, selectedId: string) {
+    if (!payment.canAssign || !payment.sourceRevision || !nedarimMode || !selectedId || payment.cents === null) return;
+    await runOperation("nedarim:" + payment.transaction, async () => {
+      const result = await runSave("העסקה שויכה לתלמיד", () => writeAlert<{
+        ok: boolean; pendingPayment: NedarimPayment | null; creditedUnits: number; studentName: string; creditError?: string;
+      }>({
+        action: "assign-nedarim", transaction: payment.transaction, studentId: selectedId,
+        expectedCents: payment.cents, expectedMode: nedarimMode, sourceRevision: payment.sourceRevision, confirm: true,
+      }, data => data.ok === true && Number.isSafeInteger(data.creditedUnits), "שיוך העסקה נכשל."),
+      data => data.creditError || (data.creditedUnits ? `${format.format(data.creditedUnits)} יחידות נוספו למכסה של ${data.studentName}.` : data.studentName));
+      if (!result.creditError) {
+        setNedarimVerification(current => current.filter(row => row.transaction !== payment.transaction));
+        const pending = result.pendingPayment;
+        if (pending) setNedarimPayments(current => [pending, ...current.filter(row => row.transaction !== pending.transaction)]);
+      }
+      refresh();
+      if (result.creditError) setError(`העסקה שויכה ל${result.studentName}. הזיכוי ממתין. ${result.creditError}`);
+      else if (result.creditedUnits) setNotice(`${format.format(result.creditedUnits)} יחידות נוספו למכסה של ${result.studentName}.`);
+      else setNotice(`העסקה שויכה ל${result.studentName} וממתינה לעדכון המכסה.`);
+    });
   }
 
   async function reviewPayment(payment: PaymentDeclaration, block: boolean) {
-    setError("");
-    setNotice("");
-    setHandlingPayment(payment.id);
-    try {
-      const response = await fetch("/api/usage-quotas", {
-        method: "PATCH",
-        headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "review-payment", id: payment.id, block }),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.resolved) throw new Error(result.error || "עדכון ההתראה נכשל.");
+    await runOperation("payment:" + payment.id, async () => {
+      const result = await runSave(block ? "שליחת סריקות והגהות נחסמה לתלמיד." : "ההצהרה סומנה כנבדקה.", () =>
+        writeAlert<{ resolved?: string }>({ action: "review-payment", id: payment.id, block },
+          data => Boolean(data.resolved), "עדכון ההתראה נכשל."));
       setNotice(result.resolved === "blocked" ? "שליחת סריקות והגהות נחסמה לתלמיד." : "ההצהרה סומנה כנבדקה.");
-      setPayments((current) => current?.filter((entry) => entry.id !== payment.id) ?? null);
+      setPayments(current => current?.filter(entry => entry.id !== payment.id) ?? null);
       refresh();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "עדכון ההתראה נכשל.");
-    } finally {
-      setHandlingPayment("");
-    }
+    });
   }
 
   async function setBlock(student: RegisteredStudent, blocked: boolean, alertId?: string) {
     const success = blocked ? "שליחת סריקות והגהות נחסמה לתלמיד." : "חסימת השליחה הוסרה.";
     const failure = blocked ? "חסימת התלמיד נכשלה." : "ביטול החסימה נכשל.";
-    setUpdatingBlock(true);
-    setError("");
-    setNotice("");
-    try {
+    await runOperation("student:" + student.id, async () => {
       await runSave(success, async () => {
         const result = await updateRegisteredStudent(pin, station, student, { ...student, blocked });
         if (!result.success) throw new Error(result.error || failure);
       });
-      setStudents((current) => current.map((row) => row.id === student.id ? { ...row, blocked } : row));
+      setStudents(current => current.map(row => row.id === student.id ? { ...row, blocked } : row));
       setNotice(success);
-      if (alertId) await markAlertRead(alertId, true);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : failure);
-    } finally {
-      setUpdatingBlock(false);
-    }
+      if (alertId) void markAlertRead(alertId, true);
+    });
   }
 
   async function link(row: Unlinked) {
-    setError("");
-    setNotice("");
-    try {
-      const result = await runSave("השיוך לתלמיד נשמר", async () => {
-        const response = await fetch("/api/usage-quotas", {
-          method: "PATCH",
-          headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "link-student", sourceName: row.name, month: row.month, studentId }),
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "שמירת השיוך נכשלה.");
-        return result as { synced: boolean };
-      });
+    await runOperation("unlinked:" + alertKey(row), async () => {
+      const result = await runSave("השיוך לתלמיד נשמר", () => writeAlert<{ synced: boolean }>({
+        action: "link-student", sourceName: row.name, month: row.month, studentId,
+      }, data => typeof data.synced === "boolean", "שמירת השיוך נכשלה."));
       setNotice(result.synced ? "השיוך נשמר והדוח עודכן." : "השיוך נשמר. הדוח יתעדכן בסנכרון הבא.");
       setAlerts(current => current && ({ ...current, unlinked: current.unlinked.filter(item => alertKey(item) !== alertKey(row)) }));
-      setVersion(current => current + 1);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "שמירת השיוך נכשלה.");
-    }
+      refresh();
+    });
   }
 
   const studentsById = new Map(students.map((student) => [student.id, student]));
-  const busy = updatingBlock || Boolean(handlingPayment || markingRead);
   const unit = "יחידות";
   const amount = (value: number) => format.format(value / CHARACTERS_PER_UNIT);
   const term = query.trim().toLowerCase();
@@ -272,65 +279,85 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   }
 
   const items: AlertRow[] = [
-    ...nedarimVerification.map(payment => ({
-      ...payment, key: payment.alertId || "verification:" + payment.transaction, kind: "verification",
-      title: "עסקה טעונת אימות", name: payment.name || payment.payerName,
-      body: <>{verificationDetails(payment)}
-        <button type="button" className={buttonClass} onClick={() => setQuotaQuery(studentsById.has(payment.studentId) ? payment.studentId : "")}>
-          עדכון מכסה לבחור
-        </button>
-      </>,
-    })),
-    ...nedarimPayments.map(payment => ({
-      ...payment, key: payment.alertId || "nedarim:" + payment.transaction, kind: "nedarim",
-      title: "תשלום נדרים ממתין לאישור",
-      body: <form className="space-y-3" onSubmit={event => { event.preventDefault(); if (!approvingNedarim && !markingRead) void approveNedarim(payment); }}>
-        <p>{shekels.format(payment.cents / 100)} · {format.format(payment.units)} יחידות לפי ₪1.80 ליחידה</p>
-        <label className="block">יחידות להוספה
-          <input type="number" min="1" max="10000000" step="1" required dir="ltr" className={inputClass}
-            disabled={Boolean(approvingNedarim)} value={nedarimUnits[payment.transaction] ?? String(payment.units)}
-            onChange={event => setNedarimUnits(current => ({ ...current, [payment.transaction]: event.target.value }))} />
-        </label>
-        <button type="submit" className={buttonClass} disabled={Boolean(approvingNedarim || markingRead)}>אשר והוסף למכסה</button>
-      </form>,
-    })),
+    ...nedarimVerification.map(payment => {
+      const formId = `assign-nedarim-${payment.transaction}`;
+      const selectedId = payment.assigned ? payment.studentId : studentId;
+      return {
+        ...payment, key: payment.alertId || "verification:" + payment.transaction, kind: "verification",
+        title: "עסקה טעונת אימות", name: payment.name || payment.payerName, operationKey: "nedarim:" + payment.transaction,
+        body: <>{verificationDetails(payment)}
+          {payment.canAssign && nedarimMode && <form id={formId} className="space-y-2"
+            onSubmit={event => { event.preventDefault(); void assignNedarim(payment, selectedId); }}>
+            {payment.assigned ? <p>העסקה שויכה ל{payment.name || payment.studentId}.</p> : <>
+              <input aria-label="חיפוש תלמיד לשיוך העסקה" placeholder="חיפוש לפי שם או תעודת זהות" className={inputClass}
+                value={query} onChange={event => { setQuery(event.target.value); setStudentId(""); }} />
+              <select aria-label="תלמיד לשיוך העסקה" className={inputClass} required value={studentId}
+                onChange={event => setStudentId(event.target.value)}>
+                <option value="">בחר תלמיד</option>
+                {matches.map(({ id, fullName }, index) => <option key={id + ":" + index} value={id}>{fullName} · {id}</option>)}
+              </select>
+            </>}
+          </form>}
+        </>,
+        actions: payment.canAssign && nedarimMode && <button type="submit" form={formId} className={buttonClass} disabled={!selectedId}>
+          {payment.assigned ? "נסה לעדכן את המכסה" : nedarimMode === "אוטומטי" ? "שייך ועדכן מכסה" : "שייך עסקה לתלמיד"}
+        </button>,
+      };
+    }),
+    ...nedarimPayments.map(payment => {
+      const formId = `update-nedarim-${payment.transaction}`;
+      return {
+        ...payment, key: payment.alertId || "nedarim:" + payment.transaction, kind: "nedarim",
+        title: "תשלום נדרים ממתין לאישור", operationKey: "nedarim:" + payment.transaction,
+        body: <form id={formId} className="space-y-3" onSubmit={event => { event.preventDefault(); void approveNedarim(payment); }}>
+          <p>{shekels.format(payment.cents / 100)} · {format.format(payment.units)} יחידות לפי ₪1.80 ליחידה</p>
+          <label className="block">יחידות להוספה
+            <input type="number" min="1" max="10000000" step="1" required dir="ltr" className={inputClass}
+              value={nedarimUnits[payment.transaction] ?? String(payment.units)}
+              onChange={event => setNedarimUnits(current => ({ ...current, [payment.transaction]: event.target.value }))} />
+          </label>
+        </form>,
+        actions: <button type="submit" form={formId} className={buttonClass}>עדכן מכסה</button>,
+      };
+    }),
     ...(payments ?? []).map(payment => ({
       ...payment, key: payment.alertId || "payment:" + payment.id, kind: "payment", title: "הצהרה על רכישת יחידות",
-      body: <><p>התלמיד הצהיר על רכישת יחידות בנדרים פלוס.</p>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={buttonClass} disabled={busy} onClick={() => void reviewPayment(payment, false)}>סמן כנבדק</button>
-          <button type="button" className={buttonClass} disabled={busy} onClick={() => {
-            const student = studentsById.get(payment.studentId);
-            if (student?.blocked) void setBlock(student, false, payment.alertId);
-            else void reviewPayment(payment, true);
-          }}>{studentsById.get(payment.studentId)?.blocked ? "בטל חסימה" : "חסום שליחה"}</button>
-        </div></>,
+      operationKey: "payment:" + payment.id,
+      body: <p>התלמיד הצהיר על רכישת יחידות בנדרים פלוס.</p>,
+      actions: <>
+        <button type="button" className={buttonClass} onClick={() => void reviewPayment(payment, false)}>סמן כנבדק</button>
+        <button type="button" className={buttonClass} onClick={() => {
+          const student = studentsById.get(payment.studentId);
+          if (student?.blocked) void setBlock(student, false, payment.alertId);
+          else void reviewPayment(payment, true);
+        }}>{studentsById.get(payment.studentId)?.blocked ? "בטל חסימה" : "חסום שליחה"}</button>
+      </>,
     })),
     ...(alerts?.overages ?? []).map(row => {
       const student = studentsById.get(row.id);
       return { ...row, key: row.alertId || "quota:" + row.id, kind: "quota", title: "חריגה מהמכסה",
-        name: student?.fullName || row.name, studentId: row.id,
-        body: <><p>{alerts?.monthLabel} · נוצלו {amount(row.used)} מתוך {amount(row.limit)} {unit}</p>
-          <button type="button" className={buttonClass} disabled={busy || !student}
-            onClick={() => student && void setBlock(student, !student.blocked, row.alertId)}>
-            {student?.blocked ? "בטל חסימה" : "חסום שליחה"}</button></> };
+        name: student?.fullName || row.name, studentId: row.id, operationKey: "student:" + row.id,
+        body: <p>{alerts?.monthLabel} · נוצלו {amount(row.used)} מתוך {amount(row.limit)} {unit}</p>,
+        actions: <button type="button" className={buttonClass} disabled={!student}
+          onClick={() => student && void setBlock(student, !student.blocked, row.alertId)}>
+          {student?.blocked ? "בטל חסימה" : "חסום שליחה"}</button> };
     }),
     ...(alerts?.unlinked ?? []).map(row => ({
       ...row, key: row.alertId || "unlinked:" + alertKey(row), kind: "unlinked",
-      title: "שימוש שטרם שויך", studentId: "",
+      title: "שימוש שטרם שויך", studentId: "", operationKey: "unlinked:" + alertKey(row),
       body: <><p>{row.monthLabel} · {amount(row.used)} {unit}</p>
         {row.duplicate ? <p>כפילות בדוח המקור</p> : (
-          <form className="grid gap-2" onSubmit={event => { event.preventDefault(); if (studentId) void link(row); }}>
+          <form id="link-unassigned-usage" className="grid gap-2" onSubmit={event => { event.preventDefault(); if (studentId) void link(row); }}>
             <input aria-label="חיפוש תלמיד לשיוך" placeholder="חיפוש לפי שם או תעודת זהות" className={inputClass}
               value={query} onChange={event => { setQuery(event.target.value); setStudentId(""); }} />
             <select aria-label="תלמיד לשיוך" className={inputClass} required value={studentId} onChange={event => setStudentId(event.target.value)}>
               <option value="">בחר תלמיד</option>
               {matches.map(({ id, fullName }, index) => <option key={id + ":" + index} value={id}>{fullName} · {id}</option>)}
             </select>
-            <button type="submit" className={buttonClass} disabled={!studentId}>שמור שיוך</button>
           </form>
         )}
       </>,
+      actions: !row.duplicate && <button type="submit" form="link-unassigned-usage" className={buttonClass} disabled={!studentId}>שמור שיוך</button>,
     })),
   ];
   const activeIds = new Set(items.flatMap(item => item.alertId ? [item.alertId] : []));
@@ -342,8 +369,6 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
     items.push({ ...item, key: item.alertId, kind, body: <>
       <p>{item.status} · {item.monthLabel}</p>
       {kind === "verification" && details && verificationDetails(details)}
-      {kind === "verification" && !station && <button type="button" className={buttonClass}
-        onClick={() => setQuotaQuery(studentsById.has(item.studentId) ? item.studentId : "")}>עדכון מכסה לבחור</button>}
       {kind === "nedarim" && details && typeof details.cents === "number" && <p>{shekels.format(details.cents / 100)} · {details.units} יחידות</p>}
       {item.units && <p>נוצלו {item.units} יחידות{typeof details?.limit === "number" ? " מתוך " + amount(details.limit) : ""}</p>}
     </> });
@@ -368,8 +393,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
     setOpened(current => current === row.key ? null : row.key);
     setQuery("");
     setStudentId("");
-    setQuotaQuery(null);
-    if (opened !== row.key && isUnread(row) && row.alertId && !markingRead) void markAlertRead(row.alertId);
+    if (opened !== row.key && isUnread(row) && row.alertId) void markAlertRead(row.alertId);
   }
 
   return <SectionCard title="התראות" icon={<Bell className="size-5" aria-hidden="true" />}
@@ -403,7 +427,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
     {(alerts || payments) && !visible.length && <p>אין התראות מתאימות.</p>}
     <ul className="divide-y divide-[#c6a778]/50 overflow-hidden rounded-xl border border-[#c6a778]/70">
       {visible.map(row => <li key={row.key} className={isUnread(row) ? "bg-white text-[#46331c]" : "bg-[#c6a778]/10"}>
-        <button type="button" aria-expanded={opened === row.key} disabled={Boolean(markingRead)} onClick={() => open(row)}
+        <button type="button" aria-expanded={opened === row.key} onClick={() => open(row)}
           className="grid w-full gap-x-4 gap-y-1 px-3 py-3 text-start sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem]">
           <span className="truncate font-bold">{row.title}</span>
           <span className="truncate">{row.name || "ללא שם"}</span>
@@ -414,10 +438,10 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
             {new Date(row.at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}
           </time>}
           {row.body}
-          {quotaQuery !== null && <QuotaStudentEditor pin={pin} station={station} initialQuery={quotaQuery}
-            basis={alerts?.usageBasis ?? "credits"} monthLabel={alerts?.monthLabel ?? ""} />}
-          <div className="flex flex-wrap gap-2">
-            {row.alertId && <button type="button" className={buttonClass} disabled={Boolean(markingRead)} onClick={() => {
+          {row.operationKey && pendingOperations.includes(row.operationKey) && <p role="status" className="text-sm">העדכון מתבצע ברקע…</p>}
+          <div className="flex flex-nowrap gap-2 overflow-x-auto whitespace-nowrap [&>button]:shrink-0">
+            {row.actions}
+            {row.alertId && <button type="button" className={buttonClass} onClick={() => {
               if (row.alertId) void markAlertRead(row.alertId, false, !isUnread(row));
             }}>{isUnread(row) ? "סמן כנקראה" : "סמן כלא נקראה"}</button>}
             <button type="button" className={buttonClass} onClick={() => setOpened(null)}><X className="inline size-4" /> סגור</button>
