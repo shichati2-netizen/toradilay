@@ -1,3 +1,4 @@
+import { quotaScript } from "@/lib/server/usage-quotas";
 import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settings";
 import {
   addStudentToHandwritingMapping,
@@ -100,10 +101,23 @@ async function resolveFolderResult(
   return { needsAssociation: false, studentName: fullName, folderId: folder.id, files };
 }
 
+async function reportedCounts(studentId: string, folderId: string | undefined, files: TranscriptionDriveFile[]) {
+  if (!files.length) return Response.json({ counts: [] });
+  try {
+    const report = await quotaScript<{ counts?: Array<{ id: string; count: number; source: "activity" | "hi-sichosi" }> }>(
+      "transcription-file-counts", { studentId, folderId, files: files.map(({ id, name }) => ({ id, name })) },
+    );
+    return Response.json({ counts: report?.counts ?? [] });
+  } catch {
+    return Response.json({ counts: [] });
+  }
+}
+
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
     const studentId = cleanStudentId(url.searchParams.get("studentId"));
+    const wantsCounts = url.searchParams.get("reportedCounts") === "1";
     const access = await getFolderSettings(studentId);
     if (!access.ok) return access.response;
 
@@ -123,6 +137,7 @@ export async function GET(req: Request) {
 
     if (access.config.localHandwritingSearchEnabled && fullName) {
       const files = searchLocalHandwritingFolder(access.config.localHandwritingSearchPath, fullName);
+      if (wantsCounts) return reportedCounts(studentId, undefined, files);
       return Response.json({
         needsAssociation: false,
         studentName: fullName,
@@ -132,6 +147,7 @@ export async function GET(req: Request) {
     }
 
     if (!fullName) {
+      if (wantsCounts) return Response.json({ counts: [] });
       return Response.json({
         needsAssociation: !access.config.studentLoginRestricted,
         folderMissing: access.config.studentLoginRestricted,
@@ -142,6 +158,7 @@ export async function GET(req: Request) {
     }
 
     const result = await resolveFolderResult(fullName, access.config.transcriptionHandwritingRootFolderId);
+    if (wantsCounts) return reportedCounts(studentId, result.folderId, result.files ?? []);
     return Response.json(result);
   } catch (error) {
     if (isGoogleSheetsQuotaError(error)) return Response.json({ needsAssociation: false, quotaExceeded: true }, { status: 503 });

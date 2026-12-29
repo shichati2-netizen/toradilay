@@ -13,7 +13,8 @@ export function isHandwritingPdf(file: TranscriptionDriveFile): boolean {
 
 function describeVersion(name: string) {
   const stem = name.normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
-    .replace(/\.(?:docx?|pdf)$/i, "").trim();
+    .replace(/\.(?:docx?|pdf)$/i, "").trim()
+    .replace(/\s*[-‐‑‒–—־]+\s*(?:כתבי\s+דעת\s*[-‐‑‒–—־]+\s*)?דעת\s+אהרן\s+\[?ישיב\s*[הת]\]?(?=\s*(?:\(\d+\))?$)/u, "").trim();
   const numbered = "(?:[\\s_#-]*\\d+)?";
   const proofreadSheet = "דף[\\s_-]+הגהה" + numbered;
   const corrected = "דף[\\s_-]+מוגה(?:ה)?[\\s,_-]+גי?רס[אה]" + numbered;
@@ -88,7 +89,7 @@ export function groupHandwritingDocuments(files: TranscriptionDriveFile[], { inc
         return [{
           key: key + ":" + file.id,
           ambiguous: true,
-          title: `${file.name} · ${index + 1}`,
+          title: `${version.title} · ${index + 1}`,
           activeFile: file,
           activeVersion: version.kind,
           wordFile: word,

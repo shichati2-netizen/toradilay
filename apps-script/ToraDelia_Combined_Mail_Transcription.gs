@@ -769,6 +769,7 @@ function doPost(e) {
   if (body?.action === 'monthly-report-visit' && typeof kdRecordMonthlyReportVisit_ === 'function') {
     return kdRecordMonthlyReportVisit_(body);
   }
+  if (body?.action === 'transcription-file-counts') return kdTranscriptionFileCounts_(body);
   if (body?.action === 'hi-sichosi-config') return configureHiSichosiMail_(body);
   if (body?.action === 'hi-sichosi-scan-submit') return handleTranscriptionSend_(body, false, true);
   if (body && body.action === 'scan-submit') {
@@ -2221,12 +2222,8 @@ const HI_SICHOSI_HANDLER = 'pollHiSichosiScanReplies';
 const HI_SICHOSI_POLL_DUE = 'TD_HI_SICHOSI_POLL_DUE';
 const HI_SICHOSI_CHECK_MS = 120000;
 const HI_SICHOSI_WINDOW_MS = 600000;
-const HI_SICHOSI_NOTE_WINDOW_MS = 48 * 60 * 60000;
+const HI_SICHOSI_RESULT_WINDOW_MS = 48 * 60 * 60000;
 const HI_SICHOSI_LATE_CHECK_MS = 15 * 60000;
-
-function hiSichosiWindowMs_(configuration) {
-  return configuration.showReplyNotes === true ? HI_SICHOSI_NOTE_WINDOW_MS : HI_SICHOSI_WINDOW_MS;
-}
 
 function normalizeHiSichosiEmail_(value) {
   const email = normalizeEmail_(value);
@@ -2290,7 +2287,7 @@ function scheduleHiSichosiPoll_(delay, firedTriggerId) {
 }
 
 function rememberHiSichosiScan_(props, requestId, studentId, folderId, monitorFrom, sentAt) {
-  const duration = hiSichosiWindowMs_(hiSichosiMailConfig_(props));
+  const duration = HI_SICHOSI_RESULT_WINDOW_MS;
   if (!Number.isFinite(sentAt) || Date.now() - sentAt >= duration) return;
   const key = HI_SICHOSI_SCAN + requestId;
   if (!props.getProperty(key)) props.setProperty(key, JSON.stringify({ studentId, folderId, sentAt, monitorFrom }));
@@ -2318,7 +2315,7 @@ function hiSichosiReplyTitle_(name, studentId) {
       '|\\[' + studentId + '\\]|\\(' + studentId + '\\))$';
     title = title.replace(new RegExp(idSuffix), '');
   }
-  const institutionSuffix = '(?:^|' + separator + ')כתבי\\s+דעת' + separator +
+  const institutionSuffix = '(?:^|' + separator + ')(?:כתבי\\s+דעת' + separator + ')?' +
     '(?:ישיבת\\s+דעת\\s+אהרן|דעת\\s+אהרן(?:\\s+\\[?ישיב\\s*[הת]\\]?)?)$';
   return title.replace(new RegExp(institutionSuffix), '').trim() || 'תמלול';
 }
@@ -2329,13 +2326,14 @@ function hiSichosiReplyFileSlot_(folder, base, extension, marker) {
     const files = folder.getFilesByName(name);
     if (!files.hasNext()) return { name: name };
     while (files.hasNext()) {
-      if (files.next().getDescription() === marker) return { saved: true };
+      const existing = files.next();
+      if (String(existing.getDescription() || '').split('\n')[0] === marker) return { existing };
     }
     name = base + ' (' + suffix + ')' + extension;
   }
 }
 
-function saveHiSichosiReplyFile_(folder, attachment, messageId, index, studentId) {
+function saveHiSichosiReplyFile_(folder, attachment, messageId, index, studentId, characters) {
   const wanted = String(attachment.getName() || '').trim().replace(/[\r\n\\/:*?"<>|\x00-\x1f]/g, '_');
   const extension = wanted.match(/\.(?:docx?|pdf)$/i)?.[0];
   if (!extension || !/^[A-Za-z0-9_-]+$/.test(messageId)) return;
@@ -2344,13 +2342,120 @@ function saveHiSichosiReplyFile_(folder, attachment, messageId, index, studentId
   const originalTitle = wanted.slice(0, -extension.length);
   const title = hiSichosiReplyTitle_(originalTitle, studentId);
   const slot = hiSichosiReplyFileSlot_(folder, title, extension, marker);
-  if (slot.saved) return;
+  const description = marker + (Number.isSafeInteger(characters) && characters >= 0 ? '\ncharacters:' + characters : '');
   // A poll already running during a deployment may have saved the old name.
-  if (title !== originalTitle && hiSichosiReplyFileSlot_(folder, originalTitle, extension, marker).saved) return;
+  const previous = slot.existing || (title !== originalTitle && hiSichosiReplyFileSlot_(folder, originalTitle, extension, marker).existing);
+  if (previous) {
+    if (description !== marker && previous.getDescription() === marker) previous.setDescription(description);
+    return;
+  }
   const temporary = folder.getFilesByName(tempName);
   const file = temporary.hasNext() ? temporary.next() : folder.createFile(attachment.copyBlob().setName(tempName));
-  file.setDescription(marker);
+  file.setDescription(description);
   file.setName(slot.name);
+}
+
+function hiSichosiCharactersFromMail_(text) {
+  const plain = String(text || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  const match = plain.match(/(?:מספר התווים(?: שפוענחו)?|תווים שפוענחו)\s*:\s*(\d[\d,]*)/i) ||
+    plain.match(/ירדו מהיתרה\s*:\s*(\d[\d,]*)\s+תווים/i);
+  const count = match ? Number(match[1].replace(/,/g, '')) : NaN;
+  return Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+
+function kdTranscriptionFileCounts_(body) {
+  try {
+    if (!isAuthorizedTranscriptionToken_(body.token) || !/^\d{9}$/.test(body.studentId || '') ||
+        !Array.isArray(body.files)) throw new Error('פרטי בקשת ספירת התווים אינם תקינים.');
+    const props = PropertiesService.getScriptProperties();
+    const master = kdQuotaMaster_(props);
+    const charges = master.getSheetByName(KD_PROVIDER_CHARGES);
+    const journal = master.getSheetByName(KD_ACCOUNTS_JOURNAL);
+    const links = new Map();
+    if (journal && journal.getLastRow() > 1 && kdHasScanJournalColumns_(journal)) {
+      for (const row of journal.getRange(2, 1, journal.getLastRow() - 1, 10).getValues()) {
+        if (String(row[3]) === body.studentId && row[8] && row[9]) links.set(String(row[9]), row[8]);
+      }
+    }
+    const indexed = new Map();
+    if (charges && charges.getLastRow() > 1 && charges.getRange(1, 10).getDisplayValue() === 'תווים') {
+      const rows = charges.getRange(2, 1, charges.getLastRow() - 1, 10).getValues();
+      for (const [id, , kind, studentId, detail, , , , , count] of rows) {
+        if (kdQuotaMappingId_(studentId) !== body.studentId) continue;
+        if ((kind !== 'provider-charge' && kind !== 'provider-action') || !Number.isSafeInteger(count) || count < 0) continue;
+        const [action, original] = String(detail).split(' · ');
+        if (!/ת[יי]*מלול|הגה/.test(action)) continue;
+        const aliases = new Set([kdScanJournalFilename_(original), /הגה/.test(action) ? '' : kdScanJournalFilename_(links.get(String(id)))]);
+        for (const name of aliases) {
+          if (!name || /^\d{9}(?:-\d+)?$/.test(name)) continue;
+          const candidates = indexed.get(name) || [];
+          candidates.push(count);
+          indexed.set(name, candidates);
+        }
+      }
+    }
+    const files = body.files.filter(file => file && typeof file.id === 'string' && typeof file.name === 'string');
+    const wanted = new Set(files.map(file => file.id));
+    const byFile = new Map();
+    if (/^[A-Za-z0-9_-]{10,200}$/.test(body.folderId || '')) {
+      try {
+        const config = hiSichosiMailConfig_(props);
+        const mailCounts = new Map();
+        let pageToken;
+        do {
+          const result = Drive.Files.list({
+            q: "'" + body.folderId + "' in parents and trashed = false",
+            fields: 'nextPageToken,files(id,description)', pageSize: 1000, pageToken,
+            includeItemsFromAllDrives: true, supportsAllDrives: true,
+          });
+          for (const file of result.files || []) {
+            if (!wanted.has(file.id)) continue;
+            const marker = /^kitvei-hi-sichosi:([A-Za-z0-9_-]+):\d+(?:\ncharacters:(\d+))?$/.exec(file.description || '');
+            if (!marker) continue;
+            const [, messageId, storedCount] = marker;
+            if (!mailCounts.has(messageId) && storedCount === undefined && mailCounts.size < 12 && config.email) {
+              let count = null;
+              try {
+                const message = GmailApp.getMessageById(messageId);
+                if (extractEmailAddress_(message.getFrom()) === config.email) {
+                  const plain = message.getPlainBody();
+                  const subjectId = hiSichosiSubjectId_(message.getSubject());
+                  const bodyId = hiSichosiBodyStudentId_(plain);
+                  if (bodyId !== null && (!subjectId || !bodyId || subjectId === bodyId) &&
+                      (subjectId || bodyId) === body.studentId) count = hiSichosiCharactersFromMail_(plain);
+                }
+              } catch (error) {
+                console.error('Hi Sichosi count could not be read.', error.name || 'Error');
+              }
+              mailCounts.set(messageId, count);
+            }
+            const count = storedCount === undefined ? mailCounts.get(messageId) : Number(storedCount);
+            byFile.set(file.id, Number.isSafeInteger(count) ? { count, source: 'hi-sichosi' } : null);
+            if (storedCount === undefined && Number.isSafeInteger(count)) {
+              try {
+                const driveFile = DriveApp.getFileById(file.id);
+                if (driveFile.getDescription() === file.description) driveFile.setDescription(file.description + '\ncharacters:' + count);
+              } catch (error) {
+                console.error('Hi Sichosi historical count could not be cached.', error.name || 'Error');
+              }
+            }
+          }
+          pageToken = result.nextPageToken;
+        } while (pageToken);
+      } catch (error) {
+        console.error('Drive transcription metadata could not be read.', error.name || 'Error');
+      }
+    }
+    const counts = files.flatMap(file => {
+      if (byFile.has(file.id)) return byFile.get(file.id) ? [{ id: file.id, ...byFile.get(file.id) }] : [];
+      const name = kdScanJournalFilename_(file.name);
+      const aliases = indexed.get(name) || indexed.get(name.replace(/\s*[-–—־:(]+\s*תמלול[\s_-]+ראשוני\)?$/i, ''));
+      return aliases?.length === 1 ? [{ id: file.id, count: aliases[0], source: 'activity' }] : [];
+    });
+    return transcriptionJsonOutput_({ ok: true, metric: 'characters', counts });
+  } catch (error) {
+    return transcriptionJsonOutput_({ ok: false, error: error.message });
+  }
 }
 
 function hiSichosiReplyNote_(text) {
@@ -2418,7 +2523,7 @@ function pollHiSichosiScanReplies(event) {
     if (!windows.length) return;
     const start = Math.min(...windows.map(row => row.monitorFrom ?? row.sentAt));
     const notesEnabled = configuration.showReplyNotes === true;
-    const duration = hiSichosiWindowMs_(configuration);
+    const duration = HI_SICHOSI_RESULT_WINDOW_MS;
     const query = 'from:' + configuration.email + (notesEnabled ? '' : ' has:attachment') + ' after:' + Math.floor(start / 1000);
     const folders = new Map();
     const seen = new Set();
@@ -2428,7 +2533,7 @@ function pollHiSichosiScanReplies(event) {
         if (seen.has(messageId) || extractEmailAddress_(message.getFrom()) !== configuration.email) continue;
         const subject = message.getSubject();
         const subjectId = hiSichosiSubjectId_(subject);
-        const text = notesEnabled ? message.getPlainBody() : '';
+        const text = message.getPlainBody();
         const bodyId = hiSichosiBodyStudentId_(text);
         if (bodyId === null || (!subjectId && /\d{9}/.test(subject)) || (subjectId && bodyId && subjectId !== bodyId)) continue;
         const studentId = subjectId || bodyId;
@@ -2441,7 +2546,7 @@ function pollHiSichosiScanReplies(event) {
           if (attachments.length) {
             if (!folders.has(folderId)) folders.set(folderId, DriveApp.getFolderById(folderId));
             attachments.forEach((attachment, index) =>
-              saveHiSichosiReplyFile_(folders.get(folderId), attachment, messageId, index, studentId));
+              saveHiSichosiReplyFile_(folders.get(folderId), attachment, messageId, index, studentId, hiSichosiCharactersFromMail_(text)));
           }
           if (notesEnabled && (attachments.some(item => /\.(?:docx?|pdf)$/i.test(item.getName())) ||
               /(?:פענוח כתב היד הושלם|יתרת התווים נגמרה|לא פוענח)/.test(subject + '\n' + text))) {
@@ -2457,7 +2562,7 @@ function pollHiSichosiScanReplies(event) {
     try {
       const now = Date.now();
       const configuration = hiSichosiMailConfig_(props);
-      const duration = hiSichosiWindowMs_(configuration);
+      const duration = HI_SICHOSI_RESULT_WINDOW_MS;
       const remaining = windows.filter(row => row.sentAt + duration > now);
       windows.filter(row => row.sentAt + duration <= now).forEach(row => props.deleteProperty(row.key));
       if (remaining.length && configuration.enabled) {

@@ -50,6 +50,9 @@ assert.equal(box.hiSichosiReplyTitle_("כתב יד מספר 7 – " + title + " 
 assert.equal(box.hiSichosiReplyTitle_(title + " - " + studentId, studentId), title);
 assert.equal(box.hiSichosiReplyTitle_(title + " - 987654321", studentId), title + " - 987654321");
 assert.equal(box.hiSichosiReplyTitle_(studentId, studentId), "תמלול");
+assert.equal(box.hiSichosiReplyTitle_("כתב יד מספר 7 - " + title + " - דעת אהרן [ישיבה]", studentId), title);
+assert.equal(box.hiSichosiCharactersFromMail_("ירדו מהיתרה: 5,000 תווים."), 5000);
+assert.equal(box.hiSichosiCharactersFromMail_("נשארו 100 תווים"), null);
 assert.equal(box.hiSichosiReplyTitle_("כתב יד מספר 17", studentId), "כתב יד מספר 17");
 
 const driveFiles = [];
@@ -101,7 +104,7 @@ assert.equal(triggers.length, 1);
 assert.equal(triggers[0].delay, 120000);
 function incoming(id, from, subject, time) {
   return { getId: () => id, getFrom: () => from, getSubject: () => subject,
-    getDate: () => new MockDate(time), getAttachments: () => [{}] };
+    getDate: () => new MockDate(time), getPlainBody: () => "", getAttachments: () => [{}] };
 }
 now += 120000;
 messages = [
@@ -121,7 +124,8 @@ messages = [incoming("later", "provider@example.test", "012345679", now)];
 box.pollHiSichosiScanReplies({ triggerUid: triggers[0].getUniqueId() });
 assert.deepEqual(writes.at(-1), ["folder2", "later"]);
 assert.equal(triggers.length, 1);
-now = first + 15 * 60000;
+now = first + 49 * 60 * 60000;
+messages = [];
 box.pollHiSichosiScanReplies({ triggerUid: triggers[0].getUniqueId() });
 assert.equal(triggers.length, 0);
 assert.equal(atom.has("TD_HI_SICHOSI_WINDOW:two"), false);
@@ -175,6 +179,26 @@ messages = [];
 box.pollHiSichosiScanReplies({ triggerUid: triggers[0].getUniqueId() });
 assert.equal(triggers.length, 0);
 assert.equal(configure(false).ok, true);
+
+const reportRows = [
+  ["job1", "", "provider-charge", studentId, "תמלול · מסמך א.pdf", 3, 2, "", "", 2048],
+  ["job2", "", "provider-charge", "987654321", "תמלול · מסמך א.pdf", 1, 1, "", "", 999],
+  ["job3", "", "provider-charge", studentId, "תמלול · כפול.docx", 1, 1, "", "", 100],
+  ["job4", "", "provider-charge", studentId, "תמלול · כפול.docx", 2, 1, "", "", 200],
+];
+box.kdQuotaMaster_ = () => ({ getSheetByName: name => name === "חיובי ספק לפי עבודה" ? {
+  getLastRow: () => 5,
+  getRange: row => row === 1 ? { getDisplayValue: () => "תווים" } : { getValues: () => reportRows },
+} : null });
+box.Drive = { Files: { list: () => ({ files: [{ id: "hi", description: "kitvei-hi-sichosi:msg1:0\ncharacters:5000" }] }) } };
+const fileCounts = box.kdTranscriptionFileCounts_({ token: "secret", studentId, folderId: "test-folder123", files: [
+  { id: "regular", name: "מסמך א - תמלול ראשוני.docx" }, { id: "duplicate", name: "כפול.docx" },
+  { id: "hi", name: "מסמך א.docx" }, { id: "missing", name: "חסר.docx" },
+] });
+assert.deepEqual(JSON.parse(JSON.stringify(fileCounts.counts)), [
+  { id: "regular", count: 2048, source: "activity" },
+  { id: "hi", count: 5000, source: "hi-sichosi" },
+]);
 
 const scan = { row: 2, at: new Date(first).toISOString(), studentId: "012345678", name: "עבודה", proofread: false };
 const charge = { id: "provider:example:1", credits: 15840, timestamp: new Date(first + 120000).toISOString(),
