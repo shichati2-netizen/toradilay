@@ -18,6 +18,12 @@ type NedarimMode = "ידני" | "אוטומטי";
 type NedarimPayment = {
   transaction: string; at: string; studentId: string; name: string; cents: number; units: number;
 };
+type NedarimVerification = {
+  transaction: string; date: string; at: string; studentId: string; originalStudentId: string; payerName: string;
+  phone: string; email: string; receipt: string; comments: string; cents: number | null;
+  amount: string; currency: string; category: string; confirmation: string; type: string;
+  installments: string; estimatedUnits: number | null; detail: string; sourceAvailable: boolean;
+};
 const shekels = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" });
 
 type PaymentDeclaration = { id: string; studentId: string; name: string; at: string; alertId?: string; unread?: boolean };
@@ -31,6 +37,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   const [alerts, setAlerts] = useState<QuotaAlerts | null>(null);
   const [payments, setPayments] = useState<PaymentDeclaration[] | null>(null);
   const [nedarimPayments, setNedarimPayments] = useState<NedarimPayment[]>([]);
+  const [nedarimVerification, setNedarimVerification] = useState<NedarimVerification[]>([]);
   const [nedarimUnits, setNedarimUnits] = useState<Record<string, string>>({});
   const [approvingNedarim, setApprovingNedarim] = useState("");
   const [nedarimMode, setNedarimMode] = useState<NedarimMode | null>(null);
@@ -65,6 +72,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
           setPayments((data.paymentDeclarations ?? []).filter(isOpenAlert));
           if (!station) {
             setNedarimPayments(data.nedarimPayments ?? []);
+            setNedarimVerification(data.nedarimVerificationAlerts ?? []);
             setNedarimMode(data.nedarimMode ?? null);
           }
           onAlertCount(data.alertCount ?? data.count ?? 0);
@@ -315,6 +323,35 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
                     </button>
                   </div>
                 </form>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
+      {!station && nedarimVerification.length > 0 && (
+        <SectionCard title="עסקאות נדרים הטעונות אימות" icon={<Bell className="h-4 w-4 text-amber-400" />}>
+          <p className="mb-2">עסקאות שלא ניתן להתאים לתלמיד רשום. לא בוצע זיכוי; יש לברר את פרטי המשלם.</p>
+          <ul className="divide-y divide-white/10">
+            {nedarimVerification.map(payment => (
+              <li key={payment.transaction} className="space-y-2 py-3">
+                <p className="font-bold text-amber-300">עסקה טעונת אימות · <bdi>{payment.transaction}</bdi></p>
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+                  <div><dt className="inline font-semibold">תאריך העסקה: </dt><dd className="inline"><bdi>{payment.date || "לא זמין"}</bdi></dd></div>
+                  <div><dt className="inline font-semibold">שם המשלם: </dt><dd className="inline">{payment.payerName || "לא זמין"}</dd></div>
+                  <div><dt className="inline font-semibold">ת.ז.: </dt><dd className="inline"><bdi>{payment.studentId || "חסרה"}</bdi></dd></div>
+                  {payment.originalStudentId !== payment.studentId && <div><dt className="inline font-semibold">ת.ז. בעת הקליטה: </dt><dd className="inline"><bdi>{payment.originalStudentId || "חסרה"}</bdi></dd></div>}
+                  <div><dt className="inline font-semibold">טלפון: </dt><dd className="inline"><bdi>{payment.phone || "לא זמין"}</bdi></dd></div>
+                  <div><dt className="inline font-semibold">סכום: </dt><dd className="inline"><bdi>{payment.cents === null ? payment.amount || "לא זמין" : ["ILS", "1", "ש״ח"].includes(payment.currency) ? shekels.format(payment.cents / 100) : [format.format(payment.cents / 100), payment.currency || "מטבע לא ידוע"].join(" ")}</bdi></dd></div>
+                  {payment.estimatedUnits !== null && <div><dt className="inline font-semibold">יחידות לפי הסכום (טרם זוכו): </dt><dd className="inline">{format.format(payment.estimatedUnits)}</dd></div>}
+                  {payment.email && <div><dt className="inline font-semibold">מייל: </dt><dd className="inline break-all"><bdi>{payment.email}</bdi></dd></div>}
+                  {payment.confirmation && <div><dt className="inline font-semibold">מספר אישור: </dt><dd className="inline"><bdi>{payment.confirmation}</bdi></dd></div>}
+                  {payment.receipt && <div><dt className="inline font-semibold">מספר קבלה: </dt><dd className="inline"><bdi>{payment.receipt}</bdi></dd></div>}
+                  {payment.type && <div><dt className="inline font-semibold">סוג עסקה: </dt><dd className="inline">{payment.type}{payment.installments && " · " + payment.installments + " תשלומים"}</dd></div>}
+                  {payment.category && <div className="sm:col-span-2"><dt className="inline font-semibold">קטגוריה: </dt><dd className="inline">{payment.category}</dd></div>}
+                  {payment.comments && <div className="sm:col-span-2"><dt className="inline font-semibold">הערות: </dt><dd className="inline whitespace-pre-wrap break-words">{payment.comments}</dd></div>}
+                </dl>
+                <p className="text-amber-300">{payment.detail}</p>
+                {!payment.sourceAvailable && <p>פרטי המקור אינם זמינים באופן חד-משמעי; יש לבדוק ביומן נדרים.</p>}
               </li>
             ))}
           </ul>
