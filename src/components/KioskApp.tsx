@@ -212,6 +212,15 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     setPractice("review");
   }, []);
   const [scannerBusy, setScannerBusy] = useState(false);
+  const machineIntakeLocked = useRef(false);
+  const lockMachineIntake = useCallback((locked: boolean) => {
+    machineIntakeLocked.current = locked;
+    setScannerBusy(locked);
+  }, []);
+  const finishMachineIntake = useCallback((files: TranscriptionDriveFile[]) => {
+    setScannerFiles(current => [...(current ?? []), ...files]);
+    setScannerDialogOpen(false);
+  }, []);
   const [scanConfirmation, setScanConfirmation] = useState(false);
   const [scanSendingInBackground, setScanSendingInBackground] = useState(false);
   const scanSession = useRef(0);
@@ -519,7 +528,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   }, [config.scannerNewEnabled, scanBlocked, checkScanAccess]);
 
   const handleScannedPages = useCallback(async (pages: DesktopScannerPage[], requestId: string) => {
-    if (pages.length + (scannerFiles?.length ?? 0) > 200) {
+    if (pages.length + (scannerFiles ?? []).reduce((sum, file) => sum + (file.pageCount ?? 1), 0) > 200) {
       throw new Error("ניתן להוסיף עד 200 עמודים לסריקה אחת.");
     }
     const session = scanSession.current;
@@ -711,6 +720,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   }, []);
 
   const handleBack = useCallback(() => {
+    if (machineIntakeLocked.current) return;
     const wasSending = activeScanSend.current === scanSession.current;
     scanSession.current++;
     setPendingDeclaration(null);
@@ -1121,6 +1131,12 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
             preferredDeviceIds={config.scannerDeviceIds}
             displayNames={config.scannerDisplayNames}
             fastMode={config.scannerFastMode}
+            machine={config.scannerMachineEnabled && studentId ? {
+              studentId, proofread: scannerMode === "proofread",
+              pageLimit: 200 - (scannerFiles ?? []).reduce((sum, file) => sum + (file.pageCount ?? 1), 0),
+              byteLimit: 20 * 1024 * 1024 - (scannerFiles ?? []).reduce((sum, file) => sum + (file.size ?? 0), 0),
+              onLocked: lockMachineIntake, onFinish: finishMachineIntake,
+            } : undefined}
             onScanned={handleScannedPages}
             onBusyChange={setScannerBusy}
           />

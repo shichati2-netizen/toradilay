@@ -80,6 +80,8 @@ export interface KioskConfig {
   scannerNewEnabled: boolean;
   scannerProofreadEnabled: boolean;
   scannerFastMode: boolean;
+  scannerMachineEnabled: boolean;
+  scannerMachineInbox: string;
   /** רישום תלמידים חדשים לגיליון Google Sheets מתוך העמדה */
   studentLoginRestricted: boolean;
   /** מזהה גיליון Google Sheets לרישום תלמידים */
@@ -112,6 +114,7 @@ export interface TranscriptionDriveFile {
   mimeType: string;
   size?: number;
   modifiedTime?: string;
+  pageCount?: number;
 }
 
 export interface TranscriptionSettings {

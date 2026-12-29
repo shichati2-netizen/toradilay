@@ -7,13 +7,17 @@ import { SectionCard } from "./ui";
 
 export function ScannerTab({
   selectedIds, displayNames, newScanEnabled, fastMode, onFastModeChange,
-  onChange, onDisplayNamesChange, onNewScanChange,
+  onChange, onDisplayNamesChange, onNewScanChange, machineEnabled, machineInbox, onMachineEnabled, onMachineInbox,
 }: {
   selectedIds: string[];
   displayNames: Record<string, string>;
   newScanEnabled: boolean;
   fastMode: boolean;
   onFastModeChange: (enabled: boolean) => void;
+  machineEnabled: boolean;
+  machineInbox: string;
+  onMachineEnabled: (enabled: boolean) => void;
+  onMachineInbox: (path: string) => void;
   onNewScanChange: (enabled: boolean) => void;
   onChange: (ids: string[]) => void;
   onDisplayNamesChange: (names: Record<string, string>) => void;
@@ -68,6 +72,18 @@ export function ScannerTab({
             מקטין תמונות גדולות כדי לקצר את העיבוד והטעינה למסך. מומלץ להשאיר כבוי כשנדרשת חדות מרבית.
           </span>
         </label>
+        <fieldset className="space-y-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-white">
+          <legend className="px-1">סריקה מכפתור המכונה</legend>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={machineEnabled} onChange={event => onMachineEnabled(event.target.checked)} className="accent-amber-400" />
+            אפשר קליטת PDF מהמכונה
+          </label>
+          {machineEnabled && <label className="block">
+            תיקיית הקליטה המקומית
+            <input type="text" dir="ltr" maxLength={400} value={machineInbox} onChange={event => onMachineInbox(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/50 px-3 py-2" />
+          </label>}
+        </fieldset>
         <button type="button" disabled={loading} onClick={() => setRefresh((revision) => revision + 1)}
           className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm text-white disabled:opacity-50">
           <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} /> {loading ? "מאתר סורקים…" : "רענן סורקים"}

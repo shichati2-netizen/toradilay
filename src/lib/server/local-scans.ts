@@ -4,7 +4,7 @@ import type { TranscriptionDriveFile } from "@/lib/types";
 
 const uuidPattern = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 export const scanBatchIdPattern = new RegExp("^" + uuidPattern + "$");
-const localPagePattern = new RegExp("^local-scan-(" + uuidPattern + ")-([0-9]{3})-(jpg|png)$");
+const localPagePattern = new RegExp("^local-scan-(" + uuidPattern + ")-([0-9]{3})-(jpg|png|pdf)$");
 const maxPageBytes = 8 * 1024 * 1024;
 
 export function isLocalScanPage(fileId: string): boolean {
@@ -19,7 +19,13 @@ function accountDirectory(studentId: string) {
 
 type ScanPage = { mimeType: string; base64: string };
 
-export async function stageScanPages(studentId: string, requestId: string, pages: ScanPage[]): Promise<TranscriptionDriveFile[]> {
+export function stageScanPages(studentId: string, requestId: string, pages: ScanPage[]) {
+  return stageScanFiles(studentId, requestId, pages.map(page => ({
+    mimeType: page.mimeType, buffer: Buffer.from(page.base64, "base64"),
+  })));
+}
+
+export async function stageScanFiles(studentId: string, requestId: string, pages: { mimeType: string; buffer: Buffer }[]): Promise<TranscriptionDriveFile[]> {
   if (!scanBatchIdPattern.test(requestId)) throw new Error("מזהה בקשת הסריקה אינו תקין.");
   const account = accountDirectory(studentId);
   const destination = path.join(account, requestId);
@@ -28,10 +34,10 @@ export async function stageScanPages(studentId: string, requestId: string, pages
   try {
     const files: TranscriptionDriveFile[] = [];
     for (const [index, page] of pages.entries()) {
-      const extension = page.mimeType === "image/png" ? "png" : "jpg";
+      const extension = page.mimeType === "application/pdf" ? "pdf" : page.mimeType === "image/png" ? "png" : "jpg";
       const number = String(index + 1).padStart(3, "0");
       const name = number + "." + extension;
-      const buffer = Buffer.from(page.base64, "base64");
+      const buffer = page.buffer;
       await fs.writeFile(path.join(staging, name), buffer, { flag: "wx", mode: 0o600 });
       files.push({ id: "local-scan-" + requestId + "-" + number + "-" + extension, name: "סריקה-" + name, mimeType: page.mimeType, size: buffer.length });
     }
@@ -61,10 +67,10 @@ export async function readLocalScanPage(studentId: string, fileId: string): Prom
   const [, requestId, number, extension] = match;
   const filename = path.join(accountDirectory(studentId), requestId, number + "." + extension);
   const stat = await fs.stat(filename).catch(() => null);
-  if (!stat?.isFile() || stat.size < 1 || stat.size > maxPageBytes) return null;
+  if (!stat?.isFile() || stat.size < 1 || stat.size > (extension === "pdf" ? 20 * 1024 * 1024 : maxPageBytes)) return null;
   const buffer = await fs.readFile(filename).catch(() => null);
   if (!buffer) return null;
-  const mimeType = extension === "png" ? "image/png" : "image/jpeg";
+  const mimeType = extension === "pdf" ? "application/pdf" : extension === "png" ? "image/png" : "image/jpeg";
   return { file: { id: fileId, name: "סריקה-" + number + "." + extension, mimeType, size: buffer.length }, buffer };
 }
 

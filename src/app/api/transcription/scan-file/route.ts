@@ -2,6 +2,7 @@ import { getStoredConfig, isHandwritingAccessAllowed } from "@/lib/server/settin
 import { getHandwritingNameForStudent } from "@/lib/server/sheets";
 import { getOriginalFileBuffer, normalizeFolderName, scrapeFolder } from "@/lib/server/drive";
 
+import { getFeedbackStudent } from "@/lib/server/feedback-session";
 import { isLocalScanPage, readLocalScanPage } from "@/lib/server/local-scans";
 
 function scanFileResponse(name: string, mimeType: string, buffer: Buffer) {
@@ -37,6 +38,9 @@ export async function GET(req: Request) {
       return Response.json({ error: "אין הרשאה לצפות בסריקות בחשבון זה." }, { status: 403 });
     }
     if (isLocalScanPage(fileId)) {
+      if (fileId.endsWith("-pdf") && getFeedbackStudent(req)?.studentId !== studentId) {
+        return Response.json({ error: "יש להיכנס מחדש לחשבון הסריקה." }, { status: 401 });
+      }
       const page = await readLocalScanPage(studentId, fileId);
       return page
         ? scanFileResponse(page.file.name, page.file.mimeType, page.buffer)

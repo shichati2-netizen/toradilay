@@ -76,6 +76,9 @@ export async function POST(req: Request) {
     }
 
     localScan = fileIds.every(isLocalScanPage);
+    if (localScan && fileIds.some(id => id.endsWith("-pdf")) && getFeedbackStudent(req)?.studentId !== studentId) {
+      return rejectSubmission("יש להיכנס מחדש לחשבון הסריקה.", 401);
+    }
     if (!localScan && fileIds.some(isLocalScanPage)) {
       return rejectSubmission("יש לבחור עמודים מאותו מקור סריקה.", 400);
     }

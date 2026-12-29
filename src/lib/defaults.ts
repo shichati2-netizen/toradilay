@@ -67,6 +67,8 @@ export const DEFAULT_CONFIG: KioskConfig = {
   scannerNewEnabled: true,
   scannerProofreadEnabled: true,
   scannerFastMode: false,
+  scannerMachineEnabled: false,
+  scannerMachineInbox: "C:\\KitveiDaat\\Incoming",
   studentLoginRestricted: false,
   spreadsheetId: DEFAULT_SPREADSHEET_ID,
   personalCodeSpreadsheetId: DEFAULT_PERSONAL_CODE_SPREADSHEET_ID,
@@ -355,6 +357,8 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     scannerNewEnabled: bool(r.scannerNewEnabled, d.scannerNewEnabled),
     scannerProofreadEnabled: bool(r.scannerProofreadEnabled, d.scannerProofreadEnabled),
     scannerFastMode: bool(r.scannerFastMode, d.scannerFastMode),
+    scannerMachineEnabled: bool(r.scannerMachineEnabled, d.scannerMachineEnabled),
+    scannerMachineInbox: str(r.scannerMachineInbox, d.scannerMachineInbox, 400),
     studentLoginRestricted: bool(r.studentLoginRestricted, d.studentLoginRestricted),
     spreadsheetId: extractGoogleId(str(r.spreadsheetId, d.spreadsheetId, 200)).replace(
       /[^A-Za-z0-9_-]/g,

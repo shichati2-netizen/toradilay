@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, ScanLine, X } from "lucide-react";
-import type { KioskConfig } from "@/lib/types";
+import { MachineScanIntake } from "./MachineScanIntake";
+import type { KioskConfig, TranscriptionDriveFile } from "@/lib/types";
 import type { DesktopScannerPage } from "@/lib/client/api";
 
 const MIN_SCAN_SCALE = 50;
@@ -58,6 +59,7 @@ export function ScannerHardwareDialog({
   displayNames,
   fastMode,
   practiceScan,
+  machine,
   onClose,
   onScanned,
   onBusyChange,
@@ -67,13 +69,20 @@ export function ScannerHardwareDialog({
   displayNames: Record<string, string>;
   fastMode: boolean;
   practiceScan?: (duplex: boolean) => Promise<DesktopScannerPage[]>;
+  machine?: { studentId: string; proofread: boolean; pageLimit: number; byteLimit: number; onLocked: (locked: boolean) => void; onFinish: (files: TranscriptionDriveFile[]) => void };
   onClose: () => void;
   onScanned: (pages: DesktopScannerPage[], requestId: string) => Promise<void>;
   onBusyChange: (busy: boolean) => void;
 }) {
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [detectedDevices, setDetectedDevices] = useState<ScannerDevice[]>([]);
-  const [source, setSource] = useState<ScanSource>("feeder");
+  const [source, setSource] = useState<ScanSource | "machine">("feeder");
+  const [machineLocked, setMachineLocked] = useState(false);
+  const onMachineLocked = machine?.onLocked;
+  const setMachineActivity = useCallback((locked: boolean) => {
+    setMachineLocked(locked);
+    onMachineLocked?.(locked);
+  }, [onMachineLocked]);
   const [duplex, setDuplex] = useState(false);
   const [scale, setScale] = useState(DEFAULT_SCAN_SCALE);
   const [loadingDevices, setLoadingDevices] = useState(true);
@@ -125,7 +134,7 @@ export function ScannerHardwareDialog({
     : "");
 
   const startScan = async (compatibilityMode = false) => {
-    if (!deviceId || scanning) return;
+    if (source === "machine" || !deviceId || scanning) return;
     setScanning(true);
     onBusyChange(true);
     setError("");
@@ -164,10 +173,10 @@ export function ScannerHardwareDialog({
       <section dir="rtl" className="max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
         <header className="flex items-center justify-between border-b border-white/10 p-5">
           <div><h2 className="text-xl font-black text-white">{title}</h2><p className="mt-1 text-sm text-slate-400">{practiceScan ? "תרגול עם דפי דוגמה · הסורק אינו מופעל" : "בחר את אפשרויות הסריקה"}</p></div>
-          <button type="button" onClick={onClose} disabled={scanning} aria-label="סגירה" className="rounded-xl p-2 text-slate-300 hover:bg-white/10 disabled:opacity-40"><X className="h-5 w-5" /></button>
+          <button type="button" onClick={onClose} disabled={scanning || machineLocked} aria-label="סגירה" className="rounded-xl p-2 text-slate-300 hover:bg-white/10 disabled:opacity-40"><X className="h-5 w-5" /></button>
         </header>
         <div className="space-y-5 p-5">
-          {scannerChoices.length > 1 && (
+          {source !== "machine" && scannerChoices.length > 1 && (
             <label className="block text-sm font-bold text-white">
               סורק
               <select value={deviceId} disabled={loadingDevices || scanning || batch !== null}
@@ -185,13 +194,13 @@ export function ScannerHardwareDialog({
               </select>
             </label>
           )}
-          {scannerChoices.length === 1 && (
+          {source !== "machine" && scannerChoices.length === 1 && (
             <p className="text-sm text-slate-300">סורק <span className="font-bold text-white">{scannerChoices[0].name}</span></p>
           )}
-          <fieldset disabled={scanning || batch !== null} className="space-y-2">
+          <fieldset disabled={scanning || machineLocked || batch !== null} className="space-y-2">
             <legend className="mb-2 text-sm font-bold text-white">מקור הסריקה</legend>
             <div className="grid grid-cols-2 gap-2">
-              {([["feeder", "מזין מסמכים"], ["flatbed", "משטח סריקה"]] as const).map(([value, label]) => (
+              {([["feeder", "מזין מסמכים"], ["flatbed", "משטח סריקה"], ["machine", "כפתור המכונה"]] as const).filter(([value]) => value !== "machine" || machine).map(([value, label]) => (
                 <label key={value} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm font-bold text-white">
                   <input type="radio" name="scan-source" value={value} checked={source === value} onChange={() => {
                     setSource(value);
@@ -204,6 +213,11 @@ export function ScannerHardwareDialog({
               ))}
             </div>
           </fieldset>
+          {source === "machine" && machine ? (
+            <MachineScanIntake studentId={machine.studentId} proofread={machine.proofread}
+              pageLimit={machine.pageLimit} byteLimit={machine.byteLimit}
+              onLocked={setMachineActivity} onFinish={machine.onFinish} onClose={onClose} />
+          ) : <>
           {source === "feeder" && <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] p-4 text-sm font-bold text-white">
             <span>סריקה דו־צדדית</span>
             <input type="checkbox" checked={duplex} onChange={(event) => {
@@ -246,14 +260,15 @@ export function ScannerHardwareDialog({
                 className="btn btn-navy px-3 py-2">נסה במצב תאימות</button>
             </div>
           )}
+          </>}
         </div>
-        <footer className="flex justify-end gap-3 border-t border-white/10 p-5">
+        {source !== "machine" && <footer className="flex justify-end gap-3 border-t border-white/10 p-5">
           <button type="button" onClick={onClose} disabled={scanning} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white disabled:opacity-40">ביטול</button>
           <button type="button" onClick={() => void startScan()} disabled={!deviceId || loadingDevices || scanning} className="flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-black text-slate-950 disabled:opacity-40">
             {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
             {scanning ? (batch ? "שומר בעמדה…" : "סורק…") : batch ? "נסה לשמור שוב" : "התחל סריקה"}
           </button>
-        </footer>
+        </footer>}
       </section>
     </div>,
     document.body,

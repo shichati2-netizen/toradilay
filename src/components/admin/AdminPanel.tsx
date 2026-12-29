@@ -448,6 +448,10 @@ export function AdminPanel({
                         displayNames={draft.scannerDisplayNames}
                         newScanEnabled={draft.scannerNewEnabled}
                         fastMode={draft.scannerFastMode}
+                        machineEnabled={draft.scannerMachineEnabled}
+                        machineInbox={draft.scannerMachineInbox}
+                        onMachineEnabled={(scannerMachineEnabled) => update({ scannerMachineEnabled })}
+                        onMachineInbox={(scannerMachineInbox) => update({ scannerMachineInbox })}
                         onFastModeChange={(scannerFastMode) => update({ scannerFastMode })}
                         onNewScanChange={(scannerNewEnabled) => update({ scannerNewEnabled })}
                         onChange={(scannerDeviceIds) => update({ scannerDeviceIds })}
