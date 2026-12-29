@@ -149,24 +149,9 @@ const KD_SCAN_OVERAGE = 'KD_SCAN_OVERAGE:';
 const KD_SCAN_DECLARATION_CONTROL = 'ניהול הצהרות תשלום';
 const KD_SCAN_BLOCK_DETAIL = 'שליחת סריקות והגהות נחסמה לאחר בדיקת הצהרת תשלום';
 
-function kdReadScanOverage_(value) {
-  if (!value) return null;
-  try {
-    const review = JSON.parse(value);
-    if (review && typeof review === 'object' && !Array.isArray(review)) return review;
-  } catch {
-    // Leave the saved value in place so it can be reviewed.
-  }
-  console.warn('Kitvei Daat: skipped invalid payment declaration data.');
-  return null;
-}
-
 function kdScanOverageReviews_(props) {
   return Object.entries(props.getProperties()).filter(([key]) => key.startsWith(KD_SCAN_OVERAGE))
-    .flatMap(([key, value]) => {
-      const review = kdReadScanOverage_(value);
-      return review ? [{ ...review, id: key.slice(KD_SCAN_OVERAGE.length) }] : [];
-    });
+    .map(([key, value]) => Object.assign({ id: key.slice(KD_SCAN_OVERAGE.length) }, JSON.parse(value)));
 }
 
 // Sheet editors can revoke a declaration, but this operation never changes a manual block.
@@ -435,8 +420,8 @@ function kdScanOverageBlockPage_(params, save) {
 
 function kdScanQuotaMonth_(props, settings, month, studentId, usage) {
   if (!settings.enabled || settings.requireScanOverageDeclaration !== true || !usage?.balance.reached) return null;
-  const saved = kdReadScanOverage_(props.getProperty(KD_SCAN_OVERAGE + month + ':' + studentId));
-  return saved && !saved.revokedAt ? null : month;
+  const saved = props.getProperty(KD_SCAN_OVERAGE + month + ':' + studentId);
+  return saved && !JSON.parse(saved).revokedAt ? null : month;
 }
 
 function kdScanQuotaCheck_(props, studentId) {
@@ -2770,17 +2755,11 @@ function syncKitveiDaatDriveChanges() {
     const props = PropertiesService.getScriptProperties();
     const settings = kdQuotaConfig_(props);
     if (!settings.enabled || !settings.sourceId || !kdCreditMode_(settings)) return;
-    const month = kdCurrentMonth_();
-    let lastSync = [];
-    try {
-      const saved = JSON.parse(props.getProperty(KD_QUOTA_SYNC) || '[]');
-      if (Array.isArray(saved)) lastSync = saved;
-    } catch {
-      console.warn('Kitvei Daat: invalid sync checkpoint; refreshing usage from source.');
-    }
+    const lastSync = JSON.parse(props.getProperty(KD_QUOTA_SYNC) || '[]');
     const modified = DriveApp.getFileById(settings.sourceId).getLastUpdated().getTime();
-    if (lastSync[0] === settings.sourceId && lastSync[1] === modified && lastSync[4] === month) return;
+    if (lastSync[0] === settings.sourceId && lastSync[1] === modified) return;
     const master = kdQuotaMaster_(props);
+    const month = kdCurrentMonth_();
     kdSyncUsage_(props, master, settings, month, kdQuotaOverrides_(props, master, settings, month));
   } finally {
     lock.releaseLock();
