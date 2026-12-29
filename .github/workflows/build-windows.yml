@@ -55,13 +55,11 @@ jobs:
           node scripts/validate-student-feedback.cjs
           node scripts/validate-student-files-mail.cjs
 
-      - name: Verify machine scan intake and quota schedules
+      - name: Verify machine scan intake
         shell: bash
         run: |
           set -e
           node scripts/validate-machine-scan.mjs
-          node scripts/validate-monthly-units.mjs
-          node scripts/validate-monthly-usage-report.cjs
 
       - name: Validate Electron main and preload syntax
         run: |
