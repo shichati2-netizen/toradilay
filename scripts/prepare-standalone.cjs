@@ -25,8 +25,16 @@ if (fs.existsSync(aliasSource)) {
       // Windows builds may leave the alias as a junction into the build's
       // original npm directory. Copy only the matching traced package.
       relative = /^(mammoth|pdfjs-dist)-[a-f0-9]{16}$/i.exec(entry.name)?.[1];
-      if (!relative || !fs.existsSync(path.join(tracedDependencies, relative, "package.json"))) {
-        throw new Error("External package alias is outside the traced dependencies: " + entry.name);
+      if (!relative) throw new Error("Unknown external package alias: " + entry.name);
+      if (relative === "pdfjs-dist") {
+        // Next traces only the PDF.js files that the server references, so the
+        // traced directory does not necessarily contain package.json.
+        const pdfBuild = path.join(target, "node_modules", relative, "legacy", "build");
+        fs.mkdirSync(pdfBuild, { recursive: true });
+        fs.copyFileSync(path.join(root, "node_modules", relative, "legacy", "build", "pdf.mjs"), path.join(pdfBuild, "pdf.mjs"));
+      }
+      if (!fs.existsSync(path.join(target, "node_modules", relative))) {
+        throw new Error("External package was omitted from the standalone runtime: " + entry.name);
       }
     }
     const output = path.join(target, ".next", "node_modules", entry.name);
