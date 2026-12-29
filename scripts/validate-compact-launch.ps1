@@ -4,6 +4,9 @@ $env:APPDATA = Join-Path $smoke 'roaming'
 $env:LOCALAPPDATA = Join-Path $smoke 'local'
 New-Item -ItemType Directory -Force $env:APPDATA, $env:LOCALAPPDATA | Out-Null
 $exe = Join-Path $PSScriptRoot '..\dist-electron\win-unpacked\Kinyan-Daat.exe'
+if (!(Test-Path (Join-Path (Split-Path $exe) 'resources/app/standalone/public/kitvei-daat-original.png'))) {
+  throw 'The startup splash logo is missing from the physical package.'
+}
 $logs = @($env:APPDATA, [Environment]::GetFolderPath('ApplicationData')) | Select-Object -Unique |
   ForEach-Object { Join-Path $_ 'ToraDeliaKiosk\data\logs\toradelia-diagnostics.jsonl' }
 $markerTimes = @()

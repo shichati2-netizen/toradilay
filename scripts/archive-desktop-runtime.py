@@ -44,6 +44,10 @@ def archive_runtime(source: Path, destination: Path) -> dict:
         manifest["archives"][name] = {"sha256": digest, "bytes": path.stat().st_size}
         print(f"{name}: {counts[name]} entries, {path.stat().st_size:,} bytes")
     (destination / "runtime.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    splash_logo = source / "public" / "kitvei-daat-original.png"
+    if splash_logo.is_file():
+        (destination / "public").mkdir()
+        shutil.copyfile(splash_logo, destination / "public" / splash_logo.name)
     # Keep the legacy full-update manifest check valid. The actual entry point
     # is resolved by desktop-runtime.cjs before it is loaded.
     (destination / "server.js").write_text(
