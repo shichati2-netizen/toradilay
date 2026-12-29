@@ -92,6 +92,45 @@ public static class NativeDuplexScan
         }
     }
 
+    public static string[] CaptureFlatbed(string deviceId, string directory)
+    {
+        bool transferStarted = false;
+        try
+        {
+            using (var manager = new WiaDeviceManager(WiaVersion.Wia20))
+            using (var device = manager.FindDevice(deviceId))
+            {
+                var items = device.GetSubItems();
+                try
+                {
+                    foreach (var item in items)
+                    {
+                        string name = item.Name();
+                        if (!string.Equals(name, "Flatbed", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(name, "Platen", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        transferStarted = true;
+                        return DownloadPages(item, directory, 1, false);
+                    }
+                    return null;
+                }
+                finally
+                {
+                    foreach (var item in items)
+                        item.Dispose();
+                }
+            }
+        }
+        catch (Exception error)
+        {
+            // Automation can try other driver representations only before a transfer starts.
+            if (!transferStarted)
+                return null;
+            throw new InvalidOperationException("העברת תמונה ממשטח הסריקה נכשלה: " + error.Message, error);
+        }
+    }
+
     private static WiaItem FindFeeder(IEnumerable<WiaItem> items)
     {
         WiaItem matchingProperties = null;
@@ -125,9 +164,9 @@ public static class NativeDuplexScan
                     try
                     {
                         if (paths.Count >= maxPages)
-                            throw new InvalidOperationException("The feeder returned more than " + maxPages + " sides.");
+                            throw new InvalidOperationException("The scanner returned more than " + maxPages + " sides.");
                         if (source.Length <= 0 || source.Length > 512L * 1024 * 1024 - totalBytes)
-                            throw new InvalidOperationException("The feeder returned empty or oversized image data.");
+                            throw new InvalidOperationException("The scanner returned empty or oversized image data.");
 
                         string output = Path.Combine(directory, "native-" + (paths.Count + 1).ToString("D3") + ".img");
                         using (var destination = new FileStream(output, FileMode.CreateNew, FileAccess.Write))
@@ -165,7 +204,7 @@ public static class NativeDuplexScan
                 if (captureError != null)
                     throw captureError;
                 if (!completed)
-                    throw new InvalidOperationException("העברת התמונות מהמזין הופסקה.");
+                    throw new InvalidOperationException("העברת התמונות מהסורק הופסקה.");
                 if (legacy && paths.Count == pageCount)
                     throw new InvalidOperationException("מצב התאימות לא קיבל תמונות מהמזין.");
                 // WIA 1.0 feeds one image batch per transfer and signals the end with PAPER_EMPTY.

@@ -50,6 +50,7 @@ export const DEFAULT_CONFIG: KioskConfig = {
   hiSichosiOnly: false,
   hiSichosiReplyNotes: false,
   backgroundColor: "#f9ece0",
+  transparentStartupLogo: false,
   autoLogoutSeconds: 60,
   targetDriveLetter: "D",
   targetFolderName: "כתבי דעת",
@@ -323,6 +324,7 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     hiSichosiModelEnabled: r.hiSichosiOnly === true || bool(r.hiSichosiModelEnabled, d.hiSichosiModelEnabled),
     hiSichosiOnly: bool(r.hiSichosiOnly, d.hiSichosiOnly),
     hiSichosiReplyNotes: bool(r.hiSichosiReplyNotes, d.hiSichosiReplyNotes),
+    transparentStartupLogo: bool(r.transparentStartupLogo, d.transparentStartupLogo),
     backgroundColor:
       typeof r.backgroundColor === "string" && /^#[0-9a-fA-F]{6}$/.test(r.backgroundColor) && r.backgroundColor.toLowerCase() !== "#0a1530"
         ? r.backgroundColor.toLowerCase()

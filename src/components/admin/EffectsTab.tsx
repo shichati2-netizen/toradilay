@@ -20,9 +20,13 @@ function sameEffects(a: EffectsConfig, b: EffectsConfig) {
 export function EffectsTab({
   effects,
   onChange,
+  transparentStartupLogo,
+  onTransparentStartupLogoChange,
 }: {
   effects: EffectsConfig;
   onChange: (e: EffectsConfig) => void;
+  transparentStartupLogo: boolean;
+  onTransparentStartupLogoChange: (enabled: boolean) => void;
 }) {
   const set = <K extends keyof EffectsConfig>(key: K, value: EffectsConfig[K]) =>
     onChange({ ...effects, [key]: value });
@@ -37,6 +41,12 @@ export function EffectsTab({
 
   return (
     <div className="space-y-5">
+      <ToggleRow
+        title="רקע שקוף ללוגו הפתיחה"
+        description="מסיר את הרקע הבהיר סביב הלוגו בפתיחה הבאה של התוכנה."
+        checked={transparentStartupLogo}
+        onChange={onTransparentStartupLogoChange}
+      />
       {/* מתג ראשי */}
       <div
         className={`rounded-2xl border p-5 transition-colors ${

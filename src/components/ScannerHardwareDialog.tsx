@@ -28,6 +28,8 @@ function scaleAtPosition(position: number) {
   return Math.round(scale / SCAN_SCALE_STEP) * SCAN_SCALE_STEP;
 }
 
+type ScanSource = "feeder" | "flatbed";
+
 export type ScannerDevice = { id: string; name: string };
 export type PortableUpdateStatus = {
   phase: "checking" | "downloading" | "preparing";
@@ -44,7 +46,7 @@ type DesktopBridge = {
   installStationUpdate?: () => Promise<boolean>;
   onPortableUpdateStatus?: (listener: (status: PortableUpdateStatus) => void) => () => void;
   listScanners: () => Promise<{ ok: boolean; devices: ScannerDevice[]; error?: string }>;
-  scanWithScanner: (payload: { deviceId: string; duplex: boolean; scale: number; compatibilityMode?: boolean; fastMode?: boolean }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; code?: "no-paper"; error?: string }>;
+  scanWithScanner: (payload: { deviceId: string; source: ScanSource; duplex: boolean; scale: number; compatibilityMode?: boolean; fastMode?: boolean }) => Promise<{ ok: boolean; files: DesktopScannerPage[]; pageCount?: number; code?: "no-paper"; error?: string }>;
 };
 declare global {
   interface Window { toradeliaDesktop?: DesktopBridge }
@@ -71,6 +73,7 @@ export function ScannerHardwareDialog({
 }) {
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [detectedDevices, setDetectedDevices] = useState<ScannerDevice[]>([]);
+  const [source, setSource] = useState<ScanSource>("feeder");
   const [duplex, setDuplex] = useState(false);
   const [scale, setScale] = useState(DEFAULT_SCAN_SCALE);
   const [loadingDevices, setLoadingDevices] = useState(true);
@@ -131,15 +134,17 @@ export function ScannerHardwareDialog({
     try {
       let currentBatch = batch;
       if (!currentBatch) {
+        const scanDuplex = source === "feeder" && duplex;
         const result: Awaited<ReturnType<DesktopBridge["scanWithScanner"]>> | undefined = practiceScan
-          ? { ok: true, files: await practiceScan(duplex) }
-          : await window.toradeliaDesktop?.scanWithScanner({ deviceId, duplex, scale, compatibilityMode, fastMode });
+          ? { ok: true, files: await practiceScan(scanDuplex) }
+          : await window.toradeliaDesktop?.scanWithScanner({ deviceId, source, duplex: scanDuplex, scale, compatibilityMode, fastMode });
         if (result?.code === "no-paper" || (result?.ok && !result.files.length)) {
+          if (source === "flatbed") throw new Error("הסריקה מהמשטח לא החזירה עמוד.");
           setNoPaper(true);
           return;
         }
         if (!result?.ok || !result.files?.length) {
-          setShowCompatibility(Boolean(result && !result.ok && !compatibilityMode));
+          setShowCompatibility(source === "feeder" && Boolean(result && !result.ok && !compatibilityMode));
           throw new Error(result?.error || "הסריקה לא החזירה עמודים.");
         }
         currentBatch = { pages: result.files, requestId: crypto.randomUUID() };
@@ -156,7 +161,7 @@ export function ScannerHardwareDialog({
 
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-md">
-      <section dir="rtl" className="w-full max-w-xl overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
+      <section dir="rtl" className="max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
         <header className="flex items-center justify-between border-b border-white/10 p-5">
           <div><h2 className="text-xl font-black text-white">{title}</h2><p className="mt-1 text-sm text-slate-400">{practiceScan ? "תרגול עם דפי דוגמה · הסורק אינו מופעל" : "בחר את אפשרויות הסריקה"}</p></div>
           <button type="button" onClick={onClose} disabled={scanning} aria-label="סגירה" className="rounded-xl p-2 text-slate-300 hover:bg-white/10 disabled:opacity-40"><X className="h-5 w-5" /></button>
@@ -183,14 +188,30 @@ export function ScannerHardwareDialog({
           {scannerChoices.length === 1 && (
             <p className="text-sm text-slate-300">סורק <span className="font-bold text-white">{scannerChoices[0].name}</span></p>
           )}
-          <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] p-4 text-sm font-bold text-white">
+          <fieldset disabled={scanning || batch !== null} className="space-y-2">
+            <legend className="mb-2 text-sm font-bold text-white">מקור הסריקה</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {([["feeder", "מזין מסמכים"], ["flatbed", "משטח סריקה"]] as const).map(([value, label]) => (
+                <label key={value} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm font-bold text-white">
+                  <input type="radio" name="scan-source" value={value} checked={source === value} onChange={() => {
+                    setSource(value);
+                    setShowCompatibility(false);
+                    setNoPaper(false);
+                    setError("");
+                  }} className="accent-amber-400" />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {source === "feeder" && <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] p-4 text-sm font-bold text-white">
             <span>סריקה דו־צדדית</span>
             <input type="checkbox" checked={duplex} onChange={(event) => {
               setDuplex(event.target.checked);
               setShowCompatibility(false);
               setError("");
             }} disabled={scanning || batch !== null} className="h-5 w-5 accent-amber-400" />
-          </label>
+          </label>}
           <label className="scan-scale block text-sm font-bold text-white">
             קנה מידה: {scale === DEFAULT_SCAN_SCALE ? "100% — גודל מלא" : scale + "%"}
             <input type="range" min={0} max={TRACK_END} step={1} value={scalePosition(scale)}

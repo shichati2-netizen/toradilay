@@ -417,7 +417,12 @@ export function AdminPanel({
                   {/* תוכן */}
                   <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-5">
                     {!station && tab === "effects" && (
-                      <EffectsTab effects={draft.effects} onChange={(effects) => update({ effects })} />
+                      <EffectsTab
+                        effects={draft.effects}
+                        onChange={(effects) => update({ effects })}
+                        transparentStartupLogo={draft.transparentStartupLogo}
+                        onTransparentStartupLogoChange={(transparentStartupLogo) => update({ transparentStartupLogo })}
+                      />
                     )}
                     {!station && tab === "drive" && <DriveTab draft={draft} update={update} />}
                     {!station && tab === "google" && (
