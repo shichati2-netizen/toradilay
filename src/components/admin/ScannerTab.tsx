@@ -6,17 +6,15 @@ import type { ScannerDevice } from "../ScannerHardwareDialog";
 import { SectionCard } from "./ui";
 
 export function ScannerTab({
-  selectedIds, displayNames, newScanEnabled, proofreadScanEnabled, fastMode, onFastModeChange,
-  onChange, onDisplayNamesChange, onNewScanChange, onProofreadScanChange,
+  selectedIds, displayNames, newScanEnabled, fastMode, onFastModeChange,
+  onChange, onDisplayNamesChange, onNewScanChange,
 }: {
   selectedIds: string[];
   displayNames: Record<string, string>;
   newScanEnabled: boolean;
-  proofreadScanEnabled: boolean;
   fastMode: boolean;
   onFastModeChange: (enabled: boolean) => void;
   onNewScanChange: (enabled: boolean) => void;
-  onProofreadScanChange: (enabled: boolean) => void;
   onChange: (ids: string[]) => void;
   onDisplayNamesChange: (names: Record<string, string>) => void;
 }) {
@@ -58,10 +56,6 @@ export function ScannerTab({
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={newScanEnabled} onChange={(event) => onNewScanChange(event.target.checked)} className="accent-amber-400" />
             אפשר סריקה חדשה
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={proofreadScanEnabled} onChange={(event) => onProofreadScanChange(event.target.checked)} className="accent-amber-400" />
-            אפשר סריקת הגהה
           </label>
           <p className="text-xs text-slate-400">אפשרות מושבתת נשארת גלויה בתפריט הסריקה של התלמיד.</p>
         </fieldset>

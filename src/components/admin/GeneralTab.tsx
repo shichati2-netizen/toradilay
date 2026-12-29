@@ -68,22 +68,6 @@ export function GeneralTab({
           description="הצג כפתור פנייה בתיקייה. הפניות והמענים משותפים לעמדות שמחוברות לאותו גיליון ראשי."
           checked={draft.studentFeedbackEnabled}
           onChange={(studentFeedbackEnabled) => update({ studentFeedbackEnabled })} />
-        <ToggleRow title="שליחת סריקות ל„היא שיחתי”"
-          description="סריקות של תלמידים שאישרת ברשימת התלמידים יישלחו רק לכתובת „היא שיחתי” שבהגדרות התמלול."
-          checked={draft.hiSichosiModelEnabled}
-          onChange={(hiSichosiModelEnabled) => update(hiSichosiModelEnabled
-            ? { hiSichosiModelEnabled }
-            : { hiSichosiModelEnabled, hiSichosiOnly: false })} />
-        <ToggleRow title="עבודה רק עם „היא שיחתי”"
-          description="כל הסריקות החדשות של התלמידים הרשומים יישלחו להיא שיחתי. אזור האודיו וסריקת ההגהה יוסתרו."
-          checked={draft.hiSichosiOnly}
-          onChange={(hiSichosiOnly) => update(hiSichosiOnly
-            ? { hiSichosiOnly, hiSichosiModelEnabled: true }
-            : { hiSichosiOnly })} />
-        <ToggleRow title="הצגת הערות ממייל התמלול"
-          description="הצג לתלמיד הודעה כאשר „היא שיחתי” מדווחת על עמודים שלא פוענחו, יתרה שנגמרה או הערה אחרת על הפענוח."
-          checked={draft.hiSichosiReplyNotes}
-          onChange={(hiSichosiReplyNotes) => update({ hiSichosiReplyNotes })} />
       </SectionCard>
 
       <ToggleRow

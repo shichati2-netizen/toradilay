@@ -4,7 +4,7 @@ import { useBackgroundSettingsSave } from "./settings-save";
 
 import { useEffect, useState } from "react";
 import { Check, CheckCircle2, FileUp, Loader2, Mail, PenLine, PlugZap, Save, ShieldCheck, Trash2, XCircle } from "lucide-react";
-import type { TranscriptionSettings, TranscriptionSettingsInput } from "@/lib/types";
+import type { KioskConfig, TranscriptionSettings, TranscriptionSettingsInput } from "@/lib/types";
 import {
   fetchTranscriptionSettingsApi,
   saveTranscriptionSettingsApi,
@@ -12,7 +12,7 @@ import {
   saveTranscriptionHandwritingDriveAccountApi,
   testTranscriptionHandwritingDriveAccessApi,
 } from "@/lib/client/api";
-import { Field, SectionCard, inputClass } from "./ui";
+import { Field, SectionCard, ToggleRow, inputClass } from "./ui";
 
 const EMPTY: TranscriptionSettings = {
   enabled: true,
@@ -39,7 +39,12 @@ const EMPTY: TranscriptionSettings = {
   handwritingDriveAccountEmail: "",
 };
 
-export function TranscriptionTab({ pin }: { pin: string }) {
+export function TranscriptionTab({ pin, section, draft, updateKiosk }: {
+  pin: string;
+  section: "audio" | "handwriting" | "hi-sichosi";
+  draft: KioskConfig;
+  updateKiosk: (patch: Partial<KioskConfig>) => void;
+}) {
   const runSave = useBackgroundSettingsSave();
   const [settings, setSettings] = useState<TranscriptionSettings>(EMPTY);
   const [appsScriptToken, setAppsScriptToken] = useState("");
@@ -178,6 +183,7 @@ export function TranscriptionTab({ pin }: { pin: string }) {
 
   return (
     <div className="space-y-4">
+      {section === "handwriting" && <>
       <SectionCard
         title="תיקיית תמלולי כתב יד ב-Google Drive"
         icon={<PenLine className="h-4 w-4 text-rose-300" />}
@@ -315,6 +321,9 @@ export function TranscriptionTab({ pin }: { pin: string }) {
         </div>
       </SectionCard>
 
+      </>}
+
+      {section === "audio" && <>
       <SectionCard
         title="גישה לתמלול קולי"
         icon={<ShieldCheck className="h-4 w-4 text-sky-300" />}
@@ -338,8 +347,49 @@ export function TranscriptionTab({ pin }: { pin: string }) {
               rows={5} className={inputClass + " min-h-28"} dir="ltr" />
           </Field>
         )}
+          <label className="flex items-center gap-3 text-sm font-bold text-slate-100">
+            <input type="checkbox" checked={settings.phoneUploadEnabled} onChange={(event) => update({ phoneUploadEnabled: event.target.checked })} className="h-4 w-4 accent-emerald-400" />
+            אפשר העלאת קבצים לתמלול טלפוני דרך Alef Bot
+          </label>
       </SectionCard>
 
+      </>}
+
+      {section === "hi-sichosi" && <>
+        <SectionCard title="מסלול היא שיחתי" hint="את מצב העבודה והצגת ההערות שומרים באמצעות שמירת ההגדרות בתחתית חלון הניהול.">
+        <ToggleRow title="שליחת סריקות ל„היא שיחתי”"
+          description="סריקות של תלמידים שאישרת ברשימת התלמידים יישלחו רק לכתובת „היא שיחתי” שבהגדרות התמלול."
+          checked={draft.hiSichosiModelEnabled}
+          onChange={(hiSichosiModelEnabled) => updateKiosk(hiSichosiModelEnabled
+            ? { hiSichosiModelEnabled }
+            : { hiSichosiModelEnabled, hiSichosiOnly: false })} />
+        <ToggleRow title="עבודה רק עם „היא שיחתי”"
+          description="כל הסריקות החדשות של התלמידים הרשומים יישלחו להיא שיחתי. אזור האודיו וסריקת ההגהה יוסתרו."
+          checked={draft.hiSichosiOnly}
+          onChange={(hiSichosiOnly) => updateKiosk(hiSichosiOnly
+            ? { hiSichosiOnly, hiSichosiModelEnabled: true }
+            : { hiSichosiOnly })} />
+        <ToggleRow title="הצגת הערות ממייל התמלול"
+          description="הצג לתלמיד הודעה כאשר „היא שיחתי” מדווחת על עמודים שלא פוענחו, יתרה שנגמרה או הערה אחרת על הפענוח."
+          checked={draft.hiSichosiReplyNotes}
+          onChange={(hiSichosiReplyNotes) => updateKiosk({ hiSichosiReplyNotes })} />
+        </SectionCard>
+        <SectionCard title="כתובת לשליחה ולקבלת תוצאות" icon={<Mail className="h-4 w-4 text-emerald-300" />}>
+          <Field label="כתובת המייל לשליחה ולקבלת תוצאות של היא שיחתי">
+            <input type="email" value={settings.hiSichosiEmail ?? ""} onChange={(event) => update({ hiSichosiEmail: event.target.value })} className={inputClass} dir="ltr" />
+          </Field>
+          {saved && settings.hiSichosiSynced && (
+            <p role="status" className="text-xs text-emerald-300">כתובת המייל של היא שיחתי אושרה בשרת.</p>
+          )}
+          <p className="text-xs text-slate-400">החיבור ל־Apps Script ותיקיית התלמידים משותפים לשני המסלולים ומוגדרים בלשונית כתב יד. במצב למורשים בלבד, מאשרים תלמידים בלשונית רישום תלמידים.</p>
+        </SectionCard>
+      </>}
+
+      {section === "handwriting" && <>
+        <SectionCard title="סריקת הגהה">
+          <ToggleRow title="אפשר סריקת הגהה" checked={draft.scannerProofreadEnabled}
+            onChange={(scannerProofreadEnabled) => updateKiosk({ scannerProofreadEnabled })} />
+        </SectionCard>
       <SectionCard
         title="הרשאות לתמלול כתב יד"
         icon={<ShieldCheck className="h-4 w-4 text-amber-300" />}
@@ -375,24 +425,14 @@ export function TranscriptionTab({ pin }: { pin: string }) {
       </SectionCard>
 
       <SectionCard
-        title="שליחה דרך Google Apps Script"
+        title="שליחת כתב יד וחיבור משותף ל־Apps Script"
         icon={<Mail className="h-4 w-4 text-emerald-300" />}
         hint="הקבצים מועברים דרך Google Apps Script ליעד התמלול הקבוע בעמדה. אין בחירת מודול במהלך העבודה."
       >
         <div className="space-y-3">
-          <label className="flex items-center gap-3 text-sm font-bold text-slate-100">
-            <input type="checkbox" checked={settings.phoneUploadEnabled} onChange={(event) => update({ phoneUploadEnabled: event.target.checked })} className="h-4 w-4 accent-emerald-400" />
-            אפשר העלאת קבצים לתמלול טלפוני דרך Alef Bot
-          </label>
           <Field label="כתובת יעד לסריקות כתב יד">
             <input type="email" value={settings.handwritingModelOneEmail} onChange={(event) => update({ handwritingModelOneEmail: event.target.value })} placeholder="כתובת הסריקה הקיימת" className={inputClass} dir="ltr" />
           </Field>
-          <Field label="כתובת המייל לשליחה ולקבלת תוצאות של היא שיחתי">
-            <input type="email" value={settings.hiSichosiEmail ?? ""} onChange={(event) => update({ hiSichosiEmail: event.target.value })} className={inputClass} dir="ltr" />
-          </Field>
-          {saved && settings.hiSichosiSynced && (
-            <p role="status" className="text-xs text-emerald-300">כתובת המייל של היא שיחתי אושרה בשרת.</p>
-          )}
           <Field label="כתובת Web App של Google Apps Script">
             <input type="url" value={settings.appsScriptUrl} onChange={(event) => update({ appsScriptUrl: event.target.value })} placeholder="https://script.google.com/macros/s/.../exec" className={inputClass} dir="ltr" />
           </Field>
@@ -436,6 +476,8 @@ export function TranscriptionTab({ pin }: { pin: string }) {
           כתובת היעד וכתובת השולח של תוצאות התמלול נשמרות בהגדרות המקומיות הקיימות של העמדה. לא מוצגת בחירת מודול. שליחת המייל נעשית מחשבון Google שמפעיל את הסקריפט.
         </p>
       </SectionCard>
+
+      </>}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs">

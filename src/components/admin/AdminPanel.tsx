@@ -33,7 +33,7 @@ import { RegistrationTab } from "./RegistrationTab";
 import { useFx } from "@/lib/client/fx";
 import { playSound } from "@/lib/client/sound";
 import { FxButton } from "../FxButton";
-import { DriveTab } from "./DriveTab";
+import { DriveTab, HandwritingFolderSettings } from "./DriveTab";
 import { EffectsTab } from "./EffectsTab";
 import { FeedbackTab } from "./FeedbackTab";
 import { GeneralTab } from "./GeneralTab";
@@ -50,14 +50,16 @@ import { UiCopyTab } from "./UiCopyTab";
 import { SettingsSaveContext, type BackgroundSettingsSave } from "./settings-save";
 import type { ToastItem } from "../Toasts";
 
-type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts" | "ui-copy" | "accounts-journal" | "stations" | "feedback";
+type TabId = "effects" | "drive" | "google" | "registration" | "transcription" | "handwriting" | "hi-sichosi" | "scanner" | "quotas" | "general" | "stats" | "setup" | "alerts" | "ui-copy" | "accounts-journal" | "stations" | "feedback";
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "effects", label: "אפקטים ועיצוב", icon: Sparkles },
   { id: "drive", label: "כונן יעד ודיסק און קי", icon: HardDrive },
   { id: "google", label: "חשבון Google ודרייב", icon: Cloud },
   { id: "registration", label: "רישום תלמידים", icon: FileSpreadsheet },
-  { id: "transcription", label: "תמלול קולי וכתבי יד", icon: Mic },
+  { id: "transcription", label: "תמלול קולי", icon: Mic },
+  { id: "handwriting", label: "כתב יד", icon: FileSpreadsheet },
+  { id: "hi-sichosi", label: "היא שיחתי", icon: ScanLine },
   { id: "scanner", label: "סורקים", icon: ScanLine },
   { id: "quotas", label: "מכסות שימוש", icon: BarChart3 },
   { id: "accounts-journal", label: "יומן פעולות", icon: BookOpen },
@@ -73,7 +75,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
 const TAB_GROUPS: Array<{ title: string; tabs: TabId[] }> = [
   { title: "תלמידים ושירות", tabs: ["registration", "feedback", "alerts"] },
   { title: "שימוש ודוחות", tabs: ["quotas", "accounts-journal", "stats"] },
-  { title: "סריקה וקבצים", tabs: ["scanner", "transcription", "drive"] },
+  { title: "סריקה וקבצים", tabs: ["scanner", "handwriting", "hi-sichosi", "transcription", "drive"] },
   { title: "תצוגה והתנהגות", tabs: ["general", "effects", "ui-copy"] },
   { title: "חיבורים וניהול עמדות", tabs: ["google", "stations", "setup"] },
 ];
@@ -431,17 +433,18 @@ export function AdminPanel({
                     {tab === "registration" && pin && (
                       <RegistrationTab draft={draft} update={update} pin={pin} station={station} />
                     )}
-                    {!station && tab === "transcription" && pin && <TranscriptionTab pin={pin} />}
+                    {!station && tab === "handwriting" && <div className="mb-4"><HandwritingFolderSettings draft={draft} update={update} /></div>}
+                    {!station && pin && (tab === "transcription" || tab === "handwriting" || tab === "hi-sichosi") && (
+                      <TranscriptionTab pin={pin} section={tab === "transcription" ? "audio" : tab} draft={draft} updateKiosk={update} />
+                    )}
                     {!station && tab === "scanner" && (
                       <ScannerTab
                         selectedIds={draft.scannerDeviceIds}
                         displayNames={draft.scannerDisplayNames}
                         newScanEnabled={draft.scannerNewEnabled}
-                        proofreadScanEnabled={draft.scannerProofreadEnabled}
                         fastMode={draft.scannerFastMode}
                         onFastModeChange={(scannerFastMode) => update({ scannerFastMode })}
                         onNewScanChange={(scannerNewEnabled) => update({ scannerNewEnabled })}
-                        onProofreadScanChange={(scannerProofreadEnabled) => update({ scannerProofreadEnabled })}
                         onChange={(scannerDeviceIds) => update({ scannerDeviceIds })}
                         onDisplayNamesChange={(scannerDisplayNames) => update({ scannerDisplayNames })}
                       />

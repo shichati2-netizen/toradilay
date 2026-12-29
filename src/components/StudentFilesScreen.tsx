@@ -461,7 +461,7 @@ export function StudentFilesScreen({
             </FxButton>
           )}
           {activeFolder === "handwriting" && (!scanBlocked || scanPracticeMenu) && actionMenu?.kind === "scan" && (
-            <AnchoredChoices anchor={actionMenu.anchor} label="אפשרויות סריקה" onClose={closeScanMenu}>
+            <AnchoredChoices anchor={actionMenu.anchor} label="אפשרויות סריקה" onClose={closeScanMenu} single={hiSichosi}>
               <FxButton variant="navy" disabled={!newScanEnabled && !scanPracticeMenu} onClick={() => {
                 closeActionMenu();
                 if (scanPracticeMenu) onPracticeScan?.();
@@ -708,12 +708,8 @@ export function StudentFilesScreen({
                     </div>
                     <div className="mt-auto grid grid-cols-2 gap-2.5">
                       <FxButton data-tour-target="print" variant="navy" disabled={handwritingPrintingId !== null || (!regularFile && !proofreadPdf)}
-                        aria-haspopup={hiSichosi ? undefined : "dialog"} aria-expanded={hiSichosi ? undefined : Boolean(printMenu)}
+                        aria-haspopup="dialog" aria-expanded={Boolean(printMenu)}
                         onClick={(event) => {
-                          if (hiSichosi) {
-                            if (regularFile) onPrintHandwriting(regularFile, title);
-                            return;
-                          }
                           const anchor = event.currentTarget;
                           setActionMenu((current) => current?.anchor === anchor ? null : { kind: "print", anchor, documentId: group.key });
                         }} className="h-12 w-full px-2 text-[13px] leading-tight">
@@ -725,16 +721,16 @@ export function StudentFilesScreen({
                         {downloadWordFile && handwritingCopyingId === downloadWordFile.id ? <Loader2 className="keep-anim h-4 w-4 shrink-0 animate-spin" /> : <Usb className="h-4 w-4 shrink-0" />}
                         <span>{downloadWordFile && handwritingCopiedIds.has(downloadWordFile.id) ? "הועתק" : "הורדה לאונקי"}</span>
                       </FxButton>
-                      {!hiSichosi && printMenu && (
-                        <AnchoredChoices anchor={printMenu.anchor} label="אפשרויות הדפסה" onClose={closeActionMenu}>
+                      {printMenu && (
+                        <AnchoredChoices anchor={printMenu.anchor} label="אפשרויות הדפסה" onClose={closeActionMenu} single={hiSichosi}>
                           <FxButton variant="navy" disabled={!regularFile || handwritingPrintingId !== null}
                             onClick={() => { if (regularFile) { closeActionMenu(); onPrintHandwriting(regularFile, title); } }} className={choiceClass}>
                             <Printer className="h-6 w-6 text-emerald-300" /><span>הדפסה רגילה</span>
                           </FxButton>
-                          <FxButton variant="navy" disabled={!proofreadPdf || handwritingPrintingId !== null}
+                          {!hiSichosi && <FxButton variant="navy" disabled={!proofreadPdf || handwritingPrintingId !== null}
                             onClick={() => { if (proofreadPdf) { closeActionMenu(); setProofreadPrint(proofreadPdf); } }} className={choiceClass}>
                             <PenLine className="h-6 w-6 text-amber-300" /><span>גרסת הגהה</span>
-                          </FxButton>
+                          </FxButton>}
                         </AnchoredChoices>
                       )}
                     </div>
