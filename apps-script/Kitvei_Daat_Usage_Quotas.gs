@@ -36,7 +36,10 @@ const KD_MONTHLY_PACKAGE_VAT_RATE = 0.18;
 const KD_MONTHLY_PACKAGE_SHEKELS = Number((KD_MONTHLY_PACKAGE_BEFORE_VAT_SHEKELS * (1 + KD_MONTHLY_PACKAGE_VAT_RATE)).toFixed(2));
 const KD_MONTHLY_PACKAGE_CREDITS = 1500;
 const KD_REPORT_MONEY_HEADERS = ['עלות שימוש בש״ח', 'יתרה בש״ח'];
-const KD_MONEY_REPORT_SCHEMA = 2;
+const KD_MONEY_REPORT_SCHEMA = 3;
+const KD_MONTHLY_GIFT_CREDITS = 5;
+const KD_MONTHLY_CARRYOVER_MONTH = '5787-04';
+const KD_MONTHLY_CARRYOVER_CREDITS = 2.29;
 const KD_REPORT_STUDENT_BASELINES = 'KD_REPORT_STUDENT_BASELINES';
 const KD_DECLARATION_ACCOUNT_BLOCK = 'KD_DECLARATION_ACCOUNT_BLOCK_';
 const KD_CREDITS_USED_HEADER = 'קרדיטים שנוצלו';
@@ -749,7 +752,7 @@ function kdQuotaAction_(body) {
       if (body.action === 'quota-accounts-journal') {
         const month = typeof body.month === 'string' && /^5\d{3}-(0[1-9]|1[0-3])$/.test(body.month) ? body.month : '';
         const offset = Number.isSafeInteger(body.offset) && body.offset >= 0 ? body.offset : 0;
-        return transcriptionJsonOutput_(Object.assign(output, kdReadAccountsJournal_(props, master, month, offset)));
+        return transcriptionJsonOutput_(Object.assign(output, kdReadAccountsJournal_(props, master, month, offset, body.kind, body.query)));
       }
       kdQuotaShareId_(props, master, settings);
       if (body.action === 'quota-save-recipients') {
@@ -1396,11 +1399,12 @@ function kdProviderJobUsage_(jobs, reset) {
   return kdUsageRowsFromGroups_(grouped);
 }
 
-function kdReportCreditsRemaining_(provider, month, creditBudget, creditsUsed) {
-  const providerBalance = provider?.balances.get(month);
-  if (providerBalance) return providerBalance[4] / KD_MILLICREDITS_PER_CREDIT;
-  if (creditBudget === null) return '';
-  return Math.max(0, Math.round((creditBudget - creditsUsed) * 10000) / 10000);
+function kdMonthlyPurchasedUsage_(month, chargedCredits, purchasedCredits = KD_MONTHLY_PACKAGE_CREDITS) {
+  const allowance = KD_MONTHLY_GIFT_CREDITS + (month === KD_MONTHLY_CARRYOVER_MONTH ? KD_MONTHLY_CARRYOVER_CREDITS : 0);
+  const usedCredits = Math.max(0, Number((chargedCredits - allowance).toFixed(3)));
+  const remainingCredits = Math.max(0, Number((purchasedCredits - usedCredits).toFixed(3)));
+  const packageShekels = kdReportCreditMoney_(purchasedCredits);
+  return { usedCredits, remainingCredits, packageCredits: purchasedCredits, packageShekels };
 }
 
 function kdWriteDetailedProviderReport_(master, report, provider, roster) {
@@ -2060,18 +2064,16 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
     const institution = purchasedCredits === undefined
       ? Math.round(settings.institutionUnits * KD_CHARACTERS_PER_UNIT)
       : kdCreditCharacters_(Math.round(purchasedCredits * KD_MILLICREDITS_PER_CREDIT));
-    const creditsUsed = rawTotal / KD_MILLICREDITS_PER_CREDIT;
-    const financialCreditsUsed = financeRows.reduce((sum, [, used]) => sum + used, 0) / KD_MILLICREDITS_PER_CREDIT;
-    const financialCreditBudget = purchasedCredits ?? KD_MONTHLY_PACKAGE_CREDITS;
-    const creditBudget = purchasedCredits ?? (credits && institution && month === currentMonth
-      ? kdQuotaToStorage_(settings.institutionUnits, settings) : null);
-    const creditsRemaining = kdReportCreditsRemaining_(imported.detailedProvider, month, creditBudget, creditsUsed);
+    const financialUsageCredits = financeRows.reduce((sum, [, used]) => sum + used, 0) / KD_MILLICREDITS_PER_CREDIT;
+    const financial = credits ? kdMonthlyPurchasedUsage_(month, financialUsageCredits, purchasedCredits) : null;
+    const financialCells = financial ? [financial.usedCredits, financial.remainingCredits,
+      kdReportCreditMoney_(financial.usedCredits, financial.packageCredits, financial.packageShekels),
+      kdReportCreditMoney_(financial.remainingCredits, financial.packageCredits, financial.packageShekels)] : [];
     const balance = kdQuotaBalance_(total, institution, thresholds);
     summaries.push([kdMonthLabel_(month), sourceRows.length, ...(institution ? [
       ...kdQuotaReportCells_(balance, true), balance.percent / 100, ...kdQuotaReportCells_(balance, false), kdQuotaFlag_(balance)
     ] : ['', total / KD_CHARACTERS_PER_UNIT, '', '', '', '', total, '', '', '']), reached, unlinked,
-      ...(credits ? [creditsUsed, creditsRemaining, kdReportCreditMoney_(financialCreditsUsed),
-        kdReportCreditMoney_(Math.max(0, financialCreditBudget - financialCreditsUsed))] : [])]);
+      ...financialCells]);
   });
   kdArchiveQuotaHistory_(master, settings, history, report);
   kdWriteUsageReport_(master, detailName, details).getRange('A1').setNote(basis);
@@ -2092,8 +2094,11 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
   props.setProperty(KD_QUOTA_SYNC, version());
 }
 
-function kdReportCreditMoney_(credits) {
-  return Math.round(credits * KD_MONTHLY_PACKAGE_SHEKELS / KD_MONTHLY_PACKAGE_CREDITS * 100) / 100;
+function kdReportCreditMoney_(credits, packageCredits = KD_MONTHLY_PACKAGE_CREDITS, packageShekels = KD_MONTHLY_PACKAGE_SHEKELS) {
+  const value = packageCredits
+    ? credits * packageShekels / packageCredits
+    : credits * KD_MONTHLY_PACKAGE_SHEKELS / KD_MONTHLY_PACKAGE_CREDITS;
+  return Math.round(value * 100) / 100;
 }
 
 function kdQuotaOverviewRows_(label, unit, summaries, details) {
@@ -3076,7 +3081,9 @@ function kdFlushAccountsJournal_(props, master) {
   return sheet;
 }
 
-function kdReadAccountsJournal_(props, master, requestedMonth, offset) {
+function kdReadAccountsJournal_(props, master, requestedMonth, offset, kindFilter, query) {
+  const kindWanted = String(kindFilter || '').slice(0, 50);
+  const words = String(query || '').normalize('NFKC').toLowerCase().trim().slice(0, 120).split(/\s+/).filter(Boolean);
   const sheet = kdFlushAccountsJournal_(props, master);
   const months = new Set([kdCurrentMonth_()]);
   const month = requestedMonth || kdCurrentMonth_();
@@ -3112,6 +3119,11 @@ function kdReadAccountsJournal_(props, master, requestedMonth, offset) {
       summary.providerCredits += credits;
     }
     if (kind === 'provider-charge' && linked.has(String(id))) return;
+    if (kindWanted && kind !== kindWanted) return;
+    if (words.length) {
+      const searchable = [studentName, studentId, detail, id].join(' ').normalize('NFKC').toLowerCase();
+      if (!words.every(word => searchable.includes(word))) return;
+    }
     entries.push({ id: id, at: date.toISOString(), kind: kind, studentId: String(studentId), transcriptAt: transcriptAt || '',
       studentName: String(studentName || ''), detail: String(detail),
       credits: typeof credits === 'number' ? credits : null, units: typeof units === 'number' ? units : null });

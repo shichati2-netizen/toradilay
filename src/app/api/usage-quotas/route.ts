@@ -40,11 +40,14 @@ export function GET(req: Request) {
   if (params.get("view") === "accounts-journal") {
     const month = params.get("month") || "";
     const offset = Number(params.get("offset") ?? 0);
-    if ((month && !/^5\d{3}-(0[1-9]|1[0-3])$/.test(month)) ||
+    const kind = params.get("kind") || "";
+    const query = (params.get("q") || "").trim();
+    if ((kind && !/^[a-z-]{1,50}$/.test(kind)) || query.length > 120 ||
+        (month && !/^5\d{3}-(0[1-9]|1[0-3])$/.test(month)) ||
         !Number.isSafeInteger(offset) || offset < 0) {
       return Response.json({ error: "פרטי תקופת היומן אינם תקינים." }, { status: 400 });
     }
-    return adminRequest(req, "quota-accounts-journal", { month, offset });
+    return adminRequest(req, "quota-accounts-journal", { month, offset, kind, query });
   }
   if (params.get("view") === "nedarim-mode") return adminRequest(req, "quota-nedarim-mode");
   if (params.get("view") === "payment-alerts") {

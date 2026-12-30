@@ -3,9 +3,6 @@ const KD_MONTHLY_REPORT_VISITS = 'ספירת משתמשים חודשית';
 const KD_MONTHLY_REPORT_SECRET = 'KD_MONTHLY_REPORT_VISIT_SECRET';
 const KD_MONTHLY_REPORT_STARTED = 'KD_MONTHLY_REPORT_STARTED_AT';
 const KD_COMPACT_REPORT_FORM = 'KD_COMPACT_MONTHLY_REPORT_FORM_ID';
-const KD_MONTHLY_GIFT_CREDITS = 5;
-const KD_MONTHLY_CARRYOVER_MONTH = '5787-04';
-const KD_MONTHLY_CARRYOVER_CREDITS = 2.29;
 
 function prepareKitveiDaatMonthlyReport() {
   const lock = LockService.getScriptLock();
@@ -185,13 +182,13 @@ function kdMonthlyReportFromJobs_(props, master, month, jobs) {
   const knownCharacters = rows.every(row => Number.isSafeInteger(row.characters) && row.characters >= 0);
   const characters = knownCharacters ? rows.reduce((sum, row) => sum + row.characters, 0) : '';
   const chargedCredits = rows.reduce((sum, row) => sum + row.credits, 0);
-  const allowance = KD_MONTHLY_GIFT_CREDITS + (month === KD_MONTHLY_CARRYOVER_MONTH ? KD_MONTHLY_CARRYOVER_CREDITS : 0);
-  const usageCredits = Math.max(0, Number((chargedCredits - allowance).toFixed(3)));
+  const { usedCredits: usageCredits, packageShekels, packageCredits } =
+    kdMonthlyPurchasedUsage_(month, chargedCredits, kdMonthlyCreditPurchases_(master).get(month));
   const notes = [];
   if (!knownCharacters) notes.push('מספר התווים חסר בחלק מעבודות החודש.');
   return {
     layout: 'compact', monthLabel: kdMonthLabel_(month), users: visitors.size, scannedPages, characters, usageCredits,
-    packageShekels: KD_MONTHLY_PACKAGE_SHEKELS, packageCredits: KD_MONTHLY_PACKAGE_CREDITS, notes,
+    packageShekels, packageCredits, notes,
   };
 }
 
@@ -578,14 +575,14 @@ function kdCompactMonthlyReportHtml_(report, revision, logo) {
   const escape = kdQuotaHtml_;
   const number = (value, digits = 0) => value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const ltr = text => '<span dir="ltr" style="unicode-bidi:embed">' + text + '</span>';
-  const price = (credits, digits = 0) => '<strong>' + ltr('₪' + number(credits * packageShekels / packageCredits, 2)) +
+  const price = (credits, digits = 0) => '<strong>' + ltr('₪' + number(kdReportCreditMoney_(credits, packageCredits, packageShekels), 2)) +
     '</strong> <span class="credits" dir="rtl" style="unicode-bidi:embed">&rlm;(' +
     number(credits, digits) + ' קרדיטים)&rlm;</span>';
   const row = (label, value, highlight = false) => '<tr' + (highlight ? ' class="total"' : '') +
     '><th scope="row">' + label + '</th><td>' + value + '</td></tr>';
   const pages = number(scannedPages) + ' דפים';
   const averageCharacters = scannedPages && characters !== '' ? number(characters / scannedPages) + ' תווים' : '—';
-  const remaining = Math.max(0, packageCredits - usageCredits);
+  const remaining = Math.max(0, Number((packageCredits - usageCredits).toFixed(3)));
   const digits = value => Number.isInteger(value) ? 0 : Number(value.toFixed(2)) === value ? 2 : 3;
   const usage = row('מספר הבחורים שהשתמשו במערכת', number(users) + ' בחורים') +
     row('סך הדפים שנסרקו', pages) + row('ממוצע תווים לדף', averageCharacters);

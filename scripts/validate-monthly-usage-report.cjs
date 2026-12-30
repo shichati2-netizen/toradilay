@@ -70,6 +70,12 @@ assert.equal(report.scannedPages, 350);
 assert.equal(report.characters, 441000);
 assert.equal(report.usageCredits, 525);
 assert.equal(report.packageShekels, 1298);
+const screenshotUsage = box.kdMonthlyPurchasedUsage_(month, 870.83);
+assert.equal(screenshotUsage.usedCredits, 863.54);
+assert.equal(screenshotUsage.remainingCredits, 636.46);
+assert.equal(box.kdReportCreditMoney_(screenshotUsage.usedCredits), 747.25);
+assert.equal(box.kdReportCreditMoney_(screenshotUsage.remainingCredits), 550.75);
+
 const action = providerRows[2];
 action[9] = "";
 assert.equal(box.kdMonthlyReportSource_(props, master, settings, month).characters, "");

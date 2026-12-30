@@ -15,6 +15,7 @@ const actions = {
   "scan-overage-declaration": "הצהרה על רכישת יחידות",
   "scan-overage-review": "בדיקת הצהרת תשלום",
   "provider-charge": "חיוב עבודה מספק התמלול",
+  "provider-action": "פעולה בדוח התמלול",
 };
 
 type Journal = {
@@ -31,21 +32,29 @@ type Journal = {
 const pageSize = 50;
 const number = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 const date = new Intl.DateTimeFormat("he-IL", {
-  timeZone: "Asia/Jerusalem", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+  calendar: "hebrew", timeZone: "Asia/Jerusalem", day: "numeric", month: "long", year: "numeric",
+  hour: "2-digit", minute: "2-digit",
 });
+function formatDate(value: string) {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "—" : date.format(parsed);
+}
 const button = "rounded-lg border border-white/15 px-3 py-2 text-sm font-bold hover:bg-white/10 disabled:opacity-40";
 
 export function AccountsJournalTab({ pin, station }: { pin: string; station: boolean }) {
   const [result, setResult] = useState<Journal | null>(null);
   const [month, setMonth] = useState("");
   const [offset, setOffset] = useState(0);
+  const [kind, setKind] = useState("");
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
   const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ view: "accounts-journal", month, offset: String(offset) });
+    const params = new URLSearchParams({ view: "accounts-journal", month, offset: String(offset), kind, q: search });
     fetch(`/api/usage-quotas?${params}`, {
       headers: managementHeaders(pin, station), cache: "no-store", signal: controller.signal,
     }).then(async (response) => {
@@ -58,7 +67,7 @@ export function AccountsJournalTab({ pin, station }: { pin: string; station: boo
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [pin, station, month, offset, version]);
+  }, [pin, station, month, offset, version, kind, search]);
 
   function startLoading() {
     setError("");
@@ -108,7 +117,44 @@ export function AccountsJournalTab({ pin, station }: { pin: string; station: boo
         </div>
       </div>
 
-      {loading && <p role="status" className="text-sm">טוען את יומן החשבונות…</p>}
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        const value = query.trim();
+        if (value === search && offset === 0) return;
+        startLoading();
+        setSearch(value);
+        setOffset(0);
+      }}>
+        <label className="grid gap-1 text-sm">
+          סוג פעולה
+          <select className={inputClass} value={kind} onChange={(event) => {
+            startLoading();
+            setKind(event.target.value);
+            setOffset(0);
+          }}>
+            <option value="">כל הפעולות</option>
+            {Object.entries(actions).filter(([key]) => !key.startsWith("scan-overage-")).map(([value, label]) =>
+              <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className="grid grow gap-1 text-sm">
+          חיפוש ביומן
+          <input className={inputClass} type="search" value={query} maxLength={120}
+            placeholder="שם תלמיד, תעודת זהות או פירוט פעולה" onChange={(event) => setQuery(event.target.value)} />
+        </label>
+        <button className={button} type="submit">חפש</button>
+        {(kind || query || search) && <button className={button} type="button" onClick={() => {
+          if (kind || search) {
+            startLoading();
+            setOffset(0);
+          }
+          setKind("");
+          setQuery("");
+          setSearch("");
+        }}>נקה חיפוש וסינון</button>}
+      </form>
+
+      {loading && <p role="status" className="text-sm">טוען את יומן הפעולות…</p>}
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
       {result && !loading && !error && <>
         <dl className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
@@ -119,7 +165,7 @@ export function AccountsJournalTab({ pin, station }: { pin: string; station: boo
             </div>
           ))}
         </dl>
-        {!result.entries.length ? <p className="text-sm">אין פעולות מתועדות בחודש זה.</p> : (
+        {!result.entries.length ? <p className="text-sm">{kind || search ? "לא נמצאו פעולות התואמות לחיפוש ולסינון." : "אין פעולות מתועדות בחודש זה."}</p> : (
           <div className="overflow-x-auto rounded-xl border border-white/15">
             <table className="w-full min-w-[40rem] text-right text-sm">
               <thead className="bg-white/10">
@@ -131,10 +177,10 @@ export function AccountsJournalTab({ pin, station }: { pin: string; station: boo
                 {result.entries.map((entry) => (
                   <tr key={entry.id}>
                     <td className="whitespace-nowrap px-3 py-2">
-                      {date.format(new Date(entry.at))}
-                      {entry.transcriptAt && <div className="text-xs text-slate-400">תומלל ב־{date.format(new Date(entry.transcriptAt))}</div>}
+                      {formatDate(entry.at)}
+                      {entry.transcriptAt && <div className="text-xs text-slate-400">תומלל ב־{formatDate(entry.transcriptAt)}</div>}
                     </td>
-                    <td className="px-3 py-2 font-bold">{actions[entry.kind]}</td>
+                    <td className="px-3 py-2 font-bold">{actions[entry.kind] || entry.kind}</td>
                     <td className="px-3 py-2">{entry.studentName || "—"}</td>
                     <td className="px-3 py-2 tabular-nums">{entry.studentId || "—"}</td>
                     <td className="px-3 py-2">{entry.detail}</td>
