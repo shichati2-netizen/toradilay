@@ -46,6 +46,7 @@ import { TranscriptionDialog } from "./TranscriptionDialog";
 import { TorahLogo } from "./TorahLogo";
 import { Toasts, type ToastItem } from "./Toasts";
 import { AdminPanel } from "./admin/AdminPanel";
+import { PortableUpdateNotice } from "./admin/PortableUpdateCard";
 
 function ScreenFrame({
   animated,
@@ -77,8 +78,8 @@ function printProofreadInstructions() {
   return printOriginalFileFromUrl("/" + encodeURIComponent(PROOFREAD_INSTRUCTIONS_FILE), PROOFREAD_INSTRUCTIONS_FILE, "application/pdf");
 }
 
-export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }: {
-  initialConfig: KioskConfig; updateOnStartup: boolean; startupUpdateReady: boolean;
+export function KioskApp({ initialConfig, updateOnStartup, startupUpdateVersion }: {
+  initialConfig: KioskConfig; updateOnStartup: boolean; startupUpdateVersion: string | null;
 }) {
   const [config, setConfig] = useState<KioskConfig>(initialConfig);
   const [preview, setPreview] = useState<KioskConfig | null>(null);
@@ -247,7 +248,11 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
 
   // חלונות
   const [adminOpen, setAdminOpen] = useState(false);
-  const [fleetInstalling, setFleetInstalling] = useState(startupUpdateReady);
+  const [startupOffer, setStartupOffer] = useState(startupUpdateVersion);
+  const [startupInstalling, setStartupInstalling] = useState(false);
+  const startupUpdateInFlight = useRef(false);
+  const [stationInstalling, setStationInstalling] = useState(false);
+  const fleetInstalling = startupInstalling || stationInstalling;
   const [fleetProgress, setFleetProgress] = useState<number>();
   const [stationMode, setStationMode] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
@@ -1018,6 +1023,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     printingWritingInstructions || printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
 
   const canSyncStation = view === "id-entry" && isIdle && !busy && !isLoading && !registerOpen &&
+    !startupOffer && !fleetInstalling &&
     !exitOpen && !isShuttingDown && !isShutDown && !scannerDialogOpen && !scannerFiles &&
     !scanSendingInBackground && !handwritingPrintingId && !handwritingCopyingId;
   const canSyncStationRef = useRef(false);
@@ -1027,10 +1033,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
 
   useEffect(() => {
     const desktop = window.toradeliaDesktop;
-    if (!desktop?.syncStation) {
-      if (startupUpdateReady) window.queueMicrotask(() => setFleetInstalling(false));
-      return;
-    }
+    if (!desktop?.syncStation) return;
     const unsubscribe = desktop.onPortableUpdateStatus?.(({ phase, percent }) => {
       if ((phase !== "downloading" && phase !== "preparing") ||
           typeof percent !== "number" || !Number.isFinite(percent)) return;
@@ -1051,34 +1054,48 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
         if (result?.config) setConfig(result.config);
         if (result?.updateReady && (startup || canSyncStationRef.current) && activeScanSend.current === null) {
           setFleetProgress(undefined);
-          setFleetInstalling(true);
+          setStationInstalling(true);
           if (await desktop.installStationUpdate?.()) return;
         }
-        if (active) setFleetInstalling(false);
+        if (active) setStationInstalling(false);
       } catch {
-        if (active) setFleetInstalling(false);
+        if (active) setStationInstalling(false);
       }
       if (active) timer = window.setTimeout(heartbeat, 60000);
     };
-    async function start() {
-      if (startupUpdateReady) {
-        try { if (await desktop?.installStartupUpdate?.()) return; }
-        catch { /* The normal screen remains available after a startup update failure. */ }
-        if (!active) return;
-        setFleetInstalling(false);
-      }
-      await heartbeat(updateOnStartup || startupUpdateReady);
-    }
-    timer = window.setTimeout(() => void start(), updateOnStartup || startupUpdateReady ? 0 : 10000);
+    const checkStationOnStartup = updateOnStartup && !startupUpdateVersion;
+    timer = window.setTimeout(() => void heartbeat(checkStationOnStartup), checkStationOnStartup ? 0 : 10000);
     return () => {
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
       unsubscribe?.();
     };
-  }, [updateOnStartup, startupUpdateReady]);
+  }, [updateOnStartup, startupUpdateVersion]);
+
+  const installStartupUpdate = async () => {
+    if (startupUpdateInFlight.current) return;
+    startupUpdateInFlight.current = true;
+    setStartupOffer(null);
+    setFleetProgress(undefined);
+    setStartupInstalling(true);
+    try {
+      if (await window.toradeliaDesktop?.installStartupUpdate?.()) return;
+    } catch {
+      // Leave the installed version running so the user can retry from settings.
+    }
+    startupUpdateInFlight.current = false;
+    setStartupInstalling(false);
+    addToast({ type: "error", title: "העדכון לא הושלם", message: "אפשר לנסות שוב בהגדרות או בפתיחה הבאה." });
+  };
 
   return (
     <FxProvider effects={effects}>
+      {startupOffer && (
+        <PortableUpdateNotice
+          update={{ availableVersion: startupOffer, install: installStartupUpdate, dismiss: () => setStartupOffer(null) }}
+          blocked={fleetInstalling}
+        />
+      )}
       {fleetInstalling && (
         <div className="fixed inset-0 z-[100] grid place-items-center bg-black/80 p-8 text-center text-white" role="status">
           <div className="w-full max-w-md space-y-4 rounded-2xl bg-slate-950 p-6">

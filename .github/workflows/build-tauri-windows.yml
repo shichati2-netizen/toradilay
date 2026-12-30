@@ -85,18 +85,45 @@ jobs:
       - name: Test the packaged WebView2 launch
         shell: pwsh
         run: scripts/validate-tauri-launch.ps1
-      - name: Package the portable Tauri build
+      - name: Package the Tauri build and its incremental update
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $version = "1.0.${{ github.run_number }}-${{ github.run_attempt }}"
-          $original = "dist-electron/Kinyan-Daat-Windows-v$version.zip"
-          python scripts/package-portable-update.py --app dist-electron/tauri-portable --output dist-electron --version $version --full-only
-          if ($LASTEXITCODE -ne 0) { throw 'Portable Tauri packaging failed.' }
-          Rename-Item $original "Kinyan-Daat-Tauri-Windows-v$version.zip"
+          $target = [version]($version.Replace('-', '.'))
+          $releases = gh api "repos/${{ github.repository }}/releases?per_page=100"
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to list the previous Tauri releases.' }
+          $previous = $releases | ConvertFrom-Json | ForEach-Object {
+            if (!$_.draft -and !$_.prerelease -and $_.tag_name -match '^tauri-windows-v(\d+\.\d+\.\d+-\d+)$') {
+              $baseVersion = $Matches[1]
+              $number = [version]($baseVersion.Replace('-', '.'))
+              $asset = "Kinyan-Daat-Tauri-Windows-v$baseVersion.zip"
+              if ($number -lt $target -and $_.assets.name -contains $asset) {
+                [PSCustomObject]@{ Tag = $_.tag_name; Version = $baseVersion; Number = $number; Asset = $asset }
+              }
+            }
+          } | Sort-Object Number -Descending | Select-Object -First 1
+          if (!$previous) { throw 'No published Tauri ZIP is available as an update baseline.' }
+          $baseline = Join-Path $env:RUNNER_TEMP $previous.Asset
+          gh release download $previous.Tag --repo "${{ github.repository }}" --pattern $previous.Asset --output $baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to download the Tauri update baseline.' }
+          python scripts/package-portable-update.py --app dist-electron/tauri-portable --output dist-electron --version $version --previous-zip $baseline --previous-version $previous.Version --asset-prefix Kinyan-Daat-Tauri
+          if ($LASTEXITCODE -ne 0) { throw 'Tauri portable packaging failed.' }
+          $delta = "dist-electron/Kinyan-Daat-Tauri-Update-v$($previous.Version)-to-v$version.zip"
+          scripts/validate-tauri-update.ps1 -Baseline $baseline -Update $delta -Version $version
       - name: Upload the portable Tauri ZIP
         uses: actions/upload-artifact@v4
         with:
           name: Kinyan-Daat-Tauri-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
           path: dist-electron/Kinyan-Daat-Tauri-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the Tauri update ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kinyan-Daat-Tauri-Updates-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+          path: dist-electron/Kinyan-Daat-Tauri-Update-v*-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
           if-no-files-found: error
           retention-days: 30

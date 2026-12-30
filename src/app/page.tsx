@@ -7,5 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ startupUpdate?: string }> }) {
   const [config, params] = await Promise.all([getPublicConfig(), searchParams]);
-  return <KioskApp initialConfig={config} updateOnStartup={stationUpdateOnStartup()} startupUpdateReady={params.startupUpdate === "1"} />;
+  const startupUpdateVersion = typeof params.startupUpdate === "string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}-\d{1,5}$/.test(params.startupUpdate)
+    ? params.startupUpdate : null;
+  return <KioskApp initialConfig={config} updateOnStartup={stationUpdateOnStartup()} startupUpdateVersion={startupUpdateVersion} />;
 }

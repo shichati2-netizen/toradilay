@@ -127,6 +127,7 @@ const checkUpdate = target => checkPortableUpdate(version, globalThis, target, u
 async function installUpdate(targetVersion) {
   if (updating) return null;
   updating = true;
+  progress = null;
   try {
     const installed = await preparePortableUpdate({
       executable, appPath: appDirectory, version, targetVersion, launcherPid,
@@ -136,11 +137,14 @@ async function installUpdate(targetVersion) {
     if (installed) {
       stopAfterUpdate = true;
       // Wait for the response to reach the UI before handing over to the updater.
-      setTimeout(() => { try { process.kill(launcherPid); } catch {} }, 500);
+      setTimeout(() => console.log("KITVEI_RESTART"), 500);
     }
     return installed;
   } finally {
-    if (!stopAfterUpdate) updating = false;
+    if (!stopAfterUpdate) {
+      updating = false;
+      progress = null;
+    }
   }
 }
 
@@ -178,6 +182,7 @@ async function handleBridge(request, response, url) {
         redirect: "error", signal: AbortSignal.timeout(10000),
       });
       if (!auth.ok || (await auth.json()).ok !== true) return send(response, 200, { ok: false, error: "אימות קוד המנהל נכשל." });
+      if (updating) return send(response, 200, { ok: false, error: "עדכון כבר נמצא בתהליך." });
       return send(response, 200, { ok: true, version: (await installUpdate()) ?? undefined });
     }
     case "install-startup": {
@@ -275,6 +280,6 @@ async function main() {
     const update = await checkPortableUpdate(version, globalThis, undefined, AbortSignal.timeout(8000), "tauri").catch(() => null);
     startupVersion = update?.version;
   }
-  console.log("KITVEI_READY " + JSON.stringify({ origin, bridge, startupUpdate: Boolean(startupVersion) }));
+  console.log("KITVEI_READY " + JSON.stringify({ origin, bridge, startupUpdate: startupVersion ?? null }));
 }
 main().catch(error => { console.error(error.message); process.exit(1); });

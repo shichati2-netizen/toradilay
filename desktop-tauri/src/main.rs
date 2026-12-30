@@ -22,7 +22,7 @@ struct RuntimeState {
 struct Ready {
     origin: String,
     bridge: String,
-    startup_update: bool,
+    startup_update: Option<String>,
 }
 
 #[tauri::command]
@@ -60,7 +60,7 @@ fn terminate(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn start_backend() -> Result<(Ready, Child), Box<dyn Error>> {
+fn start_backend(app: AppHandle) -> Result<(Ready, Child), Box<dyn Error>> {
     let executable = std::env::current_exe()?;
     let root = executable.parent().ok_or("Missing application directory")?;
     let resources = root.join("resources");
@@ -95,6 +95,10 @@ fn start_backend() -> Result<(Ready, Child), Box<dyn Error>> {
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             if let Some(ready) = line.strip_prefix("KITVEI_READY ") {
                 let _ = send.send(Ok(ready.to_owned()));
+            } else if line == "KITVEI_RESTART" {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || handle.exit(0));
+                break;
             }
         }
     });
@@ -157,8 +161,8 @@ fn main_window(app: &AppHandle, ready: Ready, start: Instant) -> Result<(), Box<
     {
         return Err("Invalid local server address".into());
     }
-    if ready.startup_update {
-        url.set_query(Some("startupUpdate=1"));
+    if let Some(version) = &ready.startup_update {
+        url.query_pairs_mut().append_pair("startupUpdate", version);
     }
     let origin = url.origin().ascii_serialization();
     *app.state::<RuntimeState>().origin.lock().map_err(|_| "Desktop state unavailable")? = Some(origin.clone());
@@ -261,7 +265,7 @@ fn main() {
                 .build()?;
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let backend = start_backend().map_err(|error| error.to_string());
+                let backend = start_backend(handle.clone()).map_err(|error| error.to_string());
                 let ui = handle.clone();
                 let _ = handle.run_on_main_thread(move || {
                     let result = backend.and_then(|(ready, child)| {

@@ -39,18 +39,18 @@ def get_installed_files(app, version):
     return installed_files
 
 
-def package_full(installed_files, output, version):
+def package_full(installed_files, output, version, asset_prefix):
     output.mkdir(parents=True, exist_ok=True)
-    full_path = output / f"Kinyan-Daat-Windows-v{version}.zip"
+    full_path = output / f"{asset_prefix}-Windows-v{version}.zip"
     with ZipFile(full_path, "x", compression=ZIP_DEFLATED) as full:
         for name, file in installed_files.items():
             full.write(file, name)
     print(f"{full_path.name}: {len(installed_files)} files, {full_path.stat().st_size} bytes")
 
 
-def package_update(previous_zip, installed_files, output, previous_version, version):
+def package_update(previous_zip, installed_files, output, previous_version, version, asset_prefix):
     output.mkdir(parents=True, exist_ok=True)
-    delta_path = output / f"Kinyan-Daat-Update-v{previous_version}-to-v{version}.zip"
+    delta_path = output / f"{asset_prefix}-Update-v{previous_version}-to-v{version}.zip"
 
     with ZipFile(previous_zip) as previous:
         previous_files = {
@@ -91,6 +91,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--previous-version")
     parser.add_argument("--version", required=True)
+    parser.add_argument("--asset-prefix", choices=("Kinyan-Daat", "Kinyan-Daat-Tauri"), default="Kinyan-Daat")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--delta-only", action="store_true")
     mode.add_argument("--full-only", action="store_true")
@@ -103,6 +104,6 @@ if __name__ == "__main__":
 
     installed_files = get_installed_files(args.app, args.version)
     if not args.full_only:
-        package_update(args.previous_zip, installed_files, args.output, args.previous_version, args.version)
+        package_update(args.previous_zip, installed_files, args.output, args.previous_version, args.version, args.asset_prefix)
     if not args.delta_only:
-        package_full(installed_files, args.output, args.version)
+        package_full(installed_files, args.output, args.version, args.asset_prefix)
