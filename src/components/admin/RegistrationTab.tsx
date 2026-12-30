@@ -9,6 +9,8 @@ import { QuotaStudentDialog } from "./QuotaStudentEditor";
 import { useBackgroundSettingsSave } from "./settings-save";
 import { Field, SectionCard, ToggleRow, inputClass } from "./ui";
 
+const studentAction = "rounded-lg border border-white/20 bg-white/5 px-4 py-2 font-bold hover:bg-white/10";
+
 const studentFilters = [
   { field: "hiSichosiAllowed", label: "היא שיחתי", yes: "מאושרים", no: "ללא הרשאה" },
   { field: "blocked", label: "שליחת סריקות והגהות", yes: "חסומים", no: "מורשים לשלוח" },
@@ -196,7 +198,7 @@ export function RegistrationTab({
         {students && (hasFilters || search) && (
           <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
             <p role="status" className="text-slate-300">{visibleStudents.length} מתוך {students.length} תלמידים</p>
-            <button type="button" className="font-bold text-sky-200 hover:underline"
+            <button type="button" className={studentAction}
               onClick={() => { setQuery(""); setFilters({}); }}>נקה חיפוש וסינון</button>
           </div>
         )}
@@ -206,27 +208,27 @@ export function RegistrationTab({
         {message && <p role="status" className="mb-3 text-sm text-emerald-200">{message}</p>}
         {students && (
           <div className="overflow-x-auto rounded-xl border border-white/10">
-            <table className="w-full min-w-[28rem] text-right text-xs leading-tight">
+            <table className="w-full min-w-[28rem] text-right text-sm leading-normal">
               <thead className="bg-white/[0.07] text-gold-200">
                 <tr>{["שם מלא", "תעודת זהות", "שליחת סריקות והגהות", "היא שיחתי", "תיקיית כתב יד"].map((label) =>
-                  <th scope="col" key={label} className="px-2 py-1.5"
+                  <th scope="col" key={label} className="px-3 py-2.5"
                     title={label === "תיקיית כתב יד" ? "האם נמצאה במערכת תיקיית כתב יד המשויכת לתלמיד" : undefined}>{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-white/10 text-slate-100">
                 {visibleStudents.map((student, index) => (
-                  <tr key={student.id + ":" + index} className="cursor-pointer even:bg-white/[0.025] hover:bg-white/10"
+                  <tr key={student.id + ":" + index} className="cursor-pointer even:bg-white/5 hover:bg-white/10"
                     onClick={() => { setActiveStudent(student); setEditing(null); setDeleting(null); setError(""); setMessage(""); }}>
-                    <td className="px-2 py-1.5 font-medium">
+                    <td className="px-3 py-2.5 font-medium">
                       <button type="button" className="text-start font-inherit" aria-label={"פתח את פרטי " + student.fullName}>
                         {student.fullName || "חסר שם"}
                       </button>
                     </td>
-                    <td className="px-2 py-1.5"><bdi className="font-mono">{student.id}</bdi></td>
-                    <td className="px-2 py-1.5">
+                    <td className="px-3 py-2.5"><bdi className="font-mono">{student.id}</bdi></td>
+                    <td className="px-3 py-2.5">
                       <span className={student.blocked ? "text-red-300" : "text-emerald-300"}>{student.blocked ? "השליחה חסומה" : "מותרת"}</span>
                     </td>
-                    <td className="px-2 py-1.5">{student.hiSichosiAllowed ? "מאושר" : "ללא הרשאה"}</td>
-                    <td className="px-2 py-1.5">
+                    <td className="px-3 py-2.5">{student.hiSichosiAllowed ? "מאושר" : "ללא הרשאה"}</td>
+                    <td className="px-3 py-2.5">
                       {student.handwritingFolderLinked === undefined ? "טרם אומת" : student.handwritingFolderLinked ? "משויך" : "ללא תיקייה"}
                     </td>
                   </tr>
@@ -239,20 +241,20 @@ export function RegistrationTab({
           </div>
         )}
         {activeStudent && !quotaStudent && (
-          <ScanModal title={activeStudent.fullName || "פרטי תלמיד"} onClose={() => setActiveStudent(null)}>
+          <ScanModal title={activeStudent.fullName || "פרטי תלמיד"} wide onClose={() => setActiveStudent(null)}>
             <p className="mt-3"><bdi>{activeStudent.id}</bdi></p>
             {error && <p role="alert" className="text-red-200">{error}</p>}
             {message && <p role="status" className="text-emerald-200">{message}</p>}
             <div className="mt-3 flex flex-wrap gap-3 text-sm">
-              <button type="button" className="font-bold text-sky-200 hover:underline"
+              <button type="button" className={studentAction}
                 onClick={() => setQuotaStudent(activeStudent.id)}>עדכון מכסה</button>
-              <button type="button" className="font-bold text-sky-200 hover:underline"
+              <button type="button" className={studentAction}
                 onClick={() => { setEditing({ previous: activeStudent, student: activeStudent }); setDeleting(null); }}>עריכה</button>
-              <button type="button" className="font-bold text-amber-200 hover:underline"
+              <button type="button" className={studentAction + " text-amber-200"}
                 onClick={() => void updateStudent(activeStudent, { ...activeStudent, blocked: !activeStudent.blocked })}>
                 {activeStudent.blocked ? "בטל חסימה" : "חסום שליחה"}
               </button>
-              <button type="button" className="font-bold text-red-200 hover:underline"
+              <button type="button" className={studentAction + " text-red-200"}
                 onClick={() => { setDeleting(activeStudent); setEditing(null); }}>מחיקה</button>
             </div>
         {deleting && (
@@ -294,7 +296,7 @@ export function RegistrationTab({
         )}
           </ScanModal>
         )}
-        {quotaStudent && <QuotaStudentDialog pin={pin} station={station} query={quotaStudent} onClose={() => setQuotaStudent(null)} />}
+        {quotaStudent && <QuotaStudentDialog pin={pin} station={station} query={quotaStudent} fallbackQuery={activeStudent?.fullName} onClose={() => setQuotaStudent(null)} />}
       </SectionCard>
     </div>
   );

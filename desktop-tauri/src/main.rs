@@ -60,6 +60,19 @@ fn terminate(child: &mut Child) {
     let _ = child.wait();
 }
 
+fn startup_error_text(error: &str) -> String {
+    let prefix = "KITVEI_STARTUP_ERROR ";
+    let detail = error.strip_prefix(prefix).unwrap_or(error);
+    let note = std::env::var_os("LOCALAPPDATA").and_then(|directory| {
+        let log_dir = std::path::PathBuf::from(directory).join("KitveiDaat");
+        std::fs::create_dir_all(&log_dir).ok()?;
+        let log = log_dir.join("tauri-startup-error.txt");
+        std::fs::write(&log, detail).ok()?;
+        Some(format!("\n\nפרטי ההפעלה נשמרו כאן:\n{}", log.display()))
+    }).unwrap_or_default();
+    format!("חלון כתבי דעת לא נפתח. אפשר להעתיק את ההודעה באמצעות Ctrl+C.\n\n{detail}{note}")
+}
+
 fn start_backend(app: AppHandle) -> Result<(Ready, Child), Box<dyn Error>> {
     let executable = std::env::current_exe()?;
     let root = executable.parent().ok_or("Missing application directory")?;
@@ -108,7 +121,10 @@ fn start_backend(app: AppHandle) -> Result<(Ready, Child), Box<dyn Error>> {
     let result = loop {
         match receive.recv_timeout(Duration::from_millis(500)) {
             Ok(Ok(line)) => break serde_json::from_str::<Ready>(&line).map_err(|error| error.to_string()),
-            Ok(Err(message)) => last_error = message,
+            Ok(Err(message)) => {
+                if message.starts_with("KITVEI_STARTUP_ERROR ") { break Err(message); }
+                last_error = message;
+            },
             Err(mpsc::RecvTimeoutError::Disconnected) => break Err(last_error),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if start.elapsed() >= timeout || child.try_wait()?.is_some() {
@@ -275,7 +291,7 @@ fn main() {
                     if let Err(error) = result {
                         if let Some(splash) = ui.get_webview_window("splash") { let _ = splash.hide(); }
                         let exit = ui.clone();
-                        ui.dialog().message(error).title("שגיאה בהפעלת כתבי דעת").show(move |_| exit.exit(1));
+                        ui.dialog().message(startup_error_text(&error)).title("שגיאה בהפעלת כתבי דעת").show(move |_| exit.exit(1));
                     }
                 });
             });

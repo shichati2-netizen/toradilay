@@ -5,7 +5,7 @@ import { Bell, X } from "lucide-react";
 import type { RegisteredStudent } from "@/lib/types";
 import { CHARACTERS_PER_UNIT, type QuotaAlerts } from "@/lib/usage-quotas";
 import { fetchRegisteredStudents, managementHeaders, updateRegisteredStudent } from "@/lib/client/api";
-import { QuotaStudentDialog } from "./QuotaStudentEditor";
+import { ScanModal } from "../ScanModal";
 import { useBackgroundSettingsSave } from "./settings-save";
 import { SectionCard, inputClass } from "./ui";
 
@@ -55,7 +55,8 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   const [kind, setKind] = useState("");
   const [order, setOrder] = useState("unread");
   const [search, setSearch] = useState("");
-  const [quotaQuery, setQuotaQuery] = useState<{ query: string; fallback: string } | null>(null);
+  const [approval, setApproval] = useState<NedarimPayment | null>(null);
+  const [chooseAnother, setChooseAnother] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
   const [readOverrides, setReadOverrides] = useState<Record<string, boolean>>({});
   const [students, setStudents] = useState<RegisteredStudent[]>([]);
@@ -176,17 +177,18 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
     }
   }
 
-  async function approveNedarim(payment: NedarimPayment) {
+  async function approveNedarim(payment: NedarimPayment, targetStudentId: string) {
     const units = Number(nedarimUnits[payment.transaction] ?? payment.units);
-    if (!Number.isSafeInteger(units) || units < 1 || units > 10_000_000) return;
+    if (!/^\d{9}$/.test(targetStudentId) || !Number.isSafeInteger(units) || units < 1 || units > 10_000_000) return;
     await runOperation("nedarim:" + payment.transaction, async () => {
-      const result = await runSave("המכסה עודכנה", () => writeAlert<{ creditedUnits: number }>({
+      const result = await runSave("המכסה עודכנה", () => writeAlert<{ creditedUnits: number; studentName?: string }>({
         action: "approve-nedarim", transaction: payment.transaction, studentId: payment.studentId,
-        expectedCents: payment.cents, units, confirm: true,
+        expectedCents: payment.cents, units, targetStudentId, confirm: true,
       }, data => Number.isSafeInteger(data.creditedUnits) && data.creditedUnits > 0, "זיכוי התשלום לא הושלם."),
-      data => `${format.format(data.creditedUnits)} יחידות נוספו למכסה של ${payment.name}.`);
+      data => `${format.format(data.creditedUnits)} יחידות נוספו למכסה של ${data.studentName || payment.name}.`);
       setNedarimPayments(current => current.filter(row => row.transaction !== payment.transaction));
-      setNotice(`${format.format(result.creditedUnits)} יחידות נוספו למכסה של ${payment.name}.`);
+      setNotice(`${format.format(result.creditedUnits)} יחידות נוספו למכסה של ${result.studentName || payment.name}.`);
+      setApproval(null);
       refresh();
     });
   }
@@ -306,22 +308,14 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
         </button>,
       };
     }),
-    ...nedarimPayments.map(payment => {
-      const formId = `update-nedarim-${payment.transaction}`;
-      return {
-        ...payment, key: payment.alertId || "nedarim:" + payment.transaction, kind: "nedarim",
-        title: "תשלום נדרים ממתין לאישור", operationKey: "nedarim:" + payment.transaction,
-        body: <form id={formId} className="space-y-3" onSubmit={event => { event.preventDefault(); void approveNedarim(payment); }}>
-          <p>{shekels.format(payment.cents / 100)} · {format.format(payment.units)} יחידות לפי ₪1.80 ליחידה</p>
-          <label className="block">יחידות להוספה
-            <input type="number" min="1" max="10000000" step="1" required dir="ltr" className={inputClass}
-              value={nedarimUnits[payment.transaction] ?? String(payment.units)}
-              onChange={event => setNedarimUnits(current => ({ ...current, [payment.transaction]: event.target.value }))} />
-          </label>
-        </form>,
-        actions: <button type="submit" form={formId} className={buttonClass}>עדכן מכסה</button>,
-      };
-    }),
+    ...nedarimPayments.map(payment => ({
+      ...payment, key: payment.alertId || "nedarim:" + payment.transaction, kind: "nedarim",
+      title: "תשלום נדרים ממתין לאישור", operationKey: "nedarim:" + payment.transaction,
+      body: <p>{shekels.format(payment.cents / 100)} · {format.format(payment.units)} יחידות לפי ₪1.80 ליחידה</p>,
+      actions: <button type="button" className={buttonClass} onClick={() => {
+        setQuery(""); setStudentId(""); setChooseAnother(false); setApproval(payment);
+      }}>עדכן מכסה</button>,
+    })),
     ...(payments ?? []).map(payment => ({
       ...payment, key: payment.alertId || "payment:" + payment.id, kind: "payment", title: "הצהרה על רכישת יחידות",
       operationKey: "payment:" + payment.id,
@@ -446,11 +440,6 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
           {row.operationKey && pendingOperations.includes(row.operationKey) && <p role="status" className="text-sm">העדכון מתבצע ברקע…</p>}
           <div className="flex flex-nowrap gap-2 overflow-x-auto whitespace-nowrap [&>button]:shrink-0">
             {row.actions}
-            {row.kind === "nedarim" && (row.studentId || row.name) &&
-              <button type="button" className={buttonClass}
-                onClick={() => setQuotaQuery({ query: /^\d{9}$/.test(row.studentId) ? row.studentId : row.name || row.studentId, fallback: row.name })}>
-                עדכון מכסה אישית
-              </button>}
             {row.alertId && <button type="button" className={buttonClass} onClick={() => {
               if (row.alertId) void markAlertRead(row.alertId, false, !isUnread(row));
             }}>{isUnread(row) ? "סמן כנקראה" : "סמן כלא נקראה"}</button>}
@@ -459,6 +448,37 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
         </div>}
       </li>)}
     </ul>
-    {quotaQuery && <QuotaStudentDialog pin={pin} station={station} query={quotaQuery.query} fallbackQuery={quotaQuery.fallback} onClose={() => setQuotaQuery(null)} />}
+    {approval && <ScanModal wide title="אישור שיוך ועדכון מכסה" onClose={() => setApproval(null)}>
+      <form className="mt-4 space-y-3" onSubmit={event => {
+        event.preventDefault();
+        void approveNedarim(approval, chooseAnother ? studentId : approval.studentId);
+      }}>
+        <p>{shekels.format(approval.cents / 100)} · התלמיד המשויך: {approval.name} · <bdi>{approval.studentId}</bdi></p>
+        <label className="block">יחידות להוספה
+          <input type="number" min="1" max="10000000" step="1" required dir="ltr" className={inputClass}
+            value={nedarimUnits[approval.transaction] ?? String(approval.units)}
+            onChange={event => setNedarimUnits(current => ({ ...current, [approval.transaction]: event.target.value }))} />
+        </label>
+        {chooseAnother && <fieldset className="space-y-2">
+          <legend>שיוך לתלמיד אחר</legend>
+          <input aria-label="חיפוש תלמיד אחר" placeholder="שם או תעודת זהות" className={inputClass}
+            value={query} onChange={event => { setQuery(event.target.value); setStudentId(""); }} />
+          <select className={inputClass} aria-label="תלמיד אחר לשיוך" required value={studentId} onChange={event => setStudentId(event.target.value)}>
+            <option value="">בחר תלמיד</option>
+            {matches.filter(student => student.id !== approval.studentId).map(student =>
+              <option key={student.id} value={student.id}>{student.fullName} · {student.id}</option>)}
+          </select>
+        </fieldset>}
+        {error && <p role="alert" className="text-red-300">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" className={buttonClass} disabled={chooseAnother && !studentId}>
+            {chooseAnother ? "שייך לתלמיד שנבחר ועדכן מכסה" : "אשר לתלמיד זה ועדכן מכסה"}
+          </button>
+          <button type="button" className={buttonClass} onClick={() => { setChooseAnother(!chooseAnother); setError(""); }}>
+            {chooseAnother ? "חזרה לתלמיד המשויך" : "שייך לתלמיד אחר"}
+          </button>
+        </div>
+      </form>
+    </ScanModal>}
   </SectionCard>;
 }

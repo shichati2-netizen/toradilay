@@ -25,6 +25,7 @@ delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 let origin, appPort, stationVersion, stationCheckedAt, startupVersion;
 let progress = null, updating = false, stopAfterUpdate = false, wroteReady = false;
 const resultsFile = path.join(dataDirectory, "logs", "tauri-diagnostics.jsonl");
+let startupStage = "profile";
 
 function log(level, event, details = {}) {
   try {
@@ -51,7 +52,8 @@ function loadEnvironment() {
 }
 
 async function listen(server, start) {
-  for (let port = start; port < start + 25; port++) {
+  const preferred = Array.from({ length: 25 }, (_, index) => start + index);
+  for (const port of [...preferred, 0]) {
     try {
       await new Promise((resolve, reject) => {
         server.once("error", reject).listen(port, "127.0.0.1", () => {
@@ -61,7 +63,7 @@ async function listen(server, start) {
       });
       return server.address().port;
     } catch (error) {
-      if (error.code !== "EADDRINUSE") throw error;
+      if (port === 0 || !["EADDRINUSE", "EACCES"].includes(error.code)) throw error;
     }
   }
   throw new Error("לא נמצא פורט פנוי להפעלת השרת המקומי.");
@@ -263,6 +265,7 @@ async function main() {
   }, 2000);
   parentCheck.unref();
 
+  startupStage = "ports";
   const server = http.createServer(handleRequest);
   const publicPort = await listen(server, 3210);
   origin = `http://localhost:${publicPort}`;
@@ -271,8 +274,10 @@ async function main() {
   await new Promise(resolve => probe.close(resolve));
   process.env.HOSTNAME = "127.0.0.1";
   process.env.PORT = String(appPort);
+  startupStage = "runtime";
   const runtime = await prepareDesktopRuntime(path.join(appDirectory, "standalone"), cacheRoot);
   process.chdir(runtime);
+  startupStage = "local-server";
   require(path.join(runtime, "server.js"));
   await waitForNext();
   void pruneDesktopRuntime(cacheRoot, runtime).catch(() => {});
@@ -282,4 +287,8 @@ async function main() {
   }
   console.log("KITVEI_READY " + JSON.stringify({ origin, bridge, startupUpdate: startupVersion ?? null }));
 }
-main().catch(error => { console.error(error.message); process.exit(1); });
+main().catch(error => {
+  const detail = error instanceof Error ? error.message : String(error);
+  process.stderr.write("KITVEI_STARTUP_ERROR [" + startupStage + "] " + detail.replace(/[\r\n]+/g, " ") + "\n",
+    () => process.exit(1));
+});

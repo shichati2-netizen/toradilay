@@ -97,13 +97,14 @@ export async function PATCH(req: Request) {
   if (body?.action === "approve-nedarim") {
     if (body.confirm !== true || typeof body.transaction !== "string" || !/^[1-9]\d{0,19}$/.test(body.transaction) ||
         typeof body.studentId !== "string" || !/^\d{9}$/.test(body.studentId) ||
+        (body.targetStudentId !== undefined && (typeof body.targetStudentId !== "string" || !/^\d{9}$/.test(body.targetStudentId))) ||
         !Number.isSafeInteger(body.expectedCents) || body.expectedCents < 1 ||
         !Number.isSafeInteger(body.units) || body.units < 1 || body.units > 10_000_000) {
       return Response.json({ error: "פרטי אישור התשלום אינם תקינים." }, { status: 400 });
     }
     return adminRequest(req, "quota-approve-nedarim", {
       transaction: body.transaction, studentId: body.studentId, expectedCents: body.expectedCents,
-      units: body.units, confirm: true,
+      units: body.units, targetStudentId: body.targetStudentId, confirm: true,
     });
   }
   if (body?.action === "review-payment") {

@@ -5,6 +5,13 @@ $env:APPDATA = Join-Path $test 'roaming'
 $env:LOCALAPPDATA = Join-Path $test 'local'
 New-Item -ItemType Directory -Force $test, $env:APPDATA, $env:LOCALAPPDATA | Out-Null
 $env:KITVEI_TAURI_SMOKE_FILE = Join-Path $test 'window-ready'
+# Occupy the default port ranges to exercise the startup fallback on Windows.
+$listeners = @()
+foreach ($port in (3210..3234) + (39100..39124)) {
+  $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
+  try { $listener.Start(); $listeners += $listener }
+  catch [System.Net.Sockets.SocketException] { $listener.Stop() }
+}
 $process = Start-Process -FilePath $app -PassThru
 try {
   $bridgeMarker = "$env:KITVEI_TAURI_SMOKE_FILE.bridge"
@@ -29,5 +36,6 @@ try {
   if ($unauthorized.StatusCode -ne 403) { throw 'A request without the desktop token reached the scanner bridge.' }
   Write-Host 'Tauri WebView2 loaded the existing interface, served the original PDF and rejected an unauthorized scanner request.'
 } finally {
+  $listeners | ForEach-Object { $_.Stop() }
   if (!$process.HasExited) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
 }
