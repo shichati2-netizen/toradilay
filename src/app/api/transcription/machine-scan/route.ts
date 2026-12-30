@@ -23,7 +23,8 @@ export async function POST(req: Request) {
       if ((await getStudentMappingForLogin(owner.studentId, true))?.blocked) {
         return Response.json({ ok: false, error: "חשבונך נחסם. לשחרור אנא פנה לאחראי." }, { status: 403 });
       }
-      const directory = config.scannerMachineInbox;
+      const machine = config.scannerMachineProfiles.find(profile => profile.id === config.scannerMachineActiveId);
+      const directory = machine?.inbox ?? "";
       if (!/^[A-Za-z]:[\\/].+/.test(directory) || path.parse(directory).root === path.resolve(directory)) {
         throw new Error("יש להגדיר תיקיית קליטה מקומית ייעודית בעמדה.");
       }
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
           !Number.isSafeInteger(byteLimit) || byteLimit < 1 || byteLimit > 20 * 1024 * 1024) {
         throw new Error("לא נשאר מקום להוסיף דפים למסמך זה.");
       }
-      return Response.json({ ok: true, ...await machineIntake.start(owner, directory, pageLimit, byteLimit) });
+      return Response.json({ ok: true, machineName: machine?.name || "המכונה הפעילה", ...await machineIntake.start(owner, directory, pageLimit, byteLimit) });
     }
     if (action !== "poll" && action !== "finish") return Response.json({ ok: false, error: "פעולה לא תקינה." }, { status: 400 });
     return Response.json({ ok: true, ...await machineIntake.run(owner, id, action) });

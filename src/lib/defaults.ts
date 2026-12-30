@@ -69,6 +69,8 @@ export const DEFAULT_CONFIG: KioskConfig = {
   scannerFastMode: false,
   scannerMachineEnabled: false,
   scannerMachineInbox: "C:\\KitveiDaat\\Incoming",
+  scannerMachineProfiles: [{ id: "legacy", name: "מכונה ראשית", ip: "", inbox: "C:\\KitveiDaat\\Incoming" }],
+  scannerMachineActiveId: "legacy",
   studentLoginRestricted: false,
   spreadsheetId: DEFAULT_SPREADSHEET_ID,
   personalCodeSpreadsheetId: DEFAULT_PERSONAL_CODE_SPREADSHEET_ID,
@@ -312,6 +314,19 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     }),
   );
 
+  const legacyInbox = str(r.scannerMachineInbox, d.scannerMachineInbox, 400);
+  const machineIds = new Set<string>();
+  const scannerMachineProfiles = Array.isArray(r.scannerMachineProfiles)
+    ? r.scannerMachineProfiles.slice(0, 16).flatMap(profile => {
+      if (!profile || typeof profile !== "object" || typeof profile.id !== "string" ||
+          !/^[A-Za-z0-9-]{1,64}$/.test(profile.id) || machineIds.has(profile.id)) return [];
+      machineIds.add(profile.id);
+      return [{ id: profile.id, name: str(profile.name, "", 100), ip: str(profile.ip, "", 80),
+        inbox: str(profile.inbox, "", 400) }];
+    })
+    : [{ ...d.scannerMachineProfiles[0], inbox: legacyInbox }];
+  const activeMachine = scannerMachineProfiles.find(profile => profile.id === r.scannerMachineActiveId) ?? scannerMachineProfiles[0];
+
   return {
     rootFolderId: str(r.rootFolderId, d.rootFolderId, 200),
     rootFolderName: str(r.rootFolderName, d.rootFolderName),
@@ -358,7 +373,9 @@ export function normalizeConfig(raw: unknown): KioskConfig {
     scannerProofreadEnabled: bool(r.scannerProofreadEnabled, d.scannerProofreadEnabled),
     scannerFastMode: bool(r.scannerFastMode, d.scannerFastMode),
     scannerMachineEnabled: bool(r.scannerMachineEnabled, d.scannerMachineEnabled),
-    scannerMachineInbox: str(r.scannerMachineInbox, d.scannerMachineInbox, 400),
+    scannerMachineInbox: activeMachine?.inbox || legacyInbox,
+    scannerMachineProfiles,
+    scannerMachineActiveId: activeMachine?.id || "",
     studentLoginRestricted: bool(r.studentLoginRestricted, d.studentLoginRestricted),
     spreadsheetId: extractGoogleId(str(r.spreadsheetId, d.spreadsheetId, 200)).replace(
       /[^A-Za-z0-9_-]/g,

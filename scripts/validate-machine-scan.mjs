@@ -11,6 +11,8 @@ const hook = registerHooks({
       ? "./local-scans.ts" : specifier, context);
   },
 });
+const { normalizeConfig } = await import("../src/lib/defaults.ts");
+const { sharedKioskKeys } = await import("../src/lib/stations.ts");
 const { createMachineIntake } = await import("../src/lib/server/machine-scans.ts");
 hook.deregister();
 const { readLocalScanPage } = await import("../src/lib/server/local-scans.ts");
@@ -18,6 +20,16 @@ const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "kitvei-machine-scan-"))
 const inbox = path.join(sandbox, "inbox");
 await fs.mkdir(inbox);
 process.env.KIOSK_DATA_DIR = path.join(sandbox, "app");
+const migrated = normalizeConfig({ scannerMachineEnabled: true, scannerMachineInbox: "D:\\Scan\\First" });
+assert.equal(migrated.scannerMachineProfiles[0].inbox, "D:\\Scan\\First");
+assert.equal(migrated.scannerMachineActiveId, "legacy");
+const profiles = [...migrated.scannerMachineProfiles, { id: "second", name: "מכונה שנייה", ip: "192.0.2.25", inbox: "D:\\Scan\\Second" }];
+const configured = normalizeConfig({ ...migrated, scannerMachineProfiles: profiles, scannerMachineActiveId: "second" });
+assert.deepEqual(configured.scannerMachineProfiles, profiles);
+assert.equal(configured.scannerMachineInbox, profiles[1].inbox);
+assert.equal(normalizeConfig({ ...configured, scannerMachineActiveId: "deleted" }).scannerMachineActiveId, "legacy");
+assert.deepEqual(normalizeConfig({ ...configured, scannerMachineProfiles: [] }).scannerMachineProfiles, []);
+assert.ok(sharedKioskKeys.every(key => !key.startsWith("scannerMachine")));
 const owner = { studentId: "000000001" };
 const other = { studentId: "000000002" };
 let now = Date.now() - 1000;
@@ -72,6 +84,17 @@ try {
   await machine.run(other, second.id, "cancel");
   assert.equal(await readLocalScanPage(other.studentId, staged.files[0].id), null);
   assert.ok(await readLocalScanPage(owner.studentId, fileId));
+  const secondInbox = path.join(sandbox, "second-machine");
+  await fs.mkdir(secondInbox);
+  now = Date.now() - 1000;
+  const switched = await machine.start(owner, secondInbox);
+  await fs.writeFile(path.join(inbox, "wrong-machine.pdf"), bytes);
+  assert.equal((await machine.run(owner, switched.id, "poll")).pageCount, 0);
+  await fs.writeFile(path.join(secondInbox, "right-machine.pdf"), bytes);
+  await machine.run(owner, switched.id, "poll");
+  now += 5000;
+  assert.equal((await machine.run(owner, switched.id, "finish")).pageCount, 2);
+  assert.ok((await fs.readdir(inbox)).includes("wrong-machine.pdf"));
   console.log("Machine intake: account isolation, partial writes, multipage PDF, duplicate suppression, quarantine and cancellation passed.");
 } finally {
   await fs.rm(sandbox, { recursive: true, force: true });

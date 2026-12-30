@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { RefreshCw, ScanLine } from "lucide-react";
+import type { ScannerMachineProfile } from "@/lib/types";
 import type { ScannerDevice } from "../ScannerHardwareDialog";
 import { SectionCard } from "./ui";
 
 export function ScannerTab({
   selectedIds, displayNames, newScanEnabled, fastMode, onFastModeChange,
-  onChange, onDisplayNamesChange, onNewScanChange, machineEnabled, machineInbox, onMachineEnabled, onMachineInbox,
+  onChange, onDisplayNamesChange, onNewScanChange, machineEnabled, machineProfiles, activeMachineId, onMachineEnabled, onMachineProfiles,
 }: {
   selectedIds: string[];
   displayNames: Record<string, string>;
@@ -15,9 +16,10 @@ export function ScannerTab({
   fastMode: boolean;
   onFastModeChange: (enabled: boolean) => void;
   machineEnabled: boolean;
-  machineInbox: string;
+  machineProfiles: ScannerMachineProfile[];
+  activeMachineId: string;
   onMachineEnabled: (enabled: boolean) => void;
-  onMachineInbox: (path: string) => void;
+  onMachineProfiles: (profiles: ScannerMachineProfile[], activeId: string) => void;
   onNewScanChange: (enabled: boolean) => void;
   onChange: (ids: string[]) => void;
   onDisplayNamesChange: (names: Record<string, string>) => void;
@@ -40,6 +42,17 @@ export function ScannerTab({
     void load();
     return () => { active = false; };
   }, [refresh]);
+
+  const [editMachineId, setEditMachineId] = useState(activeMachineId);
+  const selectedMachine = machineProfiles.find(profile => profile.id === editMachineId) ?? machineProfiles[0];
+  const sameInbox = selectedMachine && selectedMachine.inbox.trim() && machineProfiles.some(profile =>
+    profile.id !== selectedMachine.id && profile.inbox.trim().replaceAll("/", "\\").toLowerCase() ===
+      selectedMachine.inbox.trim().replaceAll("/", "\\").toLowerCase());
+  const machineInputClass = "mt-1 w-full rounded-lg border border-white/10 bg-slate-950/50 px-3 py-2";
+  function updateMachine(patch: Partial<Omit<ScannerMachineProfile, "id">>) {
+    if (!selectedMachine) return;
+    onMachineProfiles(machineProfiles.map(profile => profile.id === selectedMachine.id ? { ...profile, ...patch } : profile), activeMachineId);
+  }
 
   const devices = result?.devices ?? [];
   const scannerRows = devices.map((device) => ({ ...device, detected: true }));
@@ -78,11 +91,49 @@ export function ScannerTab({
             <input type="checkbox" checked={machineEnabled} onChange={event => onMachineEnabled(event.target.checked)} className="accent-amber-400" />
             אפשר קליטת PDF מהמכונה
           </label>
-          {machineEnabled && <label className="block">
-            תיקיית הקליטה המקומית
-            <input type="text" dir="ltr" maxLength={400} value={machineInbox} onChange={event => onMachineInbox(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/50 px-3 py-2" />
-          </label>}
+          {machineEnabled && <div className="space-y-3">
+            <label className="block">מכונה פעילה בעמדה
+              <select className={machineInputClass} value={activeMachineId} onChange={event => {
+                setEditMachineId(event.target.value);
+                onMachineProfiles(machineProfiles, event.target.value);
+              }}>
+                {!machineProfiles.length && <option value="">טרם הוגדרה מכונה</option>}
+                {machineProfiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name || "מכונה ללא שם"}</option>)}
+              </select>
+            </label>
+            {selectedMachine && <>
+              <label className="block">מכונה לעריכה
+                <select className={machineInputClass} value={selectedMachine.id} onChange={event => setEditMachineId(event.target.value)}>
+                  {machineProfiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name || "מכונה ללא שם"}</option>)}
+                </select>
+              </label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label>שם מכונה
+                  <input className={machineInputClass} value={selectedMachine.name} maxLength={100} onChange={event => updateMachine({ name: event.target.value })} />
+                </label>
+                <label>כתובת IP של המכונה (לזיהוי)
+                  <input className={machineInputClass} dir="ltr" value={selectedMachine.ip} maxLength={80} onChange={event => updateMachine({ ip: event.target.value })} />
+                </label>
+              </div>
+              <label className="block">תיקיית קליטה מקומית
+                <input className={machineInputClass} dir="ltr" value={selectedMachine.inbox} maxLength={400}
+                  onChange={event => updateMachine({ inbox: event.target.value })} />
+              </label>
+              {sameInbox && <p className="text-xs text-amber-200">המכונות חולקות תיקיית קליטה. בזמן קליטה שלח קבצים רק מהמכונה שנבחרה.</p>}
+            </>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn btn-navy px-3 py-2" disabled={machineProfiles.length >= 16} onClick={() => {
+                const id = crypto.randomUUID();
+                onMachineProfiles([...machineProfiles, { id, name: "מכונה חדשה", ip: "", inbox: "" }], activeMachineId || id);
+                setEditMachineId(id);
+              }}>הוסף מכונה</button>
+              {selectedMachine && <button type="button" className="btn btn-ghost px-3 py-2" onClick={() => {
+                const remaining = machineProfiles.filter(profile => profile.id !== selectedMachine.id);
+                onMachineProfiles(remaining, activeMachineId === selectedMachine.id ? remaining[0]?.id ?? "" : activeMachineId);
+                setEditMachineId(remaining[0]?.id ?? "");
+              }}>מחק מכונה</button>}
+            </div>
+          </div>}
         </fieldset>
         <button type="button" disabled={loading} onClick={() => setRefresh((revision) => revision + 1)}
           className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm text-white disabled:opacity-50">

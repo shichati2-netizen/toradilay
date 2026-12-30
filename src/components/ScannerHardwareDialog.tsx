@@ -60,6 +60,7 @@ export function ScannerHardwareDialog({
   fastMode,
   practiceScan,
   machine,
+  directMachine = false,
   onClose,
   onScanned,
   onBusyChange,
@@ -69,6 +70,7 @@ export function ScannerHardwareDialog({
   displayNames: Record<string, string>;
   fastMode: boolean;
   practiceScan?: (duplex: boolean) => Promise<DesktopScannerPage[]>;
+  directMachine?: boolean;
   machine?: { studentId: string; proofread: boolean; pageLimit: number; byteLimit: number; onLocked: (locked: boolean) => void; onFinish: (files: TranscriptionDriveFile[]) => void };
   onClose: () => void;
   onScanned: (pages: DesktopScannerPage[], requestId: string) => Promise<void>;
@@ -76,7 +78,7 @@ export function ScannerHardwareDialog({
 }) {
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [detectedDevices, setDetectedDevices] = useState<ScannerDevice[]>([]);
-  const [source, setSource] = useState<ScanSource | "machine">("feeder");
+  const [source, setSource] = useState<ScanSource | "machine">(directMachine && machine ? "machine" : "feeder");
   const [machineLocked, setMachineLocked] = useState(false);
   const onMachineLocked = machine?.onLocked;
   const setMachineActivity = useCallback((locked: boolean) => {
@@ -218,7 +220,7 @@ export function ScannerHardwareDialog({
           </fieldset>
           {source === "machine" && machine ? (
             <MachineScanIntake studentId={machine.studentId} proofread={machine.proofread}
-              pageLimit={machine.pageLimit} byteLimit={machine.byteLimit}
+              pageLimit={machine.pageLimit} byteLimit={machine.byteLimit} autoStart={directMachine}
               onLocked={setMachineActivity} onFinish={machine.onFinish} onClose={onClose} />
           ) : <>
           {source === "feeder" && <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] p-4 text-sm font-bold text-white">

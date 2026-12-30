@@ -192,6 +192,10 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
   const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
   const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
+  const [directMachine, setDirectMachine] = useState(false);
+  const machineAvailable = config.scannerMachineEnabled && config.scannerMachineProfiles.some(
+    profile => profile.id === config.scannerMachineActiveId && profile.inbox.trim() !== "",
+  );
   const [practice, setPractice] = useState<"menu" | "hardware" | "review" | "more" | "complete" | null>(null);
   const [practicePages, setPracticePages] = useState<Array<TranscriptionDriveFile & { preview: string }>>([]);
   const practicePreviews = useMemo(() => Object.fromEntries(practicePages.map(page => [page.id, page.preview])), [practicePages]);
@@ -520,12 +524,13 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
     previousAdminOpen.current = adminOpen;
   }, [adminOpen, view, checkScanAccess]);
 
-  const handleStartScannerIntake = useCallback(async () => {
-    if (!config.scannerNewEnabled || scanBlocked || !(await checkScanAccess())) return;
+  const handleStartScannerIntake = useCallback(async (direct = false) => {
+    if (!config.scannerNewEnabled || scanBlocked || (direct && !machineAvailable) || !(await checkScanAccess())) return;
+    setDirectMachine(direct);
     setScannerMode("new");
     setHandwritingError(null);
     setScannerDialogOpen(true);
-  }, [config.scannerNewEnabled, scanBlocked, checkScanAccess]);
+  }, [config.scannerNewEnabled, scanBlocked, checkScanAccess, machineAvailable]);
 
   const handleScannedPages = useCallback(async (pages: DesktopScannerPage[], requestId: string) => {
     if (pages.length + (scannerFiles ?? []).reduce((sum, file) => sum + (file.pageCount ?? 1), 0) > 200) {
@@ -621,6 +626,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
       }
       setHandwritingFiles(folderResult.files);
       setScannerMode("proofread");
+      setDirectMachine(false);
       setScannerDialogOpen(true);
     } catch (error) {
       const message = error instanceof Error ? error.message : "הכנת ההגהה נכשלה.";
@@ -1131,7 +1137,8 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
             preferredDeviceIds={config.scannerDeviceIds}
             displayNames={config.scannerDisplayNames}
             fastMode={config.scannerFastMode}
-            machine={config.scannerMachineEnabled && studentId ? {
+            directMachine={directMachine}
+            machine={machineAvailable && studentId ? {
               studentId, proofread: scannerMode === "proofread",
               pageLimit: 200 - (scannerFiles ?? []).reduce((sum, file) => sum + (file.pageCount ?? 1), 0),
               byteLimit: 20 * 1024 * 1024 - (scannerFiles ?? []).reduce((sum, file) => sum + (file.size ?? 0), 0),
@@ -1219,6 +1226,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
                     phoneUploadEnabled={phoneUploadEnabled}
                     onOpenHandwriting={handleOpenHandwriting}
                     onScanNew={handleStartScannerIntake}
+                    onMachineIntake={machineAvailable ? () => void handleStartScannerIntake(true) : undefined}
                     scanPracticeMenu={practice === "menu"}
                     onPracticeScan={moveToPracticeScanner}
                     onPracticeMenuClose={closePracticeMenu}
@@ -1235,7 +1243,12 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
                     scannerFiles={scannerFiles}
                     scannerMode={scannerMode}
                     onCloseScanner={handleCloseScanner}
-                    onScanMore={async () => { if (!scanBlocked && await checkScanAccess(false, scannerMode === "proofread")) setScannerDialogOpen(true); }}
+                    onScanMore={async () => {
+                      if (!scanBlocked && await checkScanAccess(false, scannerMode === "proofread")) {
+                        setDirectMachine(false);
+                        setScannerDialogOpen(true);
+                      }
+                    }}
                     onSubmitScan={sendScan}
                     onSubmitProofread={handleSubmitProofread}
                     scanSubmitError={scanSubmitError}
