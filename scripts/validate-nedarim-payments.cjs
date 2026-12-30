@@ -306,3 +306,39 @@ box.syncKitveiDaatNedarimPayments();
 assert.equal(box.kdQuotaAction_(retryRequest).creditedUnits,4);
 assert.equal(credits,beforeAssignment+12);
 console.log('Passed: manual and automatic assignment, duplicate and stale source rejection, retained payer ID, retry, and idempotent credit.');
+
+const noteEntry = (transaction, notes, payer = '001234567') => ({
+  values: [transaction, input[1], payer, '9.00', ...input.slice(4)], details: { comments: notes },
+});
+const exactNotes = 'תלמיד מדומה · 012345678';
+const firstFromNote = noteEntry('1009', exactNotes);
+const conflictFromNote = noteEntry('1010', 'נמען אחר · 012345678');
+const repeated = noteEntry('1011', exactNotes);
+source.push(firstFromNote, conflictFromNote, repeated, { ...repeated });
+const beforeNotes = credits;
+box.syncKitveiDaatNedarimPayments();
+box.syncKitveiDaatNedarimPayments();
+assert.equal(rows.find(row => row[0] === '1009')[2], id);
+assert.equal(rows.find(row => row[0] === '1009')[6], 'זוכה');
+assert.equal(rows.find(row => row[0] === '1010')[6], 'דורשת בדיקה');
+assert.equal(rows.find(row => row[0] === '1011')[6], 'דורשת בדיקה');
+assert.equal(credits, beforeNotes + 5);
+assert.equal(firstFromNote.values[2], '001234567');
+
+mode = 'ידני';
+const manuallySuggested = noteEntry('1012', 'שם התלמיד: תלמיד מדומה | ת.ז. 012345678', '');
+source.push(manuallySuggested);
+box.syncKitveiDaatNedarimPayments();
+const suggestion = box.kdNedarimVerificationAlerts_(p, master).find(row => row.transaction === '1012');
+assert.equal(suggestion.suggestedStudentId, id);
+assert.equal(suggestion.suggestedStudentName, 'תלמיד מדומה');
+assert.equal(credits, beforeNotes + 5);
+const chooseOther = { ...assignedRequest, transaction: '1012', studentId: '001234567', sourceRevision: suggestion.sourceRevision };
+manuallySuggested.details.comments += ' · הפניה';
+assert.equal(box.kdQuotaAction_(chooseOther).ok, false);
+chooseOther.sourceRevision = box.kdNedarimSourceRevision_(manuallySuggested);
+const assignedToOther = box.kdQuotaAction_(chooseOther);
+assert.equal(assignedToOther.pendingPayment.studentId, '001234567');
+assert.equal(assignedToOther.creditedUnits, 0);
+assert.equal(credits, beforeNotes + 5);
+console.log('Passed: automatic matching from payment notes, no duplicate credit, mismatch held, manual suggestion, alternate student, and edited notes rejected.');

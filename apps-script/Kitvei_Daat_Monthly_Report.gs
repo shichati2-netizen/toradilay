@@ -701,10 +701,10 @@ function kdWriteMonthlyReportButton_(book, url) {
   control.setRightToLeft(true);
   control.setColumnWidth(1, 340);
   control.setRowHeight(1, 40);
-  const link = SpreadsheetApp.newRichTextValue().setText('פתח תצוגה מקדימה של דוח השימוש')
-    .setLinkUrl(url + '?action=monthly-report-preview').build();
+  const link = SpreadsheetApp.newRichTextValue().setText('פתח טופס לשליחת הדוח למייל')
+    .setLinkUrl(url + '?action=monthly-report-now').build();
   control.getRange('A1').setRichTextValue(link).setBackground('#f0e0cc').setFontWeight('bold');
-  control.getRange('A2').setValue('לאחר התצוגה אפשר לפתוח טופס לשליחת הדוח למייל.');
+  control.getRange('A2').setValue('הדוח המעודכן לחודש העברי הנוכחי יישלח לאחר אישור בטופס.');
 }
 
 function kdMonthlyReportPreviewPage_() {

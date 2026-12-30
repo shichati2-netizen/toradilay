@@ -3184,8 +3184,30 @@ function kdNedarimLedgerWidth_(ledger) {
     ? KD_NEDARIM_ASSIGNMENT_COLUMN : KD_NEDARIM_HEADERS.length;
 }
 
-function kdNedarimSourceRevision_(entry) {
-  return kdManagementAlertId_('nedarim-source', ...entry.values);
+function kdNedarimSourceRevision_(entry, includeComments = true) {
+  const comments = String(entry.details?.comments || '').trim();
+  return kdManagementAlertId_('nedarim-source', ...entry.values, ...(includeComments && comments ? [comments] : []));
+}
+
+function kdNedarimAssignmentMatches_(entry, assignment) {
+  return assignment.source === kdNedarimSourceRevision_(entry, assignment.version === 2);
+}
+
+function kdNedarimCommentStudent_(entry, names) {
+  const note = kdName_(entry.details?.comments);
+  const numbers = [...new Set([...note.matchAll(/(?:^|[^0-9])([0-9]{9})(?![0-9])/g)].map(match => match[1]))];
+  if (!numbers.length) return null;
+  if (numbers.length !== 1) return { issue: 'בהערות מופיעה יותר מתעודת זהות אחת' };
+  const studentId = numbers[0];
+  const name = names.get(studentId);
+  const nameParts = note
+    .replace(/(?:תעודת זהות|ת\.?\s*["״׳']?\s*ז\.?|מספר זהות)\s*[:：-]?\s*/g, '')
+    .replace(new RegExp('(^|[^0-9])' + studentId + '(?![0-9])', 'g'), '$1')
+    .split(/[·|;\n]/)
+    .map(part => part.replace(/^[\s,.:–—-]+|[\s,.:–—-]+$/g, '')
+      .replace(/^(?:שם התלמיד|שם הבחור|שם מלא|שם)\s*[:：-]\s*/, ''));
+  if (name && nameParts.includes(kdName_(name))) return { studentId, name };
+  return { issue: 'השם ותעודת הזהות בהערות אינם תואמים תלמיד רשום' };
 }
 
 function kdNedarimAssignment_(record) {
@@ -3201,7 +3223,7 @@ function kdNedarimAssignment_(record) {
 function kdNedarimClassifyForLedger_(entry, names, record) {
   const assignment = record ? kdNedarimAssignment_(record) : null;
   const payment = kdNedarimClassify_(entry, names, assignment?.studentId);
-  if (assignment && (assignment.source !== kdNedarimSourceRevision_(entry) || assignment.studentId !== String(record[2]))) {
+  if (assignment && (!kdNedarimAssignmentMatches_(entry, assignment) || assignment.studentId !== String(record[2]))) {
     payment.problem = 'פרטי עסקת המקור השתנו לאחר השיוך';
   }
   return payment;
@@ -3393,10 +3415,12 @@ function kdNedarimVerificationAlerts_(props, master) {
     // Preserve alerts already recorded in the ledger when the source or roster cannot be read.
     console.error('Kitvei Daat: verification alert details could not be loaded.');
   }
+  const names = kdJournalStudentNames_(master);
   return records.flatMap(record => {
     const transaction = String(record[0]);
     const entry = byTransaction.get(transaction);
     const [ , date = '', sourceStudentId, amount, currency = '', category = '', confirmation = '', type = '', installments = ''] = entry?.values || [];
+    const suggestion = entry ? kdNedarimCommentStudent_(entry, names) : null;
     const assignment = kdNedarimAssignment_(record);
     const originalStudentId = String(assignment?.originalStudentId ?? record[2] ?? '').trim();
     const studentId = assignment?.studentId || String(sourceStudentId ?? originalStudentId).trim();
@@ -3409,11 +3433,13 @@ function kdNedarimVerificationAlerts_(props, master) {
       email: entry?.details?.email || '', receipt: entry?.details?.receipt || '', comments: entry?.details?.comments || '',
       cents, amount: amount || '', currency, category, confirmation, type, installments, estimatedUnits,
       detail: String(record[8] || KD_NEDARIM_IDENTITY_PROBLEM),
+      suggestedStudentId: assignment ? '' : suggestion?.studentId || '',
+      suggestedStudentName: assignment ? '' : suggestion?.name || '',
       sourceAvailable: Boolean(entry), assigned: Boolean(assignment),
       sourceRevision: entry ? kdNedarimSourceRevision_(entry) : '',
       canAssign: Boolean(!assignment?.invalid && (assignment || ['חריגה', 'דורשת בדיקה'].includes(record[6])) && entry && /^[1-9]\d{0,19}$/.test(transaction) &&
         cents === Math.round(Number(record[4]) * 100) && !kdNedarimAssignmentIssue_(props, entry, cents) &&
-        (!assignment || assignment.source === kdNedarimSourceRevision_(entry))),
+        (!assignment || kdNedarimAssignmentMatches_(entry, assignment))),
     }];
   }).reverse();
 }
@@ -3485,7 +3511,7 @@ function kdNedarimAssignStudent_(props, master, request) {
       if (label || ledger.getLastColumn() >= KD_NEDARIM_ASSIGNMENT_COLUMN) throw new Error('עמודת תיעוד השיוך כבר בשימוש.');
       header.setValue(KD_NEDARIM_ASSIGNMENT_HEADER);
     }
-    const assignment = JSON.stringify({ studentId: payment.studentId, originalStudentId: source.values[2], source: request.sourceRevision });
+    const assignment = JSON.stringify({ studentId: payment.studentId, originalStudentId: source.values[2], source: request.sourceRevision, version: 2 });
     const updated = [payment.studentId, kdSafeCell_(payment.name), payment.cents / 100, payment.units, state, '', '', '', '', assignment];
     ledger.getRange(row, 3, 1, updated.length).setValues([updated]);
     SpreadsheetApp.flush();
@@ -3581,12 +3607,15 @@ function syncKitveiDaatNedarimPayments() {
       const key = sourceRow.values[0] || 'חסר:' + sourceRow.row;
       let existing = history.get(key);
       const payment = kdNedarimClassifyForLedger_(sourceRow, names, existing?.record);
+      const commentMatch = !existing || (existing.record[6] !== 'זוכה' && !kdNedarimAssignment_(existing.record))
+        ? kdNedarimCommentStudent_(sourceRow, names) : null;
       if (!existing) {
         const time = kdNedarimDate_(payment.date);
         if (Number.isFinite(time) && time <= Number(baseline)) continue;
-        const problem = payment.problem || (duplicates.has(payment.transaction) ? 'מזהה העסקה מופיע יותר מפעם אחת' : '') ||
+        const problem = commentMatch?.issue || (commentMatch?.studentId ? 'נמצא תלמיד מתאים לפי ההערות' : '') ||
+          payment.problem || (duplicates.has(payment.transaction) ? 'מזהה העסקה מופיע יותר מפעם אחת' : '') ||
           (!Number.isFinite(time) ? 'תאריך העסקה אינו ניתן לאימות' : '');
-        const state = problem ? 'חריגה' : automatic ? 'ממתין לזיכוי אוטומטי' : 'ממתין לאישור';
+        const state = commentMatch ? 'דורשת בדיקה' : problem ? 'חריגה' : automatic ? 'ממתין לזיכוי אוטומטי' : 'ממתין לאישור';
         const record = [kdSafeCell_(key), new Date(), kdSafeCell_(payment.studentId), kdSafeCell_(payment.name), payment.cents === null ? '' : payment.cents / 100,
           payment.units || '', state, '', problem, '', ''];
         ledger.appendRow(record);
@@ -3594,6 +3623,26 @@ function syncKitveiDaatNedarimPayments() {
         history.set(key, existing);
       }
       const { record, row } = existing;
+      if (commentMatch) {
+        const detail = commentMatch.issue || 'נמצא תלמיד מתאים לפי ההערות';
+        if (!['חריגה', 'דורשת בדיקה'].includes(record[6]) || record[8] !== detail) {
+          ledger.getRange(row, 7, 1, 3).setValues([['דורשת בדיקה', record[7], detail]]);
+          record[6] = 'דורשת בדיקה';
+          record[8] = detail;
+        }
+        if (automatic && commentMatch.studentId && !duplicates.has(payment.transaction) &&
+            /^[1-9]\d{0,19}$/.test(payment.transaction) &&
+            !kdNedarimAssignmentIssue_(props, sourceRow, payment.cents) &&
+            payment.cents === Math.round(Number(record[4]) * 100)) {
+          try {
+            kdNedarimAssignStudent_(props, master, { transaction: payment.transaction, studentId: commentMatch.studentId,
+              expectedCents: payment.cents, expectedMode: 'אוטומטי', sourceRevision: kdNedarimSourceRevision_(sourceRow) });
+          } catch (failure) {
+            ledger.getRange(row, 9).setValue(kdSafeCell_(failure.message));
+          }
+        }
+        continue;
+      }
       if (payment.problem || duplicates.has(payment.transaction) || payment.studentId !== String(record[2]) ||
           payment.cents !== Math.round(Number(record[4]) * 100)) {
         if (record[6] === 'ממתין לאישור' || record[6] === 'ממתין לזיכוי אוטומטי') {
