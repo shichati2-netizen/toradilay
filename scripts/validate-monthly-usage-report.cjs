@@ -65,22 +65,28 @@ const settings = { sourceId: "provider-spreadsheet" };
 props.setProperty("KD_PROVIDER_DETAILED_SOURCE", settings.sourceId);
 props.setProperty("KD_MONTHLY_REPORT_VISIT_SECRET", "fixture-key");
 const report = box.kdMonthlyReportSource_(props, master, settings, month);
-assert.equal(report.users, 3);
+assert.equal(report.users, 2);
 assert.equal(report.scannedPages, 350);
 assert.equal(report.characters, 441000);
 assert.equal(report.usageCredits, 525);
 assert.equal(report.packageShekels, 1298);
-const screenshotUsage = box.kdMonthlyPurchasedUsage_(month, 869.04);
-assert.equal(screenshotUsage.usedCredits, 861.75);
-assert.equal(screenshotUsage.remainingCredits, 638.25);
-assert.equal(box.kdReportCreditMoney_(screenshotUsage.usedCredits), 745.70);
-assert.equal(box.kdReportCreditMoney_(screenshotUsage.remainingCredits), 552.30);
+const exampleLedger = [
+  { timestamp: '2026-12-20T11:31:00.000Z', credits: 869.04, addedCredits: 0 },
+  { timestamp: '2026-12-30T08:27:00.000Z', credits: 0, addedCredits: 6.9 },
+];
+const providerPeriod = box.kdProviderPeriodBalance_(month, { month, at: '2026-12-20T11:30:00.000Z' }, 643.36, exampleLedger);
+const screenshotUsage = box.kdMonthlyPurchasedUsage_(month, 869.04, 1500, providerPeriod);
+assert.equal(screenshotUsage.usedCredits, 856.64);
+assert.equal(screenshotUsage.remainingCredits, 643.36);
+assert.equal(box.kdReportCreditMoney_(screenshotUsage.usedCredits), 741.28);
+assert.equal(box.kdReportCreditMoney_(screenshotUsage.remainingCredits), 556.72);
 const cutoff = "2026-12-20T11:30:00.000Z";
 props.setProperty("KD_CREDIT_RESET_V1", JSON.stringify({ month, at: cutoff }));
 const resetReport = box.kdMonthlyReportFromJobs_(props, master, month, [
   { timestamp: cutoff, credits: 1.79, characters: 179, pages: 1, studentId: "000000001" },
-  { timestamp: "2026-12-20T11:31:00.000Z", credits: 869.04, characters: 24000, pages: 13, studentId: "000000002" },
-]);
+  { ...exampleLedger[0], characters: 24000, pages: 13, studentId: "000000002" },
+  exampleLedger[1],
+], 643.36);
 assert.equal(resetReport.usageCredits, screenshotUsage.usedCredits);
 assert.equal(resetReport.scannedPages, 13);
 assert.equal(resetReport.users, 1);

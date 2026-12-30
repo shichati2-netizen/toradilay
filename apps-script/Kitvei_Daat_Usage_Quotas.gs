@@ -36,7 +36,7 @@ const KD_MONTHLY_PACKAGE_VAT_RATE = 0.18;
 const KD_MONTHLY_PACKAGE_SHEKELS = Number((KD_MONTHLY_PACKAGE_BEFORE_VAT_SHEKELS * (1 + KD_MONTHLY_PACKAGE_VAT_RATE)).toFixed(2));
 const KD_MONTHLY_PACKAGE_CREDITS = 1500;
 const KD_REPORT_MONEY_HEADERS = ['עלות שימוש בש״ח', 'יתרה בש״ח'];
-const KD_MONEY_REPORT_SCHEMA = 4;
+const KD_MONEY_REPORT_SCHEMA = 5;
 const KD_MONTHLY_GIFT_CREDITS = 5;
 const KD_MONTHLY_CARRYOVER_MONTH = '5787-04';
 const KD_MONTHLY_CARRYOVER_CREDITS = 2.29;
@@ -1406,17 +1406,38 @@ function kdProviderJobUsage_(jobs, reset) {
   return kdUsageRowsFromGroups_(grouped);
 }
 
-function kdMonthlyPurchasedUsage_(month, chargedCredits, purchasedCredits = KD_MONTHLY_PACKAGE_CREDITS) {
+function kdProviderPeriodBalance_(month, reset, closing, jobs) {
+  if (!Number.isFinite(closing)) return null;
+  if (reset?.month !== month) return { closing };
+  let netDebits = 0;
+  let largestAddition = 0;
+  for (const job of jobs) {
+    if (!kdProviderJobInResetPeriod_(month, job.timestamp, reset)) continue;
+    const addition = job.addedCredits || 0;
+    netDebits += job.credits - addition;
+    largestAddition = Math.max(largestAddition, addition);
+  }
+  return { closing, opening: closing + netDebits, largestAddition };
+}
+
+function kdMonthlyPurchasedUsage_(month, chargedCredits, purchasedCredits = KD_MONTHLY_PACKAGE_CREDITS, providerBalance = null) {
+  const packageShekels = kdReportCreditMoney_(purchasedCredits);
+  if (providerBalance) {
+    const remainingCredits = Math.max(0, Number(providerBalance.closing.toFixed(3)));
+    const available = providerBalance.opening === undefined || providerBalance.largestAddition >= purchasedCredits
+      ? purchasedCredits : Math.min(purchasedCredits, Math.max(0, providerBalance.opening));
+    const usedCredits = Math.max(0, Number((available - remainingCredits).toFixed(3)));
+    return { usedCredits, remainingCredits, packageCredits: purchasedCredits, packageShekels };
+  }
   const allowance = KD_MONTHLY_GIFT_CREDITS + (month === KD_MONTHLY_CARRYOVER_MONTH ? KD_MONTHLY_CARRYOVER_CREDITS : 0);
   const usedCredits = Math.max(0, Number((chargedCredits - allowance).toFixed(3)));
   const remainingCredits = Math.max(0, Number((purchasedCredits - usedCredits).toFixed(3)));
-  const packageShekels = kdReportCreditMoney_(purchasedCredits);
   return { usedCredits, remainingCredits, packageCredits: purchasedCredits, packageShekels };
 }
 
 function kdWriteDetailedProviderReport_(master, report, provider, roster) {
   const charges = [['מזהה פעולה', 'תאריך ושעה', 'סוג פעולה', 'תעודת זהות', 'פירוט',
-    'קרדיטים', 'יחידות', KD_ACCOUNTS_NAME_HEADER, 'מזהה חודש עברי', 'תווים', 'עמודים', 'מספר עבודה']];
+    'קרדיטים', 'יחידות', KD_ACCOUNTS_NAME_HEADER, 'מזהה חודש עברי', 'תווים', 'עמודים', 'מספר עבודה', 'קרדיטים שנוספו']];
   const totals = new Map();
   const occurrences = new Map();
   const chargeLinks = [];
@@ -1439,7 +1460,7 @@ function kdWriteDetailedProviderReport_(master, report, provider, roster) {
     charges.push([id, job.timestamp, kind,
       studentId, detail, job.credits ? job.credits / KD_MILLICREDITS_PER_CREDIT : credited || '',
       job.credits ? job.credits / KD_MILLICREDITS_PER_CREDIT / KD_CREDITS_PER_UNIT : '', job.name,
-      job.month, job.characters, job.pages, job.workNumber]);
+      job.month, job.characters, job.pages, job.workNumber, credited || '']);
   }
   const balances = [['חודש עברי', 'יתרה בתחילת החודש', 'קרדיטים שנוספו', 'ירדו על פעולות',
     'ירדו מחוץ לפורטל', 'יתרה בסוף החודש', 'קרדיטים בשורות העבודה', 'פער מול סיכום הספק']];
@@ -2002,6 +2023,16 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
   }
   const history = [...(imported.sourceHistory || [])];
   const thresholds = settings.alerts;
+  const provider = imported.detailedProvider;
+  const ledgerMonths = new Map();
+  for (const job of provider?.jobs || []) {
+    if (!ledgerMonths.has(job.month)) ledgerMonths.set(job.month, []);
+    ledgerMonths.get(job.month).push({
+      timestamp: job.timestamp,
+      credits: job.credits / KD_MILLICREDITS_PER_CREDIT,
+      addedCredits: job.addedCredits / KD_MILLICREDITS_PER_CREDIT,
+    });
+  }
   const monthKeys = [...parsed.keys()].sort().reverse();
   monthKeys.forEach(function(month) {
     const sourceRows = parsed.get(month);
@@ -2063,10 +2094,12 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
     const institution = purchasedCredits === undefined
       ? Math.round(settings.institutionUnits * KD_CHARACTERS_PER_UNIT)
       : kdCreditCharacters_(Math.round(purchasedCredits * KD_MILLICREDITS_PER_CREDIT));
-    const financial = credits ? kdMonthlyPurchasedUsage_(month, rawTotal / KD_MILLICREDITS_PER_CREDIT, purchasedCredits) : null;
+    const closing = provider?.balances?.get(month)?.[4];
+    const providerBalance = kdProviderPeriodBalance_(month, reset, closing / KD_MILLICREDITS_PER_CREDIT, ledgerMonths.get(month) || []);
+    const financial = credits ? kdMonthlyPurchasedUsage_(month, rawTotal / KD_MILLICREDITS_PER_CREDIT, purchasedCredits, providerBalance) : null;
     const financialCells = financial ? [financial.usedCredits, financial.remainingCredits,
       kdReportCreditMoney_(financial.usedCredits, financial.packageCredits, financial.packageShekels),
-      kdReportCreditMoney_(financial.remainingCredits, financial.packageCredits, financial.packageShekels)] : [];
+      kdReportCreditMoney_(Math.min(financial.remainingCredits, financial.packageCredits), financial.packageCredits, financial.packageShekels)] : [];
     const balance = kdQuotaBalance_(total, institution, thresholds);
     summaries.push([kdMonthLabel_(month), sourceRows.length, ...(institution ? [
       ...kdQuotaReportCells_(balance, true), balance.percent / 100, ...kdQuotaReportCells_(balance, false), kdQuotaFlag_(balance)

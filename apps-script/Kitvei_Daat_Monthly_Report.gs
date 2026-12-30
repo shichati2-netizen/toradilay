@@ -152,44 +152,44 @@ function kdMonthlyReportSource_(props, master, settings, month) {
       charges.getRange(1, 11).getDisplayValue() !== 'עמודים') {
     throw new Error('הדוח החודשי ממתין לדוח ספק עם פירוט עמודים.');
   }
-  const jobs = charges.getDataRange().getValues().slice(1).filter(row =>
-    row[8] === month && ['provider-charge', 'provider-action'].includes(row[2]));
-  if (!jobs.length) {
-    const balances = master.getSheetByName(KD_PROVIDER_BALANCE)?.getDataRange().getValues().slice(1) || [];
-    if (!balances.some(row => kdMonth_(row[0]) === month)) {
-      throw new Error('דוח הספק עדיין אינו כולל נתונים לחודש המבוקש.');
-    }
-  }
+  const jobs = charges.getDataRange().getValues().slice(1).filter(row => row[8] === month);
+  const balance = (master.getSheetByName(KD_PROVIDER_BALANCE)?.getDataRange().getValues().slice(1) || [])
+    .find(row => kdMonth_(row[0]) === month);
+  if (!jobs.length && !balance) throw new Error('דוח הספק עדיין אינו כולל נתונים לחודש המבוקש.');
   return kdMonthlyReportFromJobs_(props, master, month, jobs.map(row => ({
-    studentId: row[3], timestamp: row[1], credits: row[2] === 'provider-charge' ? Number(row[5]) : 0,
-    characters: row[9], pages: row[10],
-  })));
+    studentId: row[3], studentName: row[7], timestamp: row[1], credits: row[2] === 'provider-charge' ? Number(row[5]) : 0,
+    addedCredits: Number(row[12] || (row[2] === 'provider-credit' ? row[5] : 0)),
+    characters: row[9], pages: row[2] === 'provider-credit' ? 0 : row[10],
+  })), balance?.[5]);
 }
 
-function kdMonthlyReportFromJobs_(props, master, month, jobs) {
+function kdMonthlyReportFromJobs_(props, master, month, jobs, closing) {
   const reset = kdCreditReset_(props);
   const rows = jobs.filter(job => (job.credits || job.pages > 0) && kdProviderJobInResetPeriod_(month, job.timestamp, reset));
   if (rows.some(row => !Number.isSafeInteger(row.pages) || row.pages < 0)) {
     throw new Error('מספר העמודים חסר באחת מעבודות החודש.');
   }
-  const visits = reset?.month === month ? []
-    : master.getSheetByName(KD_MONTHLY_REPORT_VISITS)?.getDataRange().getValues().slice(1) || [];
-  const secret = props.getProperty(KD_MONTHLY_REPORT_SECRET);
-  const visitors = new Set(visits.filter(row => row[0] === month && row[1]).map(row => row[1]));
-  const studentIds = new Set(rows.map(row => kdQuotaMappingId_(row.studentId)).filter(Boolean));
-  for (const id of studentIds) {
-    visitors.add(secret ? Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(month + ':' + id, secret)) : id);
+  const studentIdsByName = new Map();
+  for (const job of jobs) {
+    const id = kdQuotaMappingId_(job.studentId);
+    const name = kdName_(job.studentName);
+    if (name && id) studentIdsByName.set(name, id);
   }
+  const students = new Set(rows.map(job => {
+    const name = kdName_(job.studentName);
+    return kdQuotaMappingId_(job.studentId) || studentIdsByName.get(name) || name;
+  }).filter(Boolean));
   const scannedPages = rows.reduce((sum, row) => sum + row.pages, 0);
   const knownCharacters = rows.every(row => Number.isSafeInteger(row.characters) && row.characters >= 0);
   const characters = knownCharacters ? rows.reduce((sum, row) => sum + row.characters, 0) : '';
   const chargedCredits = rows.reduce((sum, row) => sum + row.credits, 0);
-  const { usedCredits: usageCredits, packageShekels, packageCredits } =
-    kdMonthlyPurchasedUsage_(month, chargedCredits, kdMonthlyCreditPurchases_(master).get(month));
+  const providerBalance = kdProviderPeriodBalance_(month, reset, closing, jobs);
+  const { usedCredits: usageCredits, remainingCredits, packageShekels, packageCredits } =
+    kdMonthlyPurchasedUsage_(month, chargedCredits, kdMonthlyCreditPurchases_(master).get(month), providerBalance);
   const notes = [];
   if (!knownCharacters) notes.push('מספר התווים חסר בחלק מעבודות החודש.');
   return {
-    layout: 'compact', monthLabel: kdMonthLabel_(month), users: visitors.size, scannedPages, characters, usageCredits,
+    layout: 'compact', monthLabel: kdMonthLabel_(month), users: students.size, scannedPages, characters, usageCredits, remainingCredits,
     packageShekels, packageCredits, notes,
   };
 }
@@ -395,6 +395,9 @@ function kdMonthlyReportValidateEdit_(params, original) {
   if (original.layout === 'compact') {
     const report = kdValidateCompactMonthlyEdit_(params);
     if (original.onDemand) report.onDemand = true;
+    if (report.usageCredits === original.usageCredits && report.packageCredits === original.packageCredits) {
+      report.remainingCredits = original.remainingCredits;
+    }
     return report;
   }
   const monthLabel = String(params.monthLabel || '').trim();
@@ -577,14 +580,14 @@ function kdCompactMonthlyReportHtml_(report, revision, logo) {
   const escape = kdQuotaHtml_;
   const number = (value, digits = 0) => value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const ltr = text => '<span dir="ltr" style="unicode-bidi:embed">' + text + '</span>';
-  const price = (credits, digits = 0) => '<strong>' + ltr('₪' + number(kdReportCreditMoney_(credits, packageCredits, packageShekels), 2)) +
+  const price = (credits, digits = 0, paidCredits = credits) => '<strong>' + ltr('₪' + number(kdReportCreditMoney_(paidCredits, packageCredits, packageShekels), 2)) +
     '</strong> <span class="credits" dir="rtl" style="unicode-bidi:embed">&rlm;(' +
     number(credits, digits) + ' קרדיטים)&rlm;</span>';
   const row = (label, value, highlight = false) => '<tr' + (highlight ? ' class="total"' : '') +
     '><th scope="row">' + label + '</th><td>' + value + '</td></tr>';
   const pages = number(scannedPages) + ' דפים';
   const averageCharacters = scannedPages && characters !== '' ? number(characters / scannedPages) + ' תווים' : '—';
-  const remaining = Math.max(0, Number((packageCredits - usageCredits).toFixed(3)));
+  const remaining = report.remainingCredits ?? Math.max(0, Number((packageCredits - usageCredits).toFixed(3)));
   const digits = value => Number.isInteger(value) ? 0 : Number(value.toFixed(2)) === value ? 2 : 3;
   const usage = row('מספר הבחורים שהשתמשו במערכת', number(users) + ' בחורים') +
     row('סך הדפים שנסרקו', pages) + row('ממוצע תווים לדף', averageCharacters);
@@ -620,7 +623,7 @@ function kdCompactMonthlyReportHtml_(report, revision, logo) {
     <section><h2>שימוש וסריקה</h2><table><tbody>${usage}</tbody></table></section>
     <section><h2>עלויות כולל מע״מ</h2><table><tbody>${costs}</tbody></table>
     <div class="package">חבילה חודשית ${price(packageCredits, digits(packageCredits))}<br>
-    יתרה בחבילה ${price(remaining, digits(remaining))}</div></section>
+    יתרה אצל הספק ${price(remaining, digits(remaining), Math.min(remaining, packageCredits))}</div></section>
     <footer><strong>כתבי דעת</strong>${notes}</footer></div></body></html>`;
 }
 
@@ -828,15 +831,17 @@ function kdReadCurrentMonthlyReport_(props, master = kdQuotaMaster_(props)) {
     if (temporaryId) DriveApp.getFileById(temporaryId).setTrashed(true);
   }
   if (!provider) throw new Error('בדוח הספק אין פירוט עבודות ועמודים.');
-  const jobs = provider.jobs.filter(job => job.month === month && (job.credits || !job.addedCredits));
+  const jobs = provider.jobs.filter(job => job.month === month);
   if (!jobs.length && !provider.balances.has(month)) throw new Error('דוח הספק עדיין אינו כולל נתונים לחודש המבוקש.');
   const roster = kdQuotaRoster_(master, settings);
   const rows = jobs.map(job => {
     const ids = roster[kdName_(job.name)]?.ids;
-    return { studentId: ids?.size === 1 ? [...ids][0] : '', timestamp: job.timestamp, credits: job.credits / KD_MILLICREDITS_PER_CREDIT,
+    return { studentId: ids?.size === 1 ? [...ids][0] : '', studentName: job.name, timestamp: job.timestamp,
+      credits: job.credits / KD_MILLICREDITS_PER_CREDIT, addedCredits: job.addedCredits / KD_MILLICREDITS_PER_CREDIT,
       characters: job.characters, pages: job.pages };
   });
-  const report = kdMonthlyReportFromJobs_(props, master, month, rows);
+  const report = kdMonthlyReportFromJobs_(props, master, month, rows,
+    provider.balances.get(month)?.[4] / KD_MILLICREDITS_PER_CREDIT);
   report.onDemand = true;
   report.notes.unshift('הדוח הופק ב־' + Utilities.formatDate(now, 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm') +
     '. נתוני הסריקות והחיובים עודכנו ב־' + Utilities.formatDate(source.getLastUpdated(), 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm') + '.');
