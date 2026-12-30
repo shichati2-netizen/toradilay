@@ -161,17 +161,19 @@ function kdMonthlyReportSource_(props, master, settings, month) {
     }
   }
   return kdMonthlyReportFromJobs_(props, master, month, jobs.map(row => ({
-    studentId: row[3], credits: row[2] === 'provider-charge' ? Number(row[5]) : 0,
+    studentId: row[3], timestamp: row[1], credits: row[2] === 'provider-charge' ? Number(row[5]) : 0,
     characters: row[9], pages: row[10],
   })));
 }
 
 function kdMonthlyReportFromJobs_(props, master, month, jobs) {
-  const rows = jobs.filter(job => job.credits || job.pages > 0);
+  const reset = kdCreditReset_(props);
+  const rows = jobs.filter(job => (job.credits || job.pages > 0) && kdProviderJobInResetPeriod_(month, job.timestamp, reset));
   if (rows.some(row => !Number.isSafeInteger(row.pages) || row.pages < 0)) {
     throw new Error('מספר העמודים חסר באחת מעבודות החודש.');
   }
-  const visits = master.getSheetByName(KD_MONTHLY_REPORT_VISITS)?.getDataRange().getValues().slice(1) || [];
+  const visits = reset?.month === month ? []
+    : master.getSheetByName(KD_MONTHLY_REPORT_VISITS)?.getDataRange().getValues().slice(1) || [];
   const secret = props.getProperty(KD_MONTHLY_REPORT_SECRET);
   const visitors = new Set(visits.filter(row => row[0] === month && row[1]).map(row => row[1]));
   const studentIds = new Set(rows.map(row => kdQuotaMappingId_(row.studentId)).filter(Boolean));
@@ -831,7 +833,7 @@ function kdReadCurrentMonthlyReport_(props, master = kdQuotaMaster_(props)) {
   const roster = kdQuotaRoster_(master, settings);
   const rows = jobs.map(job => {
     const ids = roster[kdName_(job.name)]?.ids;
-    return { studentId: ids?.size === 1 ? [...ids][0] : '', credits: job.credits / KD_MILLICREDITS_PER_CREDIT,
+    return { studentId: ids?.size === 1 ? [...ids][0] : '', timestamp: job.timestamp, credits: job.credits / KD_MILLICREDITS_PER_CREDIT,
       characters: job.characters, pages: job.pages };
   });
   const report = kdMonthlyReportFromJobs_(props, master, month, rows);

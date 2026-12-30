@@ -70,11 +70,21 @@ assert.equal(report.scannedPages, 350);
 assert.equal(report.characters, 441000);
 assert.equal(report.usageCredits, 525);
 assert.equal(report.packageShekels, 1298);
-const screenshotUsage = box.kdMonthlyPurchasedUsage_(month, 870.83);
-assert.equal(screenshotUsage.usedCredits, 863.54);
-assert.equal(screenshotUsage.remainingCredits, 636.46);
-assert.equal(box.kdReportCreditMoney_(screenshotUsage.usedCredits), 747.25);
-assert.equal(box.kdReportCreditMoney_(screenshotUsage.remainingCredits), 550.75);
+const screenshotUsage = box.kdMonthlyPurchasedUsage_(month, 869.04);
+assert.equal(screenshotUsage.usedCredits, 861.75);
+assert.equal(screenshotUsage.remainingCredits, 638.25);
+assert.equal(box.kdReportCreditMoney_(screenshotUsage.usedCredits), 745.70);
+assert.equal(box.kdReportCreditMoney_(screenshotUsage.remainingCredits), 552.30);
+const cutoff = "2026-12-20T11:30:00.000Z";
+props.setProperty("KD_CREDIT_RESET_V1", JSON.stringify({ month, at: cutoff }));
+const resetReport = box.kdMonthlyReportFromJobs_(props, master, month, [
+  { timestamp: cutoff, credits: 1.79, characters: 179, pages: 1, studentId: "000000001" },
+  { timestamp: "2026-12-20T11:31:00.000Z", credits: 869.04, characters: 24000, pages: 13, studentId: "000000002" },
+]);
+assert.equal(resetReport.usageCredits, screenshotUsage.usedCredits);
+assert.equal(resetReport.scannedPages, 13);
+assert.equal(resetReport.users, 1);
+props.deleteProperty("KD_CREDIT_RESET_V1");
 
 const action = providerRows[2];
 action[9] = "";

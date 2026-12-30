@@ -36,7 +36,7 @@ const KD_MONTHLY_PACKAGE_VAT_RATE = 0.18;
 const KD_MONTHLY_PACKAGE_SHEKELS = Number((KD_MONTHLY_PACKAGE_BEFORE_VAT_SHEKELS * (1 + KD_MONTHLY_PACKAGE_VAT_RATE)).toFixed(2));
 const KD_MONTHLY_PACKAGE_CREDITS = 1500;
 const KD_REPORT_MONEY_HEADERS = ['עלות שימוש בש״ח', 'יתרה בש״ח'];
-const KD_MONEY_REPORT_SCHEMA = 3;
+const KD_MONEY_REPORT_SCHEMA = 4;
 const KD_MONTHLY_GIFT_CREDITS = 5;
 const KD_MONTHLY_CARRYOVER_MONTH = '5787-04';
 const KD_MONTHLY_CARRYOVER_CREDITS = 2.29;
@@ -1389,11 +1389,18 @@ function kdProviderTimestamp_(date, time) {
   return Utilities.formatDate(parsed, zone, format) === local ? parsed.toISOString() : '';
 }
 
+function kdProviderJobInResetPeriod_(month, timestamp, reset) {
+  if (!reset) return true;
+  if (month < reset.month) return false;
+  const at = new Date(timestamp).getTime();
+  return Number.isFinite(at) && at > new Date(reset.at).getTime();
+}
+
 function kdProviderJobUsage_(jobs, reset) {
   const grouped = new Map();
   for (const job of jobs) {
     if (!job.credits) continue;
-    if (reset && (job.month < reset.month || job.timestamp <= reset.at)) continue;
+    if (!kdProviderJobInResetPeriod_(job.month, job.timestamp, reset)) continue;
     kdAddCharacterUsage_(grouped, job.month, job.name, job.credits);
   }
   return kdUsageRowsFromGroups_(grouped);
@@ -1954,7 +1961,6 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
       rawUnit + ' מנקודת ייחוס שטרם שויכו: ' + (credits ? kdCreditCharacters_(converted.unassigned) : converted.unassigned) + '.';
   }
   imported.hebrew?.forEach(function(rows, month) { parsed.set(month, rows); });
-  const financialUsage = credits ? new Map(parsed) : null;
   const financeLimits = credits ? JSON.parse(props.getProperty(KD_REPORT_STUDENT_BASELINES) || '{}') : null;
   if (financeLimits && financeLimits[currentMonth] === undefined) {
     financeLimits[currentMonth] = settings.personalUnits * KD_CREDITS_PER_UNIT;
@@ -2000,7 +2006,7 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
   monthKeys.forEach(function(month) {
     const sourceRows = parsed.get(month);
     const rawRows = rawUsage.get(month);
-    const financeRows = financialUsage?.get(month) || [];
+    const financeRows = credits ? rawRows : [];
     const financeByName = new Map();
     financeRows.forEach(([name, used]) => {
       const key = kdName_(name);
@@ -2015,13 +2021,6 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
       counts[key] = (counts[key] || 0) + 1;
     });
     const actual = new Set(Object.keys(counts));
-    if (credits && reset) financeRows.forEach(([name]) => {
-      const key = kdName_(name);
-      if (!counts[key]) {
-        rows.push([name, 0]);
-        counts[key] = 1;
-      }
-    });
     if (month === currentMonth) Object.entries(roster).forEach(function(pair) {
       if (pair[1].ids.size !== 1 || counts[pair[0]]) return;
       rows.push([pair[1].name, 0]);
@@ -2064,8 +2063,7 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
     const institution = purchasedCredits === undefined
       ? Math.round(settings.institutionUnits * KD_CHARACTERS_PER_UNIT)
       : kdCreditCharacters_(Math.round(purchasedCredits * KD_MILLICREDITS_PER_CREDIT));
-    const financialUsageCredits = financeRows.reduce((sum, [, used]) => sum + used, 0) / KD_MILLICREDITS_PER_CREDIT;
-    const financial = credits ? kdMonthlyPurchasedUsage_(month, financialUsageCredits, purchasedCredits) : null;
+    const financial = credits ? kdMonthlyPurchasedUsage_(month, rawTotal / KD_MILLICREDITS_PER_CREDIT, purchasedCredits) : null;
     const financialCells = financial ? [financial.usedCredits, financial.remainingCredits,
       kdReportCreditMoney_(financial.usedCredits, financial.packageCredits, financial.packageShekels),
       kdReportCreditMoney_(financial.remainingCredits, financial.packageCredits, financial.packageShekels)] : [];
