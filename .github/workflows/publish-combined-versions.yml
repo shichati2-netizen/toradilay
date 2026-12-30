@@ -1,0 +1,95 @@
+name: Publish verified combined Windows versions
+
+on:
+  push:
+    branches: ["publish/combined-windows-751"]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: "1.0.751-1"
+            tag: portable-windows-v1.0.751-1
+            commit: 62f611ca054a751d6add240a697ff0c299622b92
+            run: 52692525875
+            full_artifact: Kinyan-Daat-Windows-v1.0.751-1
+            update_artifact: Kinyan-Daat-Windows-Updates-v1.0.751-1
+            title: "כתבי דעת 1.0.751-1 — Windows ניידת"
+            latest: "true"
+          - version: "1.0.4-1"
+            tag: tauri-windows-v1.0.4-1
+            commit: ab2a5b1c416d72c4a1c779bbaf5a8534420c030e
+            run: 52692528987
+            full_artifact: Kinyan-Daat-Tauri-Windows-v1.0.4-1
+            update_artifact: ""
+            title: "כתבי דעת 1.0.4-1 — Tauri ניידת"
+            latest: "false"
+    steps:
+      - name: Verify successful build and source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ matrix.run }}
+          BUILD_SHA: ${{ matrix.commit }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg sha "$BUILD_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success"'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run }}
+          name: ${{ matrix.full_artifact }}
+          path: release
+      - uses: actions/download-artifact@v4
+        if: matrix.update_artifact != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run }}
+          name: ${{ matrix.update_artifact }}
+          path: release
+      - name: Verify exact release packages
+        env:
+          FULL_NAME: ${{ matrix.full_artifact }}
+          UPDATE_NAME: ${{ matrix.update_artifact }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from zipfile import ZipFile
+          base = Path("release")
+          full = base / (os.environ["FULL_NAME"] + ".zip")
+          stable = bool(os.environ["UPDATE_NAME"])
+          expected = 180715039 if stable else 58631498
+          assert full.stat().st_size == expected
+          with ZipFile(full) as archive:
+              assert "Kinyan-Daat.exe" in archive.namelist()
+          if stable:
+              for source, size in [("1.0.740-1", 119165807), ("1.0.563-1", 147873906)]:
+                  delta = base / f"Kinyan-Daat-Update-v{source}-to-v1.0.751-1.zip"
+                  assert delta.stat().st_size == size
+                  with ZipFile(delta) as archive:
+                      manifest = json.loads(archive.read("portable-update-delta.json"))
+                      assert manifest["from"] == source and manifest["to"] == "1.0.751-1"
+          PY
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ matrix.tag }}
+          target_commitish: ${{ matrix.commit }}
+          name: ${{ matrix.title }}
+          make_latest: ${{ matrix.latest }}
+          prerelease: false
+          overwrite_files: false
+          fail_on_unmatched_files: true
+          files: release/*.zip
+          body: |
+            גרסה ניידת של כתבי דעת ל־Windows. חלצו את הקובץ המלא לתיקייה אחת והפעילו את Kinyan-Daat.exe שבשורש התיקייה.
+            
+            ניתן להגדיר כמה מכונות SMB בכל עמדה ולבחור את המכונה הפעילה. פעולת „קליטה מהמכונה” פותחת קליטה לחשבון התלמיד.
+            
+            קובצי עדכון מצטבר מציינים בשמם את הגרסה שממנה ניתן לעדכן. גרסת Tauri משתמשת ב־WebView2 ומתעדכנת בערוץ משלה.
