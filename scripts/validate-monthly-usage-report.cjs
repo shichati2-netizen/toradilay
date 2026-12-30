@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const sent = [];
 let serial = 0;
 let localDate = "2027-01-08";
-let hour = 15;
+let hour = 9;
 const stored = new Map();
 const props = {
   getProperty: key => stored.get(key) ?? null,
@@ -24,7 +24,7 @@ const box = vm.createContext({
   Utilities: {
     computeHmacSha256Signature: input => input, base64EncodeWebSafe: input => input,
     newBlob: html => ({ getAs: type => ({ setName: name => ({ html, type, name, getName: () => name, getBytes: () => Buffer.from(html) }) }) }),
-    getUuid: () => (++serial).toString(16).padStart(32, "0"), formatDate: (_date, _zone, format) => format === "H" ? String(hour) : format === "HH:mm" ? "15:00" : localDate },
+    getUuid: () => (++serial).toString(16).padStart(32, "0"), formatDate: (_date, _zone, format) => format === "H" ? String(hour) : format === "HH:mm" ? "09:00" : localDate },
 });
 for (const file of ["ToraDelia_Combined_Mail_Transcription.gs", "Kitvei_Daat_Usage_Quotas.gs", "Kitvei_Daat_Monthly_Report.gs"]) {
   vm.runInContext(fs.readFileSync("apps-script/" + file, "utf8"), box);
@@ -35,9 +35,9 @@ const day29 = Array.from({ length: 31 }, (_, index) => "2027-01-" + String(index
   .find(day => { localDate = day; return box.kdMonthlyReportIsDue_(month, new Date()); });
 assert.ok(day29);
 localDate = day29;
-hour = 14;
+hour = 8;
 assert.equal(box.kdMonthlyReportIsDue_(month, new Date()), false);
-hour = 15;
+hour = 9;
 assert.equal(box.kdMonthlyReportIsDue_(month, new Date()), true);
 localDate = new Date(Date.parse(day29) + 86400000).toISOString().slice(0, 10);
 assert.equal(box.kdMonthlyReportIsDue_(month, new Date()), false);

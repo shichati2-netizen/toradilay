@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CHARACTERS_PER_UNIT, type QuotaBalance, type QuotaStudentMatch, type QuotaUsageBasis } from "@/lib/usage-quotas";
 import { managementHeaders } from "@/lib/client/api";
+import { ScanModal } from "../ScanModal";
 import { useBackgroundSettingsSave } from "./settings-save";
 
 const inputClass = "w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100";
@@ -10,10 +11,12 @@ const buttonClass = "shrink-0 rounded-lg border border-sky-400/30 bg-sky-900 px-
 const formatter = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 3 });
 const unitsLabel = (characters: number) => formatter.format(characters / CHARACTERS_PER_UNIT);
 
-export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: { pin: string; monthLabel: string; basis: QuotaUsageBasis; station?: boolean }) {
+export function QuotaStudentEditor({ pin, monthLabel, basis, station = false, initialQuery = "", fallbackQuery = "" }: {
+  pin: string; monthLabel?: string; basis?: QuotaUsageBasis; station?: boolean; initialQuery?: string; fallbackQuery?: string;
+}) {
   const runSave = useBackgroundSettingsSave();
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<{ month: string; monthLabel: string; students: QuotaStudentMatch[] } | null>(null);
+  const [query, setQuery] = useState(initialQuery);
+  const [results, setResults] = useState<{ month: string; monthLabel: string; students: QuotaStudentMatch[]; usageBasis?: QuotaUsageBasis } | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [units, setUnits] = useState("");
   const [extra, setExtra] = useState("");
@@ -41,7 +44,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
     return result;
   }
 
-  async function search() {
+  async function search(value = query) {
     const version = ++searchVersion.current;
     selectionVersion.current++;
     setSearching(true);
@@ -51,14 +54,33 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
     setSelectedId("");
     setResults(null);
     try {
-      const found = await request({ query: query.trim() });
-      if (version === searchVersion.current) setResults(found);
+      let found = await request({ query: value.trim() });
+      if (version !== searchVersion.current) return;
+      if (!found.students.length && value === initialQuery && fallbackQuery.trim().length >= 2 && fallbackQuery !== value) {
+        found = await request({ query: fallbackQuery.trim() });
+      }
+      if (version !== searchVersion.current) return;
+      setResults(found);
+      const exact = found.students.find((entry: QuotaStudentMatch) => entry.id === value.trim());
+      const match: QuotaStudentMatch | undefined = exact ?? (found.students.length === 1 ? found.students[0] : undefined);
+      if (match) {
+        setSelectedId(match.id);
+        setUnits(String(match.limit / CHARACTERS_PER_UNIT));
+      }
     } catch (err) {
       if (version === searchVersion.current) setError(err instanceof Error ? err.message : "החיפוש נכשל.");
     } finally {
       if (version === searchVersion.current) setSearching(false);
     }
   }
+
+  useEffect(() => {
+    if (initialQuery.length < 2) return;
+    const timer = window.setTimeout(() => void search(initialQuery), 0);
+    return () => { window.clearTimeout(timer); searchVersion.current++; };
+    // The launch query is fixed for each editor instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
 
   async function save(reset = false, adding = false) {
     if (!results || !student || writes.current.has(student.id)) return;
@@ -81,7 +103,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
       const saved = reset ? "המכסה האישית הוסרה. מכסת ברירת המחדל חלה כעת על התלמיד." : "המכסה נשמרה.";
       const result = await runSave<{ balance: QuotaBalance | null; limit: number; synced: boolean; hasPersonalLimit?: boolean }>(saved, () => request({
         studentId: student.id, month: results.month, expectedLimit: student.limit,
-        expectedPersonalLimit: student.hasPersonalLimit, usageBasis: basis, units: reset ? null : next,
+        expectedPersonalLimit: student.hasPersonalLimit, usageBasis: results.usageBasis ?? basis, units: reset ? null : next,
       }), (updated) => updated.synced ? undefined : "הדוח יתרענן בסנכרון הבא.");
       setResults(current => current?.month === results.month ? { ...current, students: current.students.map(entry =>
         entry.id === student.id ? {
@@ -102,7 +124,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
 
   return (
     <section className="space-y-3 rounded-xl border border-slate-700 p-4">
-      <h4 className="font-bold text-white">עדכון מכסה אישית · {results?.monthLabel ?? monthLabel}</h4>
+      <h4 className="font-bold text-white">עדכון מכסה אישית{(results?.monthLabel || monthLabel) && " · " + (results?.monthLabel || monthLabel)}</h4>
       <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}>
         <input aria-label="חפש בחור לפי שם או תעודת זהות" placeholder="שם הבחור או תעודת זהות"
           className={inputClass} minLength={2} maxLength={120} required
@@ -165,4 +187,12 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false }: 
       )}
     </section>
   );
+}
+
+export function QuotaStudentDialog({ pin, station, query, fallbackQuery, onClose }: {
+  pin: string; station: boolean; query: string; fallbackQuery?: string; onClose: () => void;
+}) {
+  return <ScanModal title="מכסת תלמיד" onClose={onClose}>
+    <div className="mt-3"><QuotaStudentEditor key={query} pin={pin} station={station} initialQuery={query} fallbackQuery={fallbackQuery} /></div>
+  </ScanModal>;
 }

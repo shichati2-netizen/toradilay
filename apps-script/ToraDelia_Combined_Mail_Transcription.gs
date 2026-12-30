@@ -1244,6 +1244,7 @@ function handleLegacyWebAppAction_(actionValue) {
 /** Web App endpoint שבו ToraDelia בודקת אם בקשת תמלול הסתיימה. */
 function doGet(e) {
   const action = e && e.parameter ? String(e.parameter.action || '') : '';
+  if (action === 'monthly-report-preview') return kdMonthlyReportPreviewPage_();
   if (action === 'monthly-report-now') return kdMonthlyReportNowPage_(e.parameter, false);
   if (action === 'quota-overage-block') return kdScanOverageBlockPage_(e.parameter, false);
   if (action === 'nedarim-payment') return kdNedarimPaymentPage_(e.parameter, false);

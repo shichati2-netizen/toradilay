@@ -10,7 +10,9 @@ const PRESET_QUANTITIES = [5, 10, 20, 30];
 const characterFormat = new Intl.NumberFormat("he-IL");
 const priceFormat = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" });
 
-export function UnitTopUp({ onClose, onPaymentOpened }: {
+export function UnitTopUp({ studentId, studentName, onClose, onPaymentOpened }: {
+  studentId: string;
+  studentName: string;
   onClose: () => void;
   onPaymentOpened?: () => void;
 }) {
@@ -34,6 +36,9 @@ export function UnitTopUp({ onClose, onPaymentOpened }: {
         url.search = new URLSearchParams({
           mosad: "7001004", OnlyNormal: "1", Amount: total.toFixed(2), AmountLock: "1",
           Payment: "1", PaymentLock: "1", groupelock: "1",
+          Zeout: studentId,
+          Avour: [studentName.trim(), studentId].filter(Boolean).join(" · "),
+          AvourLock: "1",
           groupe: "תשלום עבור סריקות - כתבי דעת (1.8 על כל 1000 תווים) התשלום בכפולות של 1.8",
         }).toString().replaceAll("+", "%20");
         window.open(url.href, "_blank", "noopener,noreferrer");

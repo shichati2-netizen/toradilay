@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { FileSpreadsheet, Loader2, UserPlus } from "lucide-react";
 import type { KioskConfig, RegisteredStudent } from "@/lib/types";
 import { addStudentMappingApi, deleteRegisteredStudentApi, fetchRegisteredStudents, updateRegisteredStudent } from "@/lib/client/api";
+import { ScanModal } from "../ScanModal";
+import { QuotaStudentDialog } from "./QuotaStudentEditor";
 import { useBackgroundSettingsSave } from "./settings-save";
 import { Field, SectionCard, ToggleRow, inputClass } from "./ui";
 
@@ -37,6 +39,8 @@ export function RegistrationTab({
   const [listError, setListError] = useState("");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Partial<Record<StudentFilterField, string>>>({});
+  const [activeStudent, setActiveStudent] = useState<RegisteredStudent | null>(null);
+  const [quotaStudent, setQuotaStudent] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<RegisteredStudent | null>(null);
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<{ previous: RegisteredStudent; student: RegisteredStudent } | null>(null);
@@ -71,6 +75,7 @@ export function RegistrationTab({
         if (!result.success) throw new Error(result.error || "עדכון התלמיד נכשל.");
       });
       setEditing(null);
+      setActiveStudent(student);
       setMessage(message);
       refresh();
     } catch (error) {
@@ -88,6 +93,7 @@ export function RegistrationTab({
       });
       setDeleting(null);
       setEditing(null);
+      setActiveStudent(null);
       setMessage("התלמיד הוסר מרשימת התלמידים.");
       refresh();
     } catch (error) {
@@ -202,14 +208,19 @@ export function RegistrationTab({
           <div className="overflow-x-auto rounded-xl border border-white/10">
             <table className="w-full min-w-[28rem] text-right text-xs leading-tight">
               <thead className="bg-white/[0.07] text-gold-200">
-                <tr>{["שם מלא", "תעודת זהות", "שליחת סריקות והגהות", "היא שיחתי", "תיקיית כתב יד", "פעולות"].map((label) =>
+                <tr>{["שם מלא", "תעודת זהות", "שליחת סריקות והגהות", "היא שיחתי", "תיקיית כתב יד"].map((label) =>
                   <th scope="col" key={label} className="px-2 py-1.5"
                     title={label === "תיקיית כתב יד" ? "האם נמצאה במערכת תיקיית כתב יד המשויכת לתלמיד" : undefined}>{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-white/10 text-slate-100">
                 {visibleStudents.map((student, index) => (
-                  <tr key={student.id + ":" + index} className="even:bg-white/[0.025]">
-                    <td className="px-2 py-1.5 font-medium">{student.fullName || "חסר שם"}</td>
+                  <tr key={student.id + ":" + index} className="cursor-pointer even:bg-white/[0.025] hover:bg-white/10"
+                    onClick={() => { setActiveStudent(student); setEditing(null); setDeleting(null); setError(""); setMessage(""); }}>
+                    <td className="px-2 py-1.5 font-medium">
+                      <button type="button" className="text-start font-inherit" aria-label={"פתח את פרטי " + student.fullName}>
+                        {student.fullName || "חסר שם"}
+                      </button>
+                    </td>
                     <td className="px-2 py-1.5"><bdi className="font-mono">{student.id}</bdi></td>
                     <td className="px-2 py-1.5">
                       <span className={student.blocked ? "text-red-300" : "text-emerald-300"}>{student.blocked ? "השליחה חסומה" : "מותרת"}</span>
@@ -218,27 +229,32 @@ export function RegistrationTab({
                     <td className="px-2 py-1.5">
                       {student.handwritingFolderLinked === undefined ? "טרם אומת" : student.handwritingFolderLinked ? "משויך" : "ללא תיקייה"}
                     </td>
-                    <td className="px-2 py-1.5">
-                      <div className="flex min-w-24 flex-wrap gap-x-2 gap-y-1">
-                        <button type="button" className="font-bold text-sky-200 hover:underline"
-                          onClick={() => { setEditing({ previous: student, student }); setDeleting(null); setError(""); setMessage(""); }}>עריכה</button>
-                        <button type="button" className="font-bold text-amber-200 hover:underline"
-                          onClick={() => void updateStudent(student, { ...student, blocked: !student.blocked })}>
-                          {student.blocked ? "בטל חסימה" : "חסום שליחה"}
-                        </button>
-                        <button type="button" className="font-bold text-red-200 hover:underline"
-                          onClick={() => { setDeleting(student); setEditing(null); setError(""); }}>מחיקה</button>
-                      </div>
-                    </td>
                   </tr>
                 ))}
-                {!visibleStudents.length && <tr><td colSpan={6} className="px-3 py-4 text-slate-400">
+                {!visibleStudents.length && <tr><td colSpan={5} className="px-3 py-4 text-slate-400">
                   {students.length ? "לא נמצאו תלמידים שמתאימים לסינון." : "אין תלמידים להצגה."}
                 </td></tr>}
               </tbody>
             </table>
           </div>
         )}
+        {activeStudent && !quotaStudent && (
+          <ScanModal title={activeStudent.fullName || "פרטי תלמיד"} onClose={() => setActiveStudent(null)}>
+            <p className="mt-3"><bdi>{activeStudent.id}</bdi></p>
+            {error && <p role="alert" className="text-red-200">{error}</p>}
+            {message && <p role="status" className="text-emerald-200">{message}</p>}
+            <div className="mt-3 flex flex-wrap gap-3 text-sm">
+              <button type="button" className="font-bold text-sky-200 hover:underline"
+                onClick={() => setQuotaStudent(activeStudent.id)}>עדכון מכסה</button>
+              <button type="button" className="font-bold text-sky-200 hover:underline"
+                onClick={() => { setEditing({ previous: activeStudent, student: activeStudent }); setDeleting(null); }}>עריכה</button>
+              <button type="button" className="font-bold text-amber-200 hover:underline"
+                onClick={() => void updateStudent(activeStudent, { ...activeStudent, blocked: !activeStudent.blocked })}>
+                {activeStudent.blocked ? "בטל חסימה" : "חסום שליחה"}
+              </button>
+              <button type="button" className="font-bold text-red-200 hover:underline"
+                onClick={() => { setDeleting(activeStudent); setEditing(null); }}>מחיקה</button>
+            </div>
         {deleting && (
           <div role="alert" className="mt-4 space-y-3 rounded-xl border border-red-400/30 p-3 text-sm">
             <p>להסיר את {deleting.fullName || "התלמיד"} (<bdi>{deleting.id}</bdi>) מגיליון המיפוי?</p>
@@ -276,6 +292,9 @@ export function RegistrationTab({
             </div>
           </form>
         )}
+          </ScanModal>
+        )}
+        {quotaStudent && <QuotaStudentDialog pin={pin} station={station} query={quotaStudent} onClose={() => setQuotaStudent(null)} />}
       </SectionCard>
     </div>
   );

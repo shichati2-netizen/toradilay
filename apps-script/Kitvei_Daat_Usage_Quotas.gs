@@ -31,6 +31,14 @@ const KD_CHARACTERS_PER_UNIT = 1000;
 const KD_CREDITS_PER_UNIT = 1.5;
 const KD_MILLICREDITS_PER_CREDIT = 1000;
 const KD_CREDIT_PURCHASES_SHEET = 'רכישת קרדיטים לפי חודש';
+const KD_MONTHLY_PACKAGE_BEFORE_VAT_SHEKELS = 1100;
+const KD_MONTHLY_PACKAGE_VAT_RATE = 0.18;
+const KD_MONTHLY_PACKAGE_SHEKELS = Number((KD_MONTHLY_PACKAGE_BEFORE_VAT_SHEKELS * (1 + KD_MONTHLY_PACKAGE_VAT_RATE)).toFixed(2));
+const KD_MONTHLY_PACKAGE_CREDITS = 1500;
+const KD_REPORT_MONEY_HEADERS = ['עלות שימוש בש״ח', 'יתרה בש״ח'];
+const KD_MONEY_REPORT_SCHEMA = 2;
+const KD_REPORT_STUDENT_BASELINES = 'KD_REPORT_STUDENT_BASELINES';
+const KD_DECLARATION_ACCOUNT_BLOCK = 'KD_DECLARATION_ACCOUNT_BLOCK_';
 const KD_CREDITS_USED_HEADER = 'קרדיטים שנוצלו';
 const KD_CREDITS_REMAINING_HEADER = 'קרדיטים שנותרו';
 // Keep provider snapshots and reset baselines in thousandths of a credit.
@@ -378,6 +386,7 @@ function kdResolveScanOverage_(props, master, review, block) {
     }
     mapping.getRange(matching[0], 3).setValue('חסום');
     SpreadsheetApp.flush();
+    props.setProperty(KD_DECLARATION_ACCOUNT_BLOCK + review.studentId, 'blocked');
   }
   review.resolved = block ? 'blocked' : 'reviewed';
   props.setProperty(KD_SCAN_OVERAGE + review.id, JSON.stringify(review));
@@ -455,10 +464,9 @@ function kdAlertUnread_(state, defaultUnread) {
 
 function kdReadManagementHistory_(props, master, includeNedarim) {
   const sheet = master.getSheetByName(KD_MANAGEMENT_ALERT_HISTORY);
-  if (!sheet || sheet.getLastRow() < 2) return [];
   const saved = props.getProperties();
-  const width = Math.min(sheet.getLastColumn(), 9);
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getDisplayValues();
+  const rows = sheet && sheet.getLastRow() > 1
+    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.min(sheet.getLastColumn(), 9)).getDisplayValues() : [];
   const entries = new Map();
   for (const [alertId, at, title, status, monthLabel, name, studentId, units, json] of rows) {
     if (!/^[A-Za-z0-9_-]{43}$/.test(alertId) || (!includeNedarim && title.includes('נדרים'))) continue;
@@ -470,6 +478,22 @@ function kdReadManagementHistory_(props, master, includeNedarim) {
     }
     entries.set(alertId, { alertId, at, title, status, monthLabel, name, studentId, units, details,
       unread: kdAlertUnread_(saved[KD_MANAGEMENT_ALERT_READ + alertId], false) });
+  }
+  const ledger = includeNedarim && master.getSheetByName(KD_NEDARIM_REVIEW);
+  if (ledger && ledger.getLastRow() >= 4) {
+    const records = ledger.getRange(4, 1, ledger.getLastRow() - 3, kdNedarimLedgerWidth_(ledger)).getValues();
+    for (const record of records) {
+      if (record[6] !== 'זוכה' || !/^[1-9]\d{0,19}$/.test(String(record[0])) ||
+          !Number.isFinite(new Date(record[1]).getTime())) continue;
+      const payment = kdNedarimPendingEntry_(record);
+      const alertId = kdManagementAlertId_(payment.assigned ? 'nedarim-verification' : 'nedarim-pending', payment.transaction);
+      const old = entries.get(alertId);
+      const month = kdHebrewMonthForDate_(Utilities.formatDate(new Date(payment.at), 'Asia/Jerusalem', 'yyyy-MM-dd'));
+      entries.set(alertId, { alertId, at: old?.at || payment.at, title: 'תשלום נדרים זוכה',
+        status: 'טופלה', monthLabel: kdMonthLabel_(month), name: payment.name, studentId: payment.studentId,
+        details: { cents: payment.cents, units: Number(record[9]) || payment.units },
+        unread: kdAlertUnread_(saved[KD_MANAGEMENT_ALERT_READ + alertId], false) });
+    }
   }
   return [...entries.values()];
 }
@@ -634,7 +658,7 @@ function kdQuotaAction_(body) {
       if (!body.creditsSupported && (kdCreditMode_(settings) || body.settings?.usageBasis === 'credits')) {
         throw new Error('יש לעדכן את התוכנה לגרסה שתומכת בתצוגת קרדיטים.');
       }
-      if (body.action === 'quota-student' && !settings.enabled) {
+      if (body.action === 'quota-student' && !settings.enabled && body.checkDeclarationBlock !== true) {
         return transcriptionJsonOutput_(Object.assign(output, { enabled: false }));
       }
       const master = kdQuotaMaster_(props);
@@ -800,7 +824,7 @@ function kdQuotaAction_(body) {
         const index = kdQuotaUsageIndex_(master, settings);
         if (body.action === 'quota-search') {
           return transcriptionJsonOutput_(Object.assign(output, {
-            students: kdQuotaSearch_(master, settings, index, limits, month, body.query), monthLabel: kdMonthLabel_(month), month: month
+            students: kdQuotaSearch_(master, settings, index, limits, month, body.query), usageBasis: kdCreditMode_(settings) ? 'credits' : 'characters', monthLabel: kdMonthLabel_(month), month: month
           }));
         }
         if (body.usageBasis && (body.usageBasis === 'credits') !== kdCreditMode_(settings)) {
@@ -830,16 +854,30 @@ function kdQuotaAction_(body) {
         return transcriptionJsonOutput_(Object.assign(output, {
           settings: Object.assign(kdPublicQuotaConfig_(settings, limits, month, kdMonthlyCreditPurchases_(master).get(month) ?? null),
             { resetEpoch: kdCreditReset_(props)?.id || '' }),
-          reportId: props.getProperty(KD_QUOTA_REPORT), purchaseSyncPending: purchaseSyncPending,
+          reportId: props.getProperty(KD_QUOTA_REPORT),
+          monthlyReportPreviewUrl: typeof kdMonthlyReportPreviewPage_ === 'function' && ScriptApp.getService().getUrl()
+            ? ScriptApp.getService().getUrl() + '?action=monthly-report-preview' : null,
+          purchaseSyncPending: purchaseSyncPending,
           settingsUrl: master.getUrl() + '#gid=' + settingsSheet.getSheetId(),
           recipients: kdReadQuotaRecipients_(settingsSheet), resetRequired: resetRequired
         }));
       }
       const studentId = String(body.studentId || '');
       if (!/^\d{9}$/.test(studentId)) throw new Error('תעודת הזהות אינה תקינה.');
+      const confirming = typeof body.confirmOverageMonth === 'string';
+      const reportBlock = body.checkDeclarationBlock === true &&
+        (props.getProperty(KD_DECLARATION_ACCOUNT_BLOCK + studentId) ||
+          kdScanOverageReviews_(props).some(review => review.studentId === studentId && review.resolved === 'blocked'));
+      if (reportBlock) {
+        const mapping = master.getSheetByName(TORADELIA_HANDWRITING_MAPPING_TAB);
+        const blocked = mapping.getDataRange().getDisplayValues().slice(1).some(row =>
+          kdQuotaMappingId_(row[0]) === studentId && row[2] === 'חסום');
+        if (blocked) return transcriptionJsonOutput_(Object.assign(output, { enabled: true, declarationBlocked: true }));
+        props.deleteProperty(KD_DECLARATION_ACCOUNT_BLOCK + studentId);
+      }
+      if (!settings.enabled) return transcriptionJsonOutput_(Object.assign(output, { enabled: false }));
       const usage = kdQuotaUsageIndex_(master, settings).get(month + ':' + studentId);
       let scanOverageMonth = kdScanQuotaMonth_(props, settings, month, studentId, usage);
-      const confirming = typeof body.confirmOverageMonth === 'string';
       if (confirming) {
         if (month !== body.confirmOverageMonth) throw new Error('התחיל חודש חדש. יש לבדוק שוב את יתרת המכסה.');
         if (scanOverageMonth) {
@@ -862,7 +900,7 @@ function kdQuotaAction_(body) {
         }
       }
       return transcriptionJsonOutput_(Object.assign(output, { overageDeclarationAccepted: confirming }, usage ? {
-        enabled: true, month: month, scanOverageMonth: scanOverageMonth, usageBasis: kdCreditMode_(settings) ? 'credits' : 'characters', balance: usage.balance,
+        enabled: true, month: month, studentName: usage.name, scanOverageMonth: scanOverageMonth, usageBasis: kdCreditMode_(settings) ? 'credits' : 'characters', balance: usage.balance,
         charactersPerCredit: kdCreditMode_(settings) ? settings.charactersPerCredit ?? null : undefined,
         usageNote: kdCreditMode_(settings) ? master.getSheetByName(KD_CREDIT_DETAIL)?.getRange('A1').getNote() : undefined
       } : { enabled: true, pendingAssociation: true }));
@@ -1856,7 +1894,7 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
   const sourceModified = source.getLastUpdated();
   const gregorianMonth = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM');
   const version = function() {
-    return JSON.stringify([settings.sourceId, sourceModified.getTime(), master.getId(), rosterHash, currentMonth, gregorianMonth, reset?.id || '', [...purchases.entries()].sort()]);
+    return JSON.stringify([settings.sourceId, sourceModified.getTime(), master.getId(), rosterHash, currentMonth, gregorianMonth, reset?.id || '', [...purchases.entries()].sort(), KD_MONEY_REPORT_SCHEMA]);
   };
   if (!resetRequested && props.getProperty(KD_QUOTA_SYNC) === version() && master.getSheetByName(detailName) &&
       master.getSheetByName(monthlyName) && master.getSheetByName(KD_QUOTA_OVERVIEW) && reportId) return;
@@ -1901,6 +1939,12 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
       rawUnit + ' מנקודת ייחוס שטרם שויכו: ' + (credits ? kdCreditCharacters_(converted.unassigned) : converted.unassigned) + '.';
   }
   imported.hebrew?.forEach(function(rows, month) { parsed.set(month, rows); });
+  const financialUsage = credits ? new Map(parsed) : null;
+  const financeLimits = credits ? JSON.parse(props.getProperty(KD_REPORT_STUDENT_BASELINES) || '{}') : null;
+  if (financeLimits && financeLimits[currentMonth] === undefined) {
+    financeLimits[currentMonth] = settings.personalUnits * KD_CREDITS_PER_UNIT;
+    props.setProperty(KD_REPORT_STUDENT_BASELINES, JSON.stringify(financeLimits));
+  }
   if (!parsed.has(currentMonth)) parsed.set(currentMonth, []);
   purchases.forEach(function(_, month) {
     if (!parsed.has(month)) parsed.set(month, []);
@@ -1932,8 +1976,8 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
   const details = [['חודש', 'תלמיד', ...metrics, 'שיוך']];
   const summaries = [['חודש', 'תלמידים בדוח', ...metrics, 'תלמידים שהגיעו למכסה', 'שורות ללא שיוך']];
   if (credits) {
-    details[0].push(KD_CREDITS_USED_HEADER);
-    summaries[0].push(KD_CREDITS_USED_HEADER, KD_CREDITS_REMAINING_HEADER);
+    details[0].push(KD_CREDITS_USED_HEADER, ...KD_REPORT_MONEY_HEADERS);
+    summaries[0].push(KD_CREDITS_USED_HEADER, KD_CREDITS_REMAINING_HEADER, ...KD_REPORT_MONEY_HEADERS);
   }
   const history = [...(imported.sourceHistory || [])];
   const thresholds = settings.alerts;
@@ -1941,6 +1985,12 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
   monthKeys.forEach(function(month) {
     const sourceRows = parsed.get(month);
     const rawRows = rawUsage.get(month);
+    const financeRows = financialUsage?.get(month) || [];
+    const financeByName = new Map();
+    financeRows.forEach(([name, used]) => {
+      const key = kdName_(name);
+      financeByName.set(key, (financeByName.get(key) || 0) + used);
+    });
     const rows = [...sourceRows];
     const counts = Object.create(null);
     let reached = 0;
@@ -1950,6 +2000,13 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
       counts[key] = (counts[key] || 0) + 1;
     });
     const actual = new Set(Object.keys(counts));
+    if (credits && reset) financeRows.forEach(([name]) => {
+      const key = kdName_(name);
+      if (!counts[key]) {
+        rows.push([name, 0]);
+        counts[key] = 1;
+      }
+    });
     if (month === currentMonth) Object.entries(roster).forEach(function(pair) {
       if (pair[1].ids.size !== 1 || counts[pair[0]]) return;
       rows.push([pair[1].name, 0]);
@@ -1957,10 +2014,15 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
     });
     rows.forEach(function(row, index) {
       const key = kdName_(row[0]);
-      const creditCells = credits ? [(rawRows[index]?.[1] ?? 0) / KD_MILLICREDITS_PER_CREDIT] : [];
+
       const ids = roster[key]?.ids;
       const duplicate = counts[key] !== 1 || (ids && ids.size > 1);
       const id = !duplicate && ids?.size === 1 ? [...ids][0] : '';
+      const financialCredits = (financeByName.get(key) || 0) / KD_MILLICREDITS_PER_CREDIT;
+      const personalBudget = financeLimits?.[month];
+      const creditCells = credits ? [(rawRows[index]?.[1] ?? 0) / KD_MILLICREDITS_PER_CREDIT,
+        duplicate ? '' : kdReportCreditMoney_(financialCredits),
+        id && personalBudget !== undefined ? kdReportCreditMoney_(Math.max(0, personalBudget - financialCredits)) : ''] : [];
       if (actual.has(key)) {
         const limit = id ? kdStudentQuotaLimit_(settings, limits, month, id) / KD_CHARACTERS_PER_UNIT : '';
         const entry = kdQuotaHistoryRow_(kdMonthLabel_(month), row[0], credits ? '' : row[1], ['', '', ''], limit,
@@ -1969,7 +2031,7 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
         history.push(entry);
       }
       if (!id) {
-        if (reset && !row[1]) return;
+        if (reset && !row[1] && !financialCredits) return;
         unlinked++;
         details.push([kdMonthLabel_(month), row[0], '', row[1] / KD_CHARACTERS_PER_UNIT, '', '', '', '', row[1], '', '', '',
           duplicate ? 'כפילות' : 'טרם שויך', ...creditCells]);
@@ -1988,6 +2050,8 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
       ? Math.round(settings.institutionUnits * KD_CHARACTERS_PER_UNIT)
       : kdCreditCharacters_(Math.round(purchasedCredits * KD_MILLICREDITS_PER_CREDIT));
     const creditsUsed = rawTotal / KD_MILLICREDITS_PER_CREDIT;
+    const financialCreditsUsed = financeRows.reduce((sum, [, used]) => sum + used, 0) / KD_MILLICREDITS_PER_CREDIT;
+    const financialCreditBudget = purchasedCredits ?? KD_MONTHLY_PACKAGE_CREDITS;
     const creditBudget = purchasedCredits ?? (credits && institution && month === currentMonth
       ? kdQuotaToStorage_(settings.institutionUnits, settings) : null);
     const creditsRemaining = kdReportCreditsRemaining_(imported.detailedProvider, month, creditBudget, creditsUsed);
@@ -1995,7 +2059,8 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
     summaries.push([kdMonthLabel_(month), sourceRows.length, ...(institution ? [
       ...kdQuotaReportCells_(balance, true), balance.percent / 100, ...kdQuotaReportCells_(balance, false), kdQuotaFlag_(balance)
     ] : ['', total / KD_CHARACTERS_PER_UNIT, '', '', '', '', total, '', '', '']), reached, unlinked,
-      ...(credits ? [creditsUsed, creditsRemaining] : [])]);
+      ...(credits ? [creditsUsed, creditsRemaining, kdReportCreditMoney_(financialCreditsUsed),
+        kdReportCreditMoney_(Math.max(0, financialCreditBudget - financialCreditsUsed))] : [])]);
   });
   kdArchiveQuotaHistory_(master, settings, history, report);
   kdWriteUsageReport_(master, detailName, details).getRange('A1').setNote(basis);
@@ -2016,19 +2081,25 @@ function kdSyncUsage_(props, master, settings, currentMonth, limits, resetReques
   props.setProperty(KD_QUOTA_SYNC, version());
 }
 
+function kdReportCreditMoney_(credits) {
+  return Math.round(credits * KD_MONTHLY_PACKAGE_SHEKELS / KD_MONTHLY_PACKAGE_CREDITS * 100) / 100;
+}
+
 function kdQuotaOverviewRows_(label, unit, summaries, details) {
   const institution = summaries.find(function(row) { return row[0] === label; });
   const monthlyCredits = summaries[0].indexOf(KD_CREDITS_USED_HEADER);
   const studentCredits = details[0].indexOf(KD_CREDITS_USED_HEADER);
   const remainingCredits = summaries[0].indexOf(KD_CREDITS_REMAINING_HEADER);
+  const monthMoney = KD_REPORT_MONEY_HEADERS.map(header => summaries[0].indexOf(header));
+  const studentMoney = KD_REPORT_MONEY_HEADERS.map(header => details[0].indexOf(header));
   return [
-    ['החודש העברי: ' + label, '', '', '', '', ...(monthlyCredits < 0 ? [] : ['', ''])],
-    ['מוסד (' + unit + ')', 'מכסה', 'נוצלו', 'נותרו', 'אחוז ניצול', ...(monthlyCredits < 0 ? [] : [KD_CREDITS_USED_HEADER, KD_CREDITS_REMAINING_HEADER])],
+    ['החודש העברי: ' + label, '', '', '', '', ...(monthlyCredits < 0 ? [] : ['', '', ...KD_REPORT_MONEY_HEADERS.map(() => '')])],
+    ['מוסד (' + unit + ')', 'מכסה', 'נוצלו', 'נותרו', 'אחוז ניצול', ...(monthlyCredits < 0 ? [] : [KD_CREDITS_USED_HEADER, KD_CREDITS_REMAINING_HEADER, ...KD_REPORT_MONEY_HEADERS])],
     ['כלל המוסד', institution[2], institution[3], institution[4], institution[6],
-      ...(monthlyCredits < 0 ? [] : [institution[monthlyCredits], institution[remainingCredits]])],
-    ['תלמיד (' + unit + ')', 'מכסה', 'נוצלו', 'נותרו', 'אחוז ניצול', ...(studentCredits < 0 ? [] : [KD_CREDITS_USED_HEADER, ''])],
+      ...(monthlyCredits < 0 ? [] : [institution[monthlyCredits], institution[remainingCredits], ...monthMoney.map(column => institution[column] ?? "")])],
+    ['תלמיד (' + unit + ')', 'מכסה', 'נוצלו', 'נותרו', 'אחוז ניצול', ...(studentCredits < 0 ? [] : [KD_CREDITS_USED_HEADER, '', ...KD_REPORT_MONEY_HEADERS])],
     ...details.filter(function(row) { return row[0] === label; }).map(function(row) {
-      return [row[1], row[2], row[3], row[4], row[6], ...(studentCredits < 0 ? [] : [row[studentCredits], ''])];
+      return [row[1], row[2], row[3], row[4], row[6], ...(studentCredits < 0 ? [] : [row[studentCredits], '', ...studentMoney.map(column => row[column] ?? '')])];
     })
   ];
 }
@@ -2060,6 +2131,12 @@ function kdWriteQuotaOverview_(book, rows) {
     sheet.setColumnWidth(6, 140);
   }
   sheet.setColumnWidth(1, 220);
+  const moneyColumn = rows[1].indexOf(KD_REPORT_MONEY_HEADERS[0]) + 1;
+  if (moneyColumn) {
+    sheet.getRange(3, moneyColumn, 1, 2).setNumberFormat('₪#,##0.00');
+    if (rows.length > 4) sheet.getRange(5, moneyColumn, rows.length - 4, 2).setNumberFormat('₪#,##0.00');
+  }
+
 }
 
 function kdWriteProviderUsage_(book, provider) {
@@ -2133,6 +2210,10 @@ function kdWriteUsageReport_(book, name, rows) {
   const length = requiredRows - 1;
   const creditsColumn = rows[0].indexOf(KD_CREDITS_USED_HEADER) + 1;
   if (creditsColumn) sheet.getRange(2, creditsColumn, length, 1).setNumberFormat('#,##0.00#');
+  for (const heading of KD_REPORT_MONEY_HEADERS) {
+    const column = rows[0].indexOf(heading) + 1;
+    if (column) sheet.getRange(2, column, length, 1).setNumberFormat('₪#,##0.00');
+  }
   const remainingCreditsColumn = rows[0].indexOf(KD_CREDITS_REMAINING_HEADER) + 1;
   if (remainingCreditsColumn) sheet.getRange(2, remainingCreditsColumn, length, 1).setNumberFormat('#,##0.00##');
   sheet.getRange(2, 3, length, 4).setNumberFormat('#,##0.###');
@@ -2831,7 +2912,7 @@ function syncKitveiDaatDriveChanges() {
     if (!settings.enabled || !settings.sourceId || !kdCreditMode_(settings)) return;
     const lastSync = JSON.parse(props.getProperty(KD_QUOTA_SYNC) || '[]');
     const modified = DriveApp.getFileById(settings.sourceId).getLastUpdated().getTime();
-    if (lastSync[0] === settings.sourceId && lastSync[1] === modified) return;
+    if (lastSync[0] === settings.sourceId && lastSync[1] === modified && lastSync[8] === KD_MONEY_REPORT_SCHEMA) return;
     const master = kdQuotaMaster_(props);
     const month = kdCurrentMonth_();
     kdSyncUsage_(props, master, settings, month, kdQuotaOverrides_(props, master, settings, month));

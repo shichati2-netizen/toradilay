@@ -3,10 +3,6 @@ const KD_MONTHLY_REPORT_VISITS = 'ספירת משתמשים חודשית';
 const KD_MONTHLY_REPORT_SECRET = 'KD_MONTHLY_REPORT_VISIT_SECRET';
 const KD_MONTHLY_REPORT_STARTED = 'KD_MONTHLY_REPORT_STARTED_AT';
 const KD_COMPACT_REPORT_FORM = 'KD_COMPACT_MONTHLY_REPORT_FORM_ID';
-const KD_MONTHLY_PACKAGE_BEFORE_VAT_SHEKELS = 1100;
-const KD_MONTHLY_PACKAGE_VAT_RATE = 0.18;
-const KD_MONTHLY_PACKAGE_SHEKELS = Number((KD_MONTHLY_PACKAGE_BEFORE_VAT_SHEKELS * (1 + KD_MONTHLY_PACKAGE_VAT_RATE)).toFixed(2));
-const KD_MONTHLY_PACKAGE_CREDITS = 1500;
 const KD_MONTHLY_GIFT_CREDITS = 5;
 const KD_MONTHLY_CARRYOVER_MONTH = '5787-04';
 const KD_MONTHLY_CARRYOVER_CREDITS = 2.29;
@@ -146,7 +142,7 @@ function kdMonthlyReportPreferences_(master) {
 
 function kdMonthlyReportIsDue_(month, now) {
   const timezone = 'Asia/Jerusalem';
-  if (Number(Utilities.formatDate(now, timezone, 'H')) < 15) return false;
+  if (Number(Utilities.formatDate(now, timezone, 'H')) < 9) return false;
   const localDate = Utilities.formatDate(now, timezone, 'yyyy-MM-dd');
   const day = Date.parse(localDate + 'T00:00:00Z');
   const monthDaysAgo = days => kdHebrewMonthForDate_(new Date(day - days * 86400000).toISOString().slice(0, 10));
@@ -262,9 +258,9 @@ function kdMonthlyReportMessage_(form, record, token, pdf) {
       item.asTextItem().createResponse(text));
   }
   const url = response.toPrefilledUrl();
-  const subject = 'כתבי דעת — דוח חודשי ' + report.monthLabel + (record.revision ? ' (מתוקן)' : '') +
+  const subject = (record.onDemand ? 'כתבי דעת — דוח שימוש מעודכן ' : 'כתבי דעת — דוח חודשי ') + report.monthLabel + (record.revision ? ' (מתוקן)' : '') +
     (record.test ? ' — ניסיון' : '');
-  const intro = record.revision ? 'מצורף הדוח החודשי המתוקן.' : 'מצורף הדוח החודשי בפורמט PDF.';
+  const intro = record.revision ? 'מצורף הדוח המתוקן.' : record.onDemand ? 'מצורף דוח השימוש המעודכן בפורמט PDF.' : 'מצורף הדוח החודשי בפורמט PDF.';
   const escape = kdQuotaHtml_;
   const htmlBody = '<table role="presentation" dir="rtl" lang="he" width="100%" style="border-collapse:collapse"><tr>' +
     '<td align="right" dir="rtl" style="text-align:right;font:16px Arial;color:#342113">' +
@@ -348,7 +344,7 @@ const KD_MONTHLY_REPORT_LOGO_PNG = [
 
 function kdMonthlyReportPdf_(report, revision) {
   const html = kdMonthlyReportPdfHtml_(report, revision, KD_MONTHLY_REPORT_LOGO_PNG);
-  const filename = 'כתבי דעת - דוח חודשי ' + report.monthLabel + (revision ? ' - מתוקן' : '') + '.pdf';
+  const filename = (report.onDemand ? 'כתבי דעת - דוח שימוש מעודכן ' : 'כתבי דעת - דוח חודשי ') + report.monthLabel + (revision ? ' - מתוקן' : '') + '.pdf';
   return Utilities.newBlob(html, 'text/html', 'report.html').getAs('application/pdf').setName(filename);
 }
 
@@ -401,7 +397,11 @@ function kdMonthlyReportPdfHtml_(report, revision, logo) {
 }
 
 function kdMonthlyReportValidateEdit_(params, original) {
-  if (original.layout === 'compact') return kdValidateCompactMonthlyEdit_(params);
+  if (original.layout === 'compact') {
+    const report = kdValidateCompactMonthlyEdit_(params);
+    if (original.onDemand) report.onDemand = true;
+    return report;
+  }
   const monthLabel = String(params.monthLabel || '').trim();
   if (!kdMonth_(monthLabel)) throw new Error('יש להזין חודש עברי ושנה תקינים.');
   const report = { monthLabel: kdMonthLabel_(kdMonth_(monthLabel)) };
@@ -519,7 +519,7 @@ function onKitveiDaatMonthlyReportFormSubmit(event) {
     const preferences = kdMonthlyReportPreferences_(kdQuotaMaster_(props));
     if (!record || record.expires <= Date.now() || record.sending || String(record.revision) !== revision ||
         respondent !== record.recipient || compact !== (record.report.layout === 'compact') ||
-        !(preferences?.recipients.includes(respondent) || (record.test &&
+        !(preferences?.recipients.includes(respondent) || ((record.test || record.onDemand) &&
           respondent === String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase()))) return;
     let report;
     try {
@@ -620,7 +620,7 @@ function kdCompactMonthlyReportHtml_(report, revision, logo) {
     footer { margin-top:38pt; padding-top:9pt; border-top:1pt solid #d6bb9c; color:#714f34; font-size:9pt; }
     footer p { margin:4pt 0 0; }
     </style></head><body><div class="frame">
-    <table class="masthead"><tr><td><h1>דוח שימוש חודשי</h1><p class="period">${escape(report.monthLabel)}${revision ? ' · דוח מתוקן' : ''}</p></td>
+    <table class="masthead"><tr><td><h1>${report.onDemand ? 'דוח שימוש מעודכן' : 'דוח שימוש חודשי'}</h1><p class="period">${escape(report.monthLabel)}${revision ? ' · דוח מתוקן' : ''}</p></td>
     <td class="brand"><img src="data:image/png;base64,${logo}" alt="כתבי דעת">ישיבת דעת אהרן</td></tr></table>
     <section><h2>שימוש וסריקה</h2><table><tbody>${usage}</tbody></table></section>
     <section><h2>עלויות כולל מע״מ</h2><table><tbody>${costs}</tbody></table>
@@ -685,14 +685,8 @@ function setupKitveiDaatSharedReports() {
     const url = ScriptApp.getService().getUrl();
     if (!url) throw new Error('יש לפרוס את אפליקציית האינטרנט לפני הוספת הכפתור.');
     const payments = kdSyncSharedNedarimPayments_(master, copy);
-    const control = copy.getSheetByName(KD_SHARED_MONTHLY_MAIL_TAB) || copy.insertSheet(KD_SHARED_MONTHLY_MAIL_TAB);
-    control.setRightToLeft(true);
-    control.setColumnWidth(1, 310);
-    control.setRowHeight(1, 40);
-    const link = SpreadsheetApp.newRichTextValue().setText('שלח לי את דוח החודש העדכני')
-      .setLinkUrl(url + '?action=monthly-report-now').build();
-    control.getRange('A1').setRichTextValue(link).setBackground('#f0e0cc').setFontWeight('bold');
-    control.getRange('A2').setValue('השליחה זמינה בחשבון מנהל הדוחות.');
+    kdWriteMonthlyReportButton_(master, url);
+    kdWriteMonthlyReportButton_(copy, url);
     if (!ScriptApp.getProjectTriggers().some(trigger => trigger.getHandlerFunction() === 'syncKitveiDaatSharedNedarimPayments')) {
       ScriptApp.newTrigger('syncKitveiDaatSharedNedarimPayments').timeBased().everyMinutes(15).create();
     }
@@ -702,11 +696,45 @@ function setupKitveiDaatSharedReports() {
   }
 }
 
-function kdMonthlyReportNowPage_(params, submit) {
-  const title = 'שליחת דוח חודשי עדכני';
+function kdWriteMonthlyReportButton_(book, url) {
+  const control = book.getSheetByName(KD_SHARED_MONTHLY_MAIL_TAB) || book.insertSheet(KD_SHARED_MONTHLY_MAIL_TAB);
+  control.setRightToLeft(true);
+  control.setColumnWidth(1, 340);
+  control.setRowHeight(1, 40);
+  const link = SpreadsheetApp.newRichTextValue().setText('פתח תצוגה מקדימה של דוח השימוש')
+    .setLinkUrl(url + '?action=monthly-report-preview').build();
+  control.getRange('A1').setRichTextValue(link).setBackground('#f0e0cc').setFontWeight('bold');
+  control.getRange('A2').setValue('לאחר התצוגה אפשר לפתוח טופס לשליחת הדוח למייל.');
+}
+
+function kdMonthlyReportPreviewPage_() {
+  const title = 'דוח שימוש מעודכן';
+  if (!kdMonthlyReportOwner_()) return kdQuotaPage_('<p role="alert">יש לפתוח את הקישור בחשבון Google של מנהל הדוחות.</p>', title);
+  try {
+    const report = kdReadCurrentMonthlyReport_(PropertiesService.getScriptProperties());
+    const formUrl = ScriptApp.getService().getUrl() + '?action=monthly-report-now';
+    const button = '<p style="margin:0 0 12pt"><a target="_top" href="' + kdQuotaHtml_(formUrl) +
+      '" style="display:inline-block;padding:9pt 14pt;border-radius:6pt;color:white;background:#805122">פתח טופס שליחה למייל</a></p>';
+    const html = kdMonthlyReportPdfHtml_(report, 0, KD_MONTHLY_REPORT_LOGO_PNG)
+      .replace('<body><div class="frame">', '<body style="max-width:720px;margin:20px auto;padding:0 12px">' + button + '<div class="frame">');
+    return HtmlService.createHtmlOutput(html).setTitle(title + ' · כתבי דעת')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  } catch (error) {
+    console.error('Kitvei Daat report preview:', error.message);
+    return kdQuotaPage_('<p role="alert">לא ניתן להפיק כעת דוח מעודכן ממקור הנתונים.</p>', title);
+  }
+}
+
+function kdMonthlyReportOwner_() {
   const owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
   const visitor = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
-  if (!owner || visitor !== owner) {
+  return owner && owner === visitor ? owner : '';
+}
+
+function kdMonthlyReportNowPage_(params, submit) {
+  const title = 'שליחת דוח חודשי עדכני';
+  const owner = kdMonthlyReportOwner_();
+  if (!owner) {
     return kdQuotaPage_('<p role="alert">יש לפתוח את הקישור בחשבון Google של מנהל הדוחות.</p>', title);
   }
   const cache = CacheService.getScriptCache();
@@ -739,10 +767,7 @@ function kdMonthlyReportNowPage_(params, submit) {
   }
 }
 
-function kdSendCurrentMonthlyReport_(recipient) {
-  if (MailApp.getRemainingDailyQuota() < 1) throw new Error('מכסת המיילים היומית מוצתה.');
-  const props = PropertiesService.getScriptProperties();
-  const master = kdQuotaMaster_(props);
+function kdReadCurrentMonthlyReport_(props, master = kdQuotaMaster_(props)) {
   const settings = kdQuotaConfig_(props);
   const now = new Date();
   const month = kdHebrewMonthForDate_(Utilities.formatDate(now, 'Asia/Jerusalem', 'yyyy-MM-dd'));
@@ -774,12 +799,22 @@ function kdSendCurrentMonthlyReport_(recipient) {
       characters: job.characters, pages: job.pages };
   });
   const report = kdMonthlyReportFromJobs_(props, master, month, rows);
+  report.onDemand = true;
   report.notes.unshift('הדוח הופק ב־' + Utilities.formatDate(now, 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm') +
     '. דוח הספק עודכן ב־' + Utilities.formatDate(source.getLastUpdated(), 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm') + '.');
+  return report;
+}
+
+function kdSendCurrentMonthlyReport_(recipient) {
+  if (MailApp.getRemainingDailyQuota() < 1) throw new Error('מכסת המיילים היומית מוצתה.');
+  const props = PropertiesService.getScriptProperties();
+  const master = kdQuotaMaster_(props);
+  const report = kdReadCurrentMonthlyReport_(props, master);
+  const now = new Date();
   const recipients = kdMonthlyReportPreferences_(master)?.recipients || [];
   const form = kdEnsureCompactMonthlyForm_(props, [...new Set([...recipients, recipient])]);
   const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-  const record = { recipient, report, revision: 0, expires: now.getTime() + KD_MONTHLY_REPORT_EDIT_MS };
+  const record = { recipient, report, revision: 0, expires: now.getTime() + KD_MONTHLY_REPORT_EDIT_MS, onDemand: true };
   const message = kdMonthlyReportMessage_(form, record, token);
   props.setProperty(KD_MONTHLY_REPORT_EDIT + token, JSON.stringify(record));
   MailApp.sendEmail(message);

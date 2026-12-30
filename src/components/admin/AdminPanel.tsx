@@ -57,7 +57,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Sparkles }> = [
   { id: "effects", label: "אפקטים ועיצוב", icon: Sparkles },
   { id: "drive", label: "כונן יעד ודיסק און קי", icon: HardDrive },
   { id: "google", label: "חשבון Google ודרייב", icon: Cloud },
-  { id: "registration", label: "רישום תלמידים", icon: FileSpreadsheet },
+  { id: "registration", label: "רשימת תלמידים", icon: FileSpreadsheet },
   { id: "transcription", label: "תמלול קולי", icon: Mic },
   { id: "handwriting", label: "כתב יד", icon: FileSpreadsheet },
   { id: "hi-sichosi", label: "היא שיחתי", icon: ScanLine },
@@ -344,7 +344,7 @@ export function AdminPanel({
                 <div>
                   <h3 className="font-serif text-lg font-black text-white">{station ? "ניהול מנהל העמדה" : "ניהול העמדה"}</h3>
                   <p className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                    <span>{station ? "רישום תלמידים, מכסות ונתוני שימוש" : pin ? "הגדרות, אפקטים וסטטיסטיקה" : "נדרש קוד מנהל"}</span>
+                    <span>{station ? "רשימת תלמידים, מכסות ונתוני שימוש" : pin ? "הגדרות, אפקטים וסטטיסטיקה" : "נדרש קוד מנהל"}</span>
                     {pin && googleEmail && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200" dir="ltr">
                         ● {googleEmail}

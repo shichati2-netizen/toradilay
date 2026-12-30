@@ -5,6 +5,7 @@ import { Bell, X } from "lucide-react";
 import type { RegisteredStudent } from "@/lib/types";
 import { CHARACTERS_PER_UNIT, type QuotaAlerts } from "@/lib/usage-quotas";
 import { fetchRegisteredStudents, managementHeaders, updateRegisteredStudent } from "@/lib/client/api";
+import { QuotaStudentDialog } from "./QuotaStudentEditor";
 import { useBackgroundSettingsSave } from "./settings-save";
 import { SectionCard, inputClass } from "./ui";
 
@@ -24,7 +25,7 @@ type NedarimVerification = ReadState & {
 };
 type AlertHistory = ReadState & { title: string; at: string; status: string; monthLabel: string;
   name: string; studentId: string; units: string; details?: Partial<NedarimVerification & NedarimPayment> & { used?: number; limit?: number; monthLabel?: string } };
-type AlertRow = ReadState & { key: string; kind: string; title: string; name: string; studentId: string; at?: string; body: ReactNode; actions?: ReactNode; operationKey?: string };
+type AlertRow = ReadState & { key: string; kind: string; title: string; name: string; studentId: string; at?: string; body: ReactNode; historyStatus?: string; actions?: ReactNode; operationKey?: string };
 const alertKinds = [
   ["verification", "עסקאות טעונות אימות"], ["nedarim", "תשלומי נדרים"], ["payment", "הצהרות תשלום"],
   ["quota", "חריגות ממכסה"], ["unlinked", "שימוש ללא שיוך"],
@@ -54,6 +55,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   const [kind, setKind] = useState("");
   const [order, setOrder] = useState("unread");
   const [search, setSearch] = useState("");
+  const [quotaQuery, setQuotaQuery] = useState<{ query: string; fallback: string } | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const [readOverrides, setReadOverrides] = useState<Record<string, boolean>>({});
   const [students, setStudents] = useState<RegisteredStudent[]>([]);
@@ -366,7 +368,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
     const kind = item.title === "עסקת נדרים טעונה אימות" ? "verification" : item.title.includes("נדרים") ? "nedarim" :
       item.title === "הצהרת תשלום" ? "payment" : item.title === "חריגה מהמכסה" ? "quota" : "unlinked";
     const details = item.details;
-    items.push({ ...item, key: item.alertId, kind, body: <>
+    items.push({ ...item, unread: item.unread === true, key: item.alertId, kind, historyStatus: item.status, body: <>
       <p>{item.status} · {item.monthLabel}</p>
       {kind === "verification" && details && verificationDetails(details)}
       {kind === "nedarim" && details && typeof details.cents === "number" && <p>{shekels.format(details.cents / 100)} · {details.units} יחידות</p>}
@@ -429,7 +431,10 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
       {visible.map(row => <li key={row.key} className={isUnread(row) ? "bg-white text-[#46331c]" : "bg-[#c6a778]/10"}>
         <button type="button" aria-expanded={opened === row.key} onClick={() => open(row)}
           className="grid w-full gap-x-4 gap-y-1 px-3 py-3 text-start sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem]">
-          <span className="truncate font-bold">{row.title}</span>
+          <span className="min-w-0">
+            <span className="block truncate font-bold">{row.title}</span>
+            {row.historyStatus && !isUnread(row) && <span className="text-xs">{row.historyStatus || "נקראה"}</span>}
+          </span>
           <span className="truncate">{row.name || "ללא שם"}</span>
           <bdi>{row.studentId || "תעודת זהות חסרה"}</bdi>
         </button>
@@ -441,6 +446,11 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
           {row.operationKey && pendingOperations.includes(row.operationKey) && <p role="status" className="text-sm">העדכון מתבצע ברקע…</p>}
           <div className="flex flex-nowrap gap-2 overflow-x-auto whitespace-nowrap [&>button]:shrink-0">
             {row.actions}
+            {(row.kind === "nedarim" || row.kind === "verification") && (row.studentId || row.name) &&
+              <button type="button" className={buttonClass}
+                onClick={() => setQuotaQuery({ query: /^\d{9}$/.test(row.studentId) ? row.studentId : row.name || row.studentId, fallback: row.name })}>
+                עדכון מכסה אישית
+              </button>}
             {row.alertId && <button type="button" className={buttonClass} onClick={() => {
               if (row.alertId) void markAlertRead(row.alertId, false, !isUnread(row));
             }}>{isUnread(row) ? "סמן כנקראה" : "סמן כלא נקראה"}</button>}
@@ -449,5 +459,6 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
         </div>}
       </li>)}
     </ul>
+    {quotaQuery && <QuotaStudentDialog pin={pin} station={station} query={quotaQuery.query} fallbackQuery={quotaQuery.fallback} onClose={() => setQuotaQuery(null)} />}
   </SectionCard>;
 }

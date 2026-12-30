@@ -381,7 +381,7 @@ export function TranscriptionTab({ pin, section, draft, updateKiosk }: {
           {saved && settings.hiSichosiSynced && (
             <p role="status" className="text-xs text-emerald-300">כתובת המייל של היא שיחתי אושרה בשרת.</p>
           )}
-          <p className="text-xs text-slate-400">החיבור ל־Apps Script ותיקיית התלמידים משותפים לשני המסלולים ומוגדרים בלשונית כתב יד. במצב למורשים בלבד, מאשרים תלמידים בלשונית רישום תלמידים.</p>
+          <p className="text-xs text-slate-400">החיבור ל־Apps Script ותיקיית התלמידים משותפים לשני המסלולים ומוגדרים בלשונית כתב יד. במצב למורשים בלבד, מאשרים תלמידים בלשונית רשימת תלמידים.</p>
         </SectionCard>
       </>}
 
