@@ -632,7 +632,9 @@ function kdCompactMonthlyReportHtml_(report, revision, logo) {
 const KD_SHARED_NEDARIM_TAB = 'תשלומי נדרים';
 const KD_SHARED_MONTHLY_MAIL_TAB = 'דוח חודשי במייל';
 const KD_SHARED_NEDARIM_HEADERS = ['מספר עסקה', 'תאריך ושעה', 'סכום', 'מטבע', 'סוג עסקה', 'מספר תשלומים', 'סטטוס בדיקה'];
-const KD_MONTHLY_MAIL_NONCE = 'KD_MONTHLY_MAIL_NONCE_';
+const KD_MONTHLY_MAIL_FORM = 'KD_MONTHLY_MAIL_FORM_ID';
+const KD_MONTHLY_MAIL_RESPONSE = 'KD_MONTHLY_MAIL_RESPONSE_';
+const KD_MONTHLY_MAIL_CONFIRM = 'שלח לי את הדוח המעודכן לחודש הנוכחי';
 
 function kdSharedReportsCopy_(props, master) {
   const id = kdQuotaShareId_(props, master, kdQuotaConfig_(props));
@@ -682,11 +684,8 @@ function setupKitveiDaatSharedReports() {
     const props = PropertiesService.getScriptProperties();
     const master = kdQuotaMaster_(props);
     const copy = kdSharedReportsCopy_(props, master);
-    const url = ScriptApp.getService().getUrl();
-    if (!url) throw new Error('יש לפרוס את אפליקציית האינטרנט לפני הוספת הכפתור.');
     const payments = kdSyncSharedNedarimPayments_(master, copy);
-    kdWriteMonthlyReportButton_(master, url);
-    kdWriteMonthlyReportButton_(copy, url);
+    kdSetupMonthlyReportMailForm_(props, master, copy);
     if (!ScriptApp.getProjectTriggers().some(trigger => trigger.getHandlerFunction() === 'syncKitveiDaatSharedNedarimPayments')) {
       ScriptApp.newTrigger('syncKitveiDaatSharedNedarimPayments').timeBased().everyMinutes(15).create();
     }
@@ -696,13 +695,81 @@ function setupKitveiDaatSharedReports() {
   }
 }
 
+function setupKitveiDaatReportRequestForm() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const master = kdQuotaMaster_(props);
+    const form = kdSetupMonthlyReportMailForm_(props, master, kdSharedReportsCopy_(props, master));
+    console.log(form.getPublishedUrl());
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function kdSetupMonthlyReportMailForm_(props, master, copy) {
+  const owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  if (!owner) throw new Error('לא נמצאה כתובת מנהל הדוחות.');
+  const id = props.getProperty(KD_MONTHLY_MAIL_FORM);
+  const form = id ? FormApp.openById(id) : FormApp.create('כתבי דעת - שליחת דוח החודש למייל', false);
+  if (!id) props.setProperty(KD_MONTHLY_MAIL_FORM, form.getId());
+  DriveApp.getFileById(form.getId()).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+  form.setDescription('הדוח לחודש העברי הנוכחי יופק מנתוני הספק המעודכנים ויישלח לכתובת Google שלך.')
+    .setConfirmationMessage('בקשת השליחה התקבלה. הדוח יישלח לאחר העיבוד.')
+    .setCollectEmail(true).setPublishingSummary(false).setAllowResponseEdits(false)
+    .setLimitOneResponsePerUser(false).setShowLinkToRespondAgain(false);
+  if (!form.getItems().some(item => item.getTitle() === 'בקשת דוח')) {
+    form.addMultipleChoiceItem().setTitle('בקשת דוח').setChoiceValues([KD_MONTHLY_MAIL_CONFIRM]).setRequired(true);
+  }
+  if (!form.isPublished()) form.setPublished(true);
+  kdMonthlyReportFormReaders_(form, [owner]);
+  if (!form.isAcceptingResponses()) form.setAcceptingResponses(true);
+  const handler = 'onKitveiDaatReportRequestFormSubmit';
+  if (!ScriptApp.getProjectTriggers().some(trigger => trigger.getHandlerFunction() === handler &&
+      trigger.getTriggerSourceId() === form.getId())) {
+    ScriptApp.newTrigger(handler).forForm(form).onFormSubmit().create();
+  }
+  kdWriteMonthlyReportButton_(master, form.getPublishedUrl());
+  kdWriteMonthlyReportButton_(copy, form.getPublishedUrl());
+  return form;
+}
+
+function onKitveiDaatReportRequestFormSubmit(event) {
+  const props = PropertiesService.getScriptProperties();
+  const response = event?.response;
+  if (!response || event.source?.getId() !== props.getProperty(KD_MONTHLY_MAIL_FORM)) return;
+  const email = String(response.getRespondentEmail() || '').trim().toLowerCase();
+  const owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  if (!email || email !== owner || !response.getItemResponses().some(answer =>
+    answer.getItem().getTitle() === 'בקשת דוח' && answer.getResponse() === KD_MONTHLY_MAIL_CONFIRM)) return;
+  const id = response.getId();
+  if (!id) return;
+  const cache = CacheService.getScriptCache();
+  const key = KD_MONTHLY_MAIL_RESPONSE + id;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    if (cache.get(key)) return;
+    kdSendCurrentMonthlyReport_(email);
+    cache.put(key, 'sent', 21600);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function kdMonthlyReportRequestUrl_() {
+  const id = PropertiesService.getScriptProperties().getProperty(KD_MONTHLY_MAIL_FORM);
+  return id ? FormApp.openById(id).getPublishedUrl() : '';
+}
+
 function kdWriteMonthlyReportButton_(book, url) {
   const control = book.getSheetByName(KD_SHARED_MONTHLY_MAIL_TAB) || book.insertSheet(KD_SHARED_MONTHLY_MAIL_TAB);
   control.setRightToLeft(true);
   control.setColumnWidth(1, 340);
   control.setRowHeight(1, 40);
   const link = SpreadsheetApp.newRichTextValue().setText('פתח טופס לשליחת הדוח למייל')
-    .setLinkUrl(url + '?action=monthly-report-now').build();
+    .setLinkUrl(url).build();
   control.getRange('A1').setRichTextValue(link).setBackground('#f0e0cc').setFontWeight('bold');
   control.getRange('A2').setValue('הדוח המעודכן לחודש העברי הנוכחי יישלח לאחר אישור בטופס.');
 }
@@ -712,7 +779,8 @@ function kdMonthlyReportPreviewPage_() {
   if (!kdMonthlyReportOwner_()) return kdQuotaPage_('<p role="alert">יש לפתוח את הקישור בחשבון Google של מנהל הדוחות.</p>', title);
   try {
     const report = kdReadCurrentMonthlyReport_(PropertiesService.getScriptProperties());
-    const formUrl = ScriptApp.getService().getUrl() + '?action=monthly-report-now';
+    const formUrl = kdMonthlyReportRequestUrl_();
+    if (!formUrl) throw new Error('טופס שליחת הדוח טרם הותקן.');
     const button = '<p style="margin:0 0 12pt"><a target="_top" href="' + kdQuotaHtml_(formUrl) +
       '" style="display:inline-block;padding:9pt 14pt;border-radius:6pt;color:white;background:#805122">פתח טופס שליחה למייל</a></p>';
     const html = kdMonthlyReportPdfHtml_(report, 0, KD_MONTHLY_REPORT_LOGO_PNG)
@@ -731,40 +799,14 @@ function kdMonthlyReportOwner_() {
   return owner && owner === visitor ? owner : '';
 }
 
-function kdMonthlyReportNowPage_(params, submit) {
+function kdMonthlyReportNowPage_() {
   const title = 'שליחת דוח חודשי עדכני';
-  const owner = kdMonthlyReportOwner_();
-  if (!owner) {
+  if (!kdMonthlyReportOwner_()) {
     return kdQuotaPage_('<p role="alert">יש לפתוח את הקישור בחשבון Google של מנהל הדוחות.</p>', title);
   }
-  const cache = CacheService.getScriptCache();
-  if (!submit) {
-    const nonce = Utilities.getUuid();
-    cache.put(KD_MONTHLY_MAIL_NONCE + nonce, owner, 300);
-    return kdQuotaPage_('<p>הדוח לחודש העברי הנוכחי יישלח לכתובת ' + kdQuotaHtml_(owner) + '.</p>' +
-      '<form method="post" target="_top" action="' + kdQuotaHtml_(ScriptApp.getService().getUrl()) + '">' +
-      '<input type="hidden" name="action" value="monthly-report-send">' +
-      '<input type="hidden" name="nonce" value="' + nonce + '"><button type="submit">שלח לי את הדוח</button></form>', title);
-  }
-  const nonce = String(params.nonce || '');
-  const lock = LockService.getScriptLock();
-  try {
-    lock.waitLock(10000);
-    try {
-      const key = KD_MONTHLY_MAIL_NONCE + nonce;
-      if (!/^[a-f0-9-]{36}$/i.test(nonce) || cache.get(key) !== owner) {
-        return kdQuotaPage_('<p role="alert">בקשת השליחה פגה. פתחו מחדש את הכפתור בגיליון.</p>', title);
-      }
-      cache.remove(key);
-      kdSendCurrentMonthlyReport_(owner);
-      return kdQuotaPage_('<p>דוח החודש העדכני נשלח למייל.</p>', title);
-    } finally {
-      lock.releaseLock();
-    }
-  } catch (error) {
-    console.error('Kitvei Daat report on request:', error.message);
-    return kdQuotaPage_('<p role="alert">השליחה לא הושלמה. אפשר לפתוח מחדש את הכפתור ולנסות שוב.</p>', title);
-  }
+  const url = kdMonthlyReportRequestUrl_();
+  return kdQuotaPage_(url ? '<p><a target="_top" href="' + kdQuotaHtml_(url) +
+    '">פתח את טופס Google לשליחת הדוח</a></p>' : '<p>טופס השליחה טרם הותקן.</p>', title);
 }
 
 function kdReadCurrentMonthlyReport_(props, master = kdQuotaMaster_(props)) {

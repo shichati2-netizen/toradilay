@@ -342,3 +342,13 @@ assert.equal(assignedToOther.pendingPayment.studentId, '001234567');
 assert.equal(assignedToOther.creditedUnits, 0);
 assert.equal(credits, beforeNotes + 5);
 console.log('Passed: automatic matching from payment notes, no duplicate credit, mismatch held, manual suggestion, alternate student, and edited notes rejected.');
+
+const approveOther = {
+  ...request, transaction: '1012', studentId: '001234567', targetStudentId: id, expectedCents: 900, units: 5,
+};
+assert.equal(box.kdQuotaAction_(approveOther).creditedUnits, 5);
+assert.equal(rows.find(row => row[0] === '1012')[2], id);
+assert.equal(box.kdQuotaAction_(approveOther).creditedUnits, 5);
+assert.equal(box.kdQuotaAction_({ ...approveOther, studentId: id, targetStudentId: '001234567' }).ok, false);
+assert.equal(credits, beforeNotes + 10);
+console.log('Passed: alternate recipient approval credits only the chosen student, once.');

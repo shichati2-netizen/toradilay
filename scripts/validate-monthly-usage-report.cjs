@@ -195,9 +195,25 @@ box.kdQuotaPage_ = html => html;
 assert.match(box.doGet({ parameter: { action: "monthly-report-now" } }), /מנהל הדוחות/);
 assert.equal(commands.size, 0);
 activeEmail = recipients[0];
-const button = box.doGet({ parameter: { action: "monthly-report-now" } });
-const nonce = /name="nonce" value="([^"]+)"/.exec(button)[1];
-const request = { parameter: { action: "monthly-report-send", nonce }, postData: { type: "application/x-www-form-urlencoded" } };
+const requestFormId = "report-request-form";
+const requestFormUrl = "https://docs.google.com/forms/d/e/report-request/viewform";
+props.setProperty("KD_MONTHLY_MAIL_FORM_ID", requestFormId);
+box.FormApp = { openById: id => {
+  assert.equal(id, requestFormId);
+  return { getPublishedUrl: () => requestFormUrl };
+} };
+assert.ok(box.doGet({ parameter: { action: "monthly-report-now" } }).includes(requestFormUrl));
+const request = {
+  source: { getId: () => requestFormId },
+  response: {
+    getId: () => "response-1",
+    getRespondentEmail: () => activeEmail,
+    getItemResponses: () => [{
+      getItem: () => ({ getTitle: () => "בקשת דוח" }),
+      getResponse: () => "שלח לי את הדוח המעודכן לחודש הנוכחי",
+    }],
+  },
+};
 box.DriveApp = { getFileById: () => ({ getMimeType: () => "google-sheets", getLastUpdated: () => new Date() }) };
 box.MimeType = { GOOGLE_SHEETS: "google-sheets" };
 let workbookOpened;
@@ -211,12 +227,16 @@ box.kdDetailedProviderReport_ = workbook => {
   };
 };
 box.kdQuotaRoster_ = () => ({ example: { ids: new Set(["000000001"]) } });
-assert.match(box.doPost(request), /נשלח למייל/);
+activeEmail = "outside@example.test";
+box.onKitveiDaatReportRequestFormSubmit(request);
+assert.equal(sent.length, 4);
+activeEmail = recipients[0];
+box.onKitveiDaatReportRequestFormSubmit(request);
 assert.equal(workbookOpened, settings.sourceId);
 assert.equal(sent.at(-1).to, recipients[0]);
 assert.equal(linkParams(sent.at(-1)).get("scannedPages"), "13");
 assert.equal(sent.length, 5);
-assert.match(box.doPost(request), /בקשת השליחה פגה/);
+box.onKitveiDaatReportRequestFormSubmit(request);
 assert.equal(sent.length, 5);
 if (process.env.KITVEI_REPORT_HTML) fs.writeFileSync(process.env.KITVEI_REPORT_HTML, sent.at(-1).attachments[0].html);
 console.log("Shared payments projection, credit grouping, account restriction, and one-time live report passed.");

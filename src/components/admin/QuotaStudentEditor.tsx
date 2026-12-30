@@ -62,7 +62,8 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false, in
       if (version !== searchVersion.current) return;
       setResults(found);
       const exact = found.students.find((entry: QuotaStudentMatch) => entry.id === value.trim());
-      const match: QuotaStudentMatch | undefined = exact ?? (found.students.length === 1 ? found.students[0] : undefined);
+      const exactNames = found.students.filter((entry: QuotaStudentMatch) => entry.name.trim().toLowerCase() === value.trim().toLowerCase());
+      const match: QuotaStudentMatch | undefined = exact ?? (exactNames.length === 1 ? exactNames[0] : found.students.length === 1 ? found.students[0] : undefined);
       if (match) {
         setSelectedId(match.id);
         setUnits(String(match.limit / CHARACTERS_PER_UNIT));
@@ -192,7 +193,7 @@ export function QuotaStudentEditor({ pin, monthLabel, basis, station = false, in
 export function QuotaStudentDialog({ pin, station, query, fallbackQuery, onClose }: {
   pin: string; station: boolean; query: string; fallbackQuery?: string; onClose: () => void;
 }) {
-  return <ScanModal title="מכסת תלמיד" onClose={onClose}>
+  return <ScanModal title="מכסת תלמיד" wide onClose={onClose}>
     <div className="mt-3"><QuotaStudentEditor key={query} pin={pin} station={station} initialQuery={query} fallbackQuery={fallbackQuery} /></div>
   </ScanModal>;
 }
