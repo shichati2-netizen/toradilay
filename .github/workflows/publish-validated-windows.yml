@@ -17,17 +17,17 @@ jobs:
             commit: 85ea5cc50b7176cff8baab90a89a83d01f6b9ae7
             version: 1.0.760-1
             prefix: Kinyan-Daat
-            update_artifact: Kinyan-Daat-Windows-Updates-vNORMAL_VERSION
-            tag: portable-windows-vNORMAL_VERSION
-            title: כתבי דעת Windows vNORMAL_VERSION
+            update_artifact: Kinyan-Daat-Windows-Updates-v1.0.760-1
+            tag: portable-windows-v1.0.760-1
+            title: כתבי דעת Windows v1.0.760-1
             latest: true
           - run: 52703103539
             commit: 30b7eca8c36206693932cfc93b1906cfbbab53dc
             version: 1.0.6-1
             prefix: Kinyan-Daat-Tauri
-            update_artifact: Kinyan-Daat-Tauri-Updates-vSMALL_VERSION
-            tag: tauri-windows-vSMALL_VERSION
-            title: כתבי דעת Windows גרסה מוקטנת vSMALL_VERSION
+            update_artifact: Kinyan-Daat-Tauri-Updates-v1.0.6-1
+            tag: tauri-windows-v1.0.6-1
+            title: כתבי דעת Windows גרסה מוקטנת v1.0.6-1
             latest: false
     steps:
       - name: Verify the exact validated source
