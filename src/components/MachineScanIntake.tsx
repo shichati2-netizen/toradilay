@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader2, ScanLine } from "lucide-react";
 import type { TranscriptionDriveFile } from "@/lib/types";
 
@@ -59,12 +59,11 @@ function MachinePreview({ studentId, file }: { studentId: string; file: Transcri
     : <canvas ref={preview} aria-label="תצוגה מקדימה של העמוד הראשון" role="img" className="mx-auto max-h-52 max-w-full rounded bg-white" />;
 }
 
-export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, autoStart = false, onLocked, onFinish, onClose }: {
+export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, onLocked, onFinish, onClose }: {
   studentId: string;
   proofread: boolean;
   pageLimit: number;
   byteLimit: number;
-  autoStart?: boolean;
   onLocked: (locked: boolean) => void;
   onFinish: (files: TranscriptionDriveFile[]) => void;
   onClose: () => void;
@@ -142,13 +141,6 @@ export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, 
       if (mounted.current) setWorking(false);
     }
   }
-
-  const startAutomatically = useEffectEvent(() => { void run("start"); });
-  useEffect(() => {
-    if (!autoStart) return;
-    const timer = window.setTimeout(() => startAutomatically(), 0);
-    return () => window.clearTimeout(timer);
-  }, [autoStart]);
 
   return (
     <div className="space-y-3 text-sm text-white">

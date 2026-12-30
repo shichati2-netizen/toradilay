@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   build-windows:
+    if: github.ref != 'refs/heads/windows-validation/tauri-webview'
     runs-on: windows-latest
     permissions:
       contents: write
