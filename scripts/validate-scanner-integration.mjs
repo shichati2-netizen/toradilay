@@ -18,6 +18,9 @@ function contains(source, pattern, message) {
 }
 
 const dialog = read("src/components/ScannerHardwareDialog.tsx");
+const documents = read("src/components/StudentFilesScreen.tsx");
+assert.doesNotMatch(documents, /onMachineIntake|קליטה מהמכונה/, "Machine intake stays inside the scan dialog");
+contains(dialog, /"machine", "כפתור המכונה"/, "The machine source remains in the scan dialog");
 const nativeServices = read("electron/native-services.cjs");
 const wia = read("electron/wia-scan.ps1");
 const nativeWia = read("electron/NativeDuplexScan.cs");

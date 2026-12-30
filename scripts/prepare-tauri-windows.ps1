@@ -43,8 +43,11 @@ try {
   $memory.Dispose()
 }
 Copy-Item $logo 'desktop-tauri/frontend/standalone/public/kitvei-daat-original.png'
-(Get-Content 'electron/startup-splash.html' -Raw -Encoding UTF8).Replace('img-src file:', "img-src 'self'") |
-  Set-Content 'desktop-tauri/frontend/electron/startup-splash.html' -Encoding utf8NoBOM
+$splash = Get-Content 'electron/startup-splash.html' -Raw -Encoding UTF8
+$splash = $splash.Replace('img-src file:', "img-src 'self'")
+$splash = $splash.Replace('html, body { width:', 'html, body { background: transparent; width:')
+$splash = $splash.Replace('.mark:target::before', '.mark::before')
+$splash | Set-Content 'desktop-tauri/frontend/electron/startup-splash.html' -Encoding utf8NoBOM
 
 $sourceMetadata = Get-Content 'package.json' -Raw -Encoding UTF8 | ConvertFrom-Json
 $tauriConfig = Get-Content 'desktop-tauri/tauri.conf.json' -Raw -Encoding UTF8 | ConvertFrom-Json

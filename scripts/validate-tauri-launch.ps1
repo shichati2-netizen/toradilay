@@ -16,6 +16,9 @@ try {
     throw 'The Tauri WebView2 window did not load.'
   }
   if (!(Test-Path $bridgeMarker)) { throw 'The application did not initialize the authenticated WebView2 bridge.' }
+  if (!(Test-Path "${env:KITVEI_TAURI_SMOKE_FILE}.splash")) {
+    throw 'The logo splash did not finish loading before the main window opened.'
+  }
   $url = Get-Content -Raw -LiteralPath $env:KITVEI_TAURI_SMOKE_FILE
   if ($url -notmatch '^http://localhost:\d+$') { throw 'Unexpected local application URL.' }
   $response = Invoke-WebRequest -Uri "$url/" -TimeoutSec 15

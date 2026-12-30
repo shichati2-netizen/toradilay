@@ -4,11 +4,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::error::Error;
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
+use tauri::window::Color;
 use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 
@@ -148,15 +148,6 @@ fn auth_popup(url: &Url, origin: &str) -> bool {
         })
 }
 
-fn startup_logo_transparent() -> bool {
-    let Some(appdata) = std::env::var_os("APPDATA") else { return false; };
-    let root = PathBuf::from(appdata);
-    ["ToraDeliaKiosk-Tauri", "ToraDeliaKiosk"].iter().find_map(|profile| {
-        let raw = std::fs::read_to_string(root.join(profile).join("data/kiosk-settings.json")).ok()?;
-        serde_json::from_str::<Value>(&raw).ok()?.get("transparentStartupLogo")?.as_bool()
-    }).unwrap_or(false)
-}
-
 fn main_window(app: &AppHandle, ready: Ready, start: Instant) -> Result<(), Box<dyn Error>> {
     let mut url = Url::parse(&ready.origin)?;
     if url.scheme() != "http" || url.host_str() != Some("localhost")
@@ -245,16 +236,28 @@ fn main() {
         .invoke_handler(tauri::generate_handler![select_student_folder])
         .setup(|app| {
             let start = Instant::now();
-            let hash = if startup_logo_transparent() { "#transparent-logo" } else { "" };
-            let splash = format!("electron/startup-splash.html{hash}");
-            WebviewWindowBuilder::new(app, "splash", WebviewUrl::App(splash.into()))
+            WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("electron/startup-splash.html".into()))
                 .inner_size(420.0, 360.0)
                 .center()
                 .decorations(false)
                 .resizable(false)
                 .transparent(true)
+                .background_color(Color(0, 0, 0, 0))
+                .no_redirection_bitmap(true)
+                .shadow(false)
+                .focusable(false)
                 .always_on_top(true)
                 .skip_taskbar(true)
+                .visible(false)
+                .on_page_load(|window, payload| {
+                    if payload.event() == PageLoadEvent::Finished && window.show().is_ok() {
+                        if let Some(path) = std::env::var_os("KITVEI_TAURI_SMOKE_FILE") {
+                            let mut marker = path;
+                            marker.push(".splash");
+                            let _ = std::fs::write(marker, "ready");
+                        }
+                    }
+                })
                 .build()?;
             let handle = app.handle().clone();
             std::thread::spawn(move || {
