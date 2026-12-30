@@ -1,0 +1,102 @@
+name: Publish validated Windows packages
+on:
+  push:
+    branches: ["publish/notes-assignment-windows"]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - run: 52769379234
+            commit: 221f836c8299aa27e6217bd9dff17579b11cae08
+            version: 1.0.769-1
+            prefix: Kinyan-Daat
+            update_artifact: Kinyan-Daat-Windows-Updates-v1.0.769-1
+            tag: portable-windows-v1.0.769-1
+            title: כתבי דעת Windows v1.0.769-1
+            latest: true
+          - run: 52769443796
+            commit: 6a2c665792b85654aa91d66deac3f13e6000e877
+            version: 1.0.8-1
+            prefix: Kinyan-Daat-Tauri
+            update_artifact: Kinyan-Daat-Tauri-Updates-v1.0.8-1
+            tag: tauri-windows-v1.0.8-1
+            title: כתבי דעת Windows גרסה מוקטנת v1.0.8-1
+            latest: false
+    steps:
+      - name: Verify the exact validated source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ matrix.run }}
+          SOURCE_SHA: ${{ matrix.commit }}
+        run: |
+          for attempt in $(seq 1 48); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > build.json
+            jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha' build.json > /dev/null
+            if [[ "$(jq -r .status build.json)" == completed ]]; then
+              jq -e '.conclusion == "success"' build.json
+              exit
+            fi
+            sleep 20
+          done
+          echo "The validated build did not complete in time."
+          exit 1
+      - name: Download the full Windows ZIP
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run }}
+          name: ${{ matrix.prefix }}-Windows-v${{ matrix.version }}
+          path: packages
+      - name: Download update ZIPs
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run }}
+          name: ${{ matrix.update_artifact }}
+          path: packages
+      - name: Validate the ZIP files
+        env:
+          PREFIX: ${{ matrix.prefix }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json
+          import os
+          prefix = os.environ["PREFIX"]
+          version = os.environ["VERSION"]
+          full = Path("packages", f"{prefix}-Windows-v{version}.zip")
+          updates = list(full.parent.glob(f"{prefix}-Update-v*-to-v{version}.zip"))
+          assert updates and full.is_file()
+          for file in [full, *updates]:
+              with ZipFile(file) as archive:
+                  assert archive.testzip() is None
+                  assert json.loads(archive.read("resources/app/package.json"))["version"] == version
+                  if file != full:
+                      manifest = json.loads(archive.read("portable-update-delta.json"))
+                      assert file.name == f"{prefix}-Update-v{manifest['from']}-to-v{version}.zip"
+                      assert manifest["format"] == 1 and manifest["to"] == version
+              print(file.name, file.stat().st_size)
+          PY
+      - name: Publish release and updater assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ matrix.tag }}
+          target_commitish: ${{ matrix.commit }}
+          name: ${{ matrix.title }}
+          body: |
+            עדכון כתבי דעת ל-Windows. זמינות חבילה ניידת מלאה וחבילת עדכון לגרסה הקודמת.
+            הצעת תלמיד לפי הערות העסקה ואישור שיוך בחלון ההתראות.
+          draft: false
+          prerelease: false
+          make_latest: ${{ matrix.latest }}
+          fail_on_unmatched_files: true
+          files: packages/*.zip

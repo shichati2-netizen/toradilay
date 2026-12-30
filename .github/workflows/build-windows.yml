@@ -2,7 +2,7 @@ name: Build Kitvei Daat for Windows
 
 on:
   push:
-    branches: ["**"]
+    branches-ignore: ["publish/**"]
   workflow_dispatch:
     inputs:
       build_portable:
