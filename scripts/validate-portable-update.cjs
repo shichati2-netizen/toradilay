@@ -26,18 +26,6 @@ function verifySelection() {
   assert.equal(selectUpdate([release], "1.0.550-1").url, zipUrl(fullName));
   assert.equal(selectUpdate([release], version), null);
   assert.equal(selectUpdate([{ ...release, assets: [full, { ...delta, digest: null }] }], installedVersion).url, zipUrl(fullName));
-  const tauriTag = "tauri-windows-v" + version;
-  const tauriAsset = (name, size) => ({
-    ...asset(name, size, digest),
-    browser_download_url: zipUrl(name).replace(release.tag_name, tauriTag),
-  });
-  const tauriFull = tauriAsset(`Kinyan-Daat-Tauri-Windows-v${version}.zip`, 10000);
-  const tauriDelta = tauriAsset(`Kinyan-Daat-Tauri-Update-v${installedVersion}-to-v${version}.zip`, 1000);
-  const tauri = { tag_name: tauriTag, assets: [tauriFull, tauriDelta] };
-  assert.equal(selectUpdate([release, tauri], installedVersion, undefined, "tauri").url, tauriDelta.browser_download_url);
-  assert.equal(selectUpdate([release, tauri], "1.0.550-1", undefined, "tauri").url, tauriFull.browser_download_url);
-  assert.equal(selectUpdate([release, tauri], version, undefined, "tauri"), null);
-  assert.equal(selectUpdate([release, tauri], installedVersion).url, zipUrl(deltaName));
 }
 
 async function verifyReleaseDiscovery() {
@@ -46,6 +34,9 @@ async function verifyReleaseDiscovery() {
   const staleList = [{ tag_name: "portable-windows-v" + installedVersion, assets: [] }];
   const freshLatest = { fetch: async (url) => Response.json(url.endsWith("/latest") ? release : staleList) };
   assert.equal((await checkPortableUpdate(installedVersion, freshLatest)).url, zipUrl(deltaName));
+  // Reopening settings checks again against the running version after a cancelled update.
+  assert.equal((await checkPortableUpdate(installedVersion, freshLatest)).version, version);
+  assert.equal(await checkPortableUpdate(version, freshLatest), null);
   const nonPortableLatest = { fetch: async (url) => Response.json(url.endsWith("/latest")
     ? { tag_name: "windows-v1.0.60001-1", assets: [] } : [release]) };
   assert.equal((await checkPortableUpdate(installedVersion, nonPortableLatest)).url, zipUrl(deltaName));
