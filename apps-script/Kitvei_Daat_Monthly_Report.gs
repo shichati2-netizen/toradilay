@@ -717,8 +717,9 @@ function kdSetupMonthlyReportMailForm_(props, master, copy) {
   DriveApp.getFileById(form.getId()).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
   form.setDescription('הדוח לחודש העברי הנוכחי יופק מנתוני הספק המעודכנים ויישלח לכתובת Google שלך.')
     .setConfirmationMessage('בקשת השליחה התקבלה. הדוח יישלח לאחר העיבוד.')
-    .setCollectEmail(true).setPublishingSummary(false).setAllowResponseEdits(false)
+    .setPublishingSummary(false).setAllowResponseEdits(false)
     .setLimitOneResponsePerUser(false).setShowLinkToRespondAgain(false);
+  if (!form.collectsEmail()) form.setCollectEmail(true);
   if (!form.getItems().some(item => item.getTitle() === 'בקשת דוח')) {
     form.addMultipleChoiceItem().setTitle('בקשת דוח').setChoiceValues([KD_MONTHLY_MAIL_CONFIRM]).setRequired(true);
   }
