@@ -5,7 +5,8 @@ import { FxButton } from "./FxButton";
 import { UnitTopUp } from "./UnitTopUp";
 import { ScanModal } from "./ScanModal";
 
-export function ScanOverageDialog({ studentId, month, onExit, onAccepted }: {
+export function ScanOverageDialog({ studentId, studentName, month, onExit, onAccepted }: {
+  studentName: string;
   studentId: string;
   month: string;
   onExit: () => void;
@@ -47,7 +48,7 @@ export function ScanOverageDialog({ studentId, month, onExit, onAccepted }: {
     }
   }
 
-  if (showPayment) return <UnitTopUp onClose={() => setShowPayment(false)} onPaymentOpened={() => setShowPayment(false)} />;
+  if (showPayment) return <UnitTopUp studentName={studentName} onClose={() => setShowPayment(false)} onPaymentOpened={() => setShowPayment(false)} />;
   if (accepted) return (
     <ScanModal key="accepted" title="האישור התקבל בהצלחה!" onClose={onAccepted}>
       <p className="mt-4">אפשר לחזור למסך המסמכים ולהמשיך בסריקה.</p>

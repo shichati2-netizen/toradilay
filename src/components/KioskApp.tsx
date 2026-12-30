@@ -185,7 +185,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateVersion 
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
   const [hiSichosi, setHiSichosi] = useState(false);
   const [scanBlocked, setScanBlocked] = useState(false);
-  const [pendingDeclaration, setPendingDeclaration] = useState<{ studentId: string; month: string } | null>(null);
+  const [pendingDeclaration, setPendingDeclaration] = useState<{ studentId: string; studentName: string; month: string } | null>(null);
   const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
@@ -322,7 +322,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateVersion 
             return false;
           }
           if (quota.enabled && "balance" in quota && quota.scanOverageMonth) {
-            setPendingDeclaration({ studentId: id, month: quota.scanOverageMonth });
+            setPendingDeclaration({ studentId: id, studentName: quota.studentName || access.mappedStudentName || "", month: quota.scanOverageMonth });
             return false;
           }
         }
@@ -1411,6 +1411,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateVersion 
           <ScanOverageDialog
             key={pendingDeclaration.studentId + ":" + pendingDeclaration.month}
             studentId={pendingDeclaration.studentId}
+            studentName={pendingDeclaration.studentName}
             month={pendingDeclaration.month}
             onExit={handleBack}
             onAccepted={() => {

@@ -10,12 +10,15 @@ const PRESET_QUANTITIES = [5, 10, 20, 30];
 const characterFormat = new Intl.NumberFormat("he-IL");
 const priceFormat = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" });
 
-export function UnitTopUp({ onClose, onPaymentOpened }: {
+export function UnitTopUp({ studentName, onClose, onPaymentOpened }: {
+  studentName: string;
   onClose: () => void;
   onPaymentOpened?: () => void;
 }) {
   const [quantity, setQuantity] = useState("10");
   const units = Number(quantity);
+  const paymentName = studentName.trim().replace(/\s+/g, " ");
+  const hasPaymentName = /\p{L}/u.test(paymentName);
   const valid = /^\d+$/.test(quantity) && units >= 1 && units <= 100_000;
   const total = valid ? units * PRICE_AGOROT / 100 : 0;
 
@@ -28,12 +31,13 @@ export function UnitTopUp({ onClose, onPaymentOpened }: {
       </ul>
       <form className="mt-4 space-y-4" onSubmit={(event) => {
         event.preventDefault();
-        if (!valid) return;
+        if (!valid || !hasPaymentName) return;
         const url = new URL("https://www.matara.pro/nedarimplus/online/");
         // Nedarim displays plus signs literally in the payment description.
         url.search = new URLSearchParams({
           mosad: "7001004", OnlyNormal: "1", Amount: total.toFixed(2), AmountLock: "1",
           Payment: "1", PaymentLock: "1", groupelock: "1",
+          Avour: paymentName, AvourLock: "1",
           groupe: "תשלום עבור סריקות - כתבי דעת (1.8 על כל 1000 תווים) התשלום בכפולות של 1.8",
         }).toString().replaceAll("+", "%20");
         window.open(url.href, "_blank", "noopener,noreferrer");
@@ -66,7 +70,9 @@ export function UnitTopUp({ onClose, onPaymentOpened }: {
             <dd dir="ltr" className="font-bold">{valid ? priceFormat.format(total) : "—"}</dd>
           </div>
         </dl>
-        <FxButton type="submit" variant="gold" disabled={!valid} className="px-4 py-2 text-sm">
+        {hasPaymentName ? <p className="text-sm">שם התלמיד שיועבר בהערות: <strong>{paymentName}</strong></p>
+          : <p role="alert" className="text-sm text-red-300">שם התלמיד אינו זמין. יש לפנות לאחראי לפני ביצוע התשלום.</p>}
+        <FxButton type="submit" variant="gold" disabled={!valid || !hasPaymentName} className="px-4 py-2 text-sm">
           המשך לתשלום בנדרים פלוס
         </FxButton>
       </form>

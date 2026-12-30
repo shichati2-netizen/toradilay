@@ -13,7 +13,8 @@ const percentLabel = (percent: number | null) => percent === null
   ? "—"
   : numbers.format(Math.floor(percent * 100) / 100) + "%";
 
-export function StudentUsageQuota({ studentId, submitting, refreshRevision, initialQuota, pauseDialogs }: {
+export function StudentUsageQuota({ studentId, studentName, submitting, refreshRevision, initialQuota, pauseDialogs }: {
+  studentName: string;
   studentId: string;
   submitting: boolean;
   refreshRevision: number;
@@ -84,7 +85,7 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, init
     <FxButton variant="gold" shimmer={false} className="mt-4 px-3 py-2 text-xs"
       onClick={() => setShowTopUp(true)}>הטענת יחידות נוספות</FxButton>
   );
-  if (showTopUp && !pauseDialogs) return <UnitTopUp onClose={() => setShowTopUp(false)} />;
+  if (showTopUp && !pauseDialogs) return <UnitTopUp studentName={quota.studentName || studentName} onClose={() => setShowTopUp(false)} />;
   const meterColor = reached ? "#f87171" : "#7dd3fc";
   return (
     <>

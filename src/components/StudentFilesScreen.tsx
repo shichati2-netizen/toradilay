@@ -434,7 +434,7 @@ export function StudentFilesScreen({
                   : "מסמכי Word וקובצי PDF של כתב היד · " + handwritingDocuments.length + " מסמכים"}
               {source === "local" && <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200"><Database className="h-3 w-3" /> מכונן מקומי</span>}
             </p>
-            {showQuota && <StudentUsageQuota studentId={studentId} submitting={submittingScan} refreshRevision={quotaRefreshRevision}
+            {showQuota && <StudentUsageQuota studentId={studentId} studentName={studentName} submitting={submittingScan} refreshRevision={quotaRefreshRevision}
               initialQuota={initialQuota} pauseDialogs={pauseQuotaDialogs} />}
           </div>
         </div>
