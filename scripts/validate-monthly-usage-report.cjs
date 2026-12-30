@@ -168,3 +168,55 @@ assert.equal(sent[3].to, recipients[0]);
 assert.match(sent[3].subject, /ניסיון/);
 assert.match(sent[3].attachments[0].html, /₪454\.30/);
 console.log("Monthly report: Hebrew day 29, package costs, carryover, single-recipient trial, and form correction passed.");
+
+const projected = vm.runInContext(`(() => {
+  const classified = ['123', 'bad date', '000000001', '9.00', 'ILS', KD_NEDARIM_CATEGORY, '9845', 'רגילה', '1'];
+  return kdSharedNedarimRows_([
+    { values: classified, details: { payerName: 'private-name', phone: 'private-phone' } },
+    { values: classified.map((value, index) => index === 5 ? 'אחרת' : value) },
+  ]);
+})()`, box);
+assert.equal(projected.length, 1);
+assert.equal(projected[0][2], 9);
+assert.equal(projected[0][6], "חיוב תקין");
+assert.doesNotMatch(JSON.stringify(projected), /000000001|private|9845/);
+assert.match(pdf.html, /<span class="credits" dir="rtl" style="unicode-bidi:embed">&rlm;\(525 קרדיטים\)&rlm;<\/span>/);
+
+let activeEmail = "outside@example.test";
+box.Utilities.getUuid = () => "00000000-0000-4000-8000-" + (++serial).toString(16).padStart(12, "0");
+box.Session.getActiveUser = () => ({ getEmail: () => activeEmail });
+const commands = new Map();
+box.CacheService = { getScriptCache: () => ({
+  put: (key, value) => commands.set(key, value),
+  get: key => commands.get(key),
+  remove: key => commands.delete(key),
+}) };
+box.kdQuotaPage_ = html => html;
+assert.match(box.doGet({ parameter: { action: "monthly-report-now" } }), /מנהל הדוחות/);
+assert.equal(commands.size, 0);
+activeEmail = recipients[0];
+const button = box.doGet({ parameter: { action: "monthly-report-now" } });
+const nonce = /name="nonce" value="([^"]+)"/.exec(button)[1];
+const request = { parameter: { action: "monthly-report-send", nonce }, postData: { type: "application/x-www-form-urlencoded" } };
+box.DriveApp = { getFileById: () => ({ getMimeType: () => "google-sheets", getLastUpdated: () => new Date() }) };
+box.MimeType = { GOOGLE_SHEETS: "google-sheets" };
+let workbookOpened;
+box.SpreadsheetApp = { openById: id => { workbookOpened = id; return "provider-workbook"; } };
+box.kdDetailedProviderReport_ = workbook => {
+  assert.equal(workbook, "provider-workbook");
+  return {
+    jobs: [{ month, credits: 30000, addedCredits: 0, characters: 24000, pages: 13, name: "Example" },
+      { month: "5787-03", credits: 50000, addedCredits: 0, characters: 42000, pages: 21, name: "Example" }],
+    balances: new Map(),
+  };
+};
+box.kdQuotaRoster_ = () => ({ example: { ids: new Set(["000000001"]) } });
+assert.match(box.doPost(request), /נשלח למייל/);
+assert.equal(workbookOpened, settings.sourceId);
+assert.equal(sent.at(-1).to, recipients[0]);
+assert.equal(linkParams(sent.at(-1)).get("scannedPages"), "13");
+assert.equal(sent.length, 5);
+assert.match(box.doPost(request), /בקשת השליחה פגה/);
+assert.equal(sent.length, 5);
+if (process.env.KITVEI_REPORT_HTML) fs.writeFileSync(process.env.KITVEI_REPORT_HTML, sent.at(-1).attachments[0].html);
+console.log("Shared payments projection, credit grouping, account restriction, and one-time live report passed.");
