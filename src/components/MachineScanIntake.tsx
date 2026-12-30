@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ArrowLeft, Loader2, ScanLine } from "lucide-react";
 import type { TranscriptionDriveFile } from "@/lib/types";
 
-type IntakeState = { id: string; files: TranscriptionDriveFile[]; pageCount: number; notices: string[]; pending: number };
+type IntakeState = { id: string; files: TranscriptionDriveFile[]; pageCount: number; notices: string[]; pending: number; machineName?: string };
 
 class MachineScanError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -59,11 +59,12 @@ function MachinePreview({ studentId, file }: { studentId: string; file: Transcri
     : <canvas ref={preview} aria-label="תצוגה מקדימה של העמוד הראשון" role="img" className="mx-auto max-h-52 max-w-full rounded bg-white" />;
 }
 
-export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, onLocked, onFinish, onClose }: {
+export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, autoStart = false, onLocked, onFinish, onClose }: {
   studentId: string;
   proofread: boolean;
   pageLimit: number;
   byteLimit: number;
+  autoStart?: boolean;
   onLocked: (locked: boolean) => void;
   onFinish: (files: TranscriptionDriveFile[]) => void;
   onClose: () => void;
@@ -96,7 +97,7 @@ export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, 
       if (!waiting.current) {
         try {
           const next = await machineScan("poll", id);
-          if (active && session.current === id) { setIntake(next); setError(""); }
+          if (active && session.current === id) { setIntake(current => ({ ...next, machineName: current?.machineName })); setError(""); }
         } catch (failure) {
           if (active && session.current === id) {
             setError((failure as Error).message);
@@ -142,10 +143,17 @@ export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, 
     }
   }
 
+  const startAutomatically = useEffectEvent(() => { void run("start"); });
+  useEffect(() => {
+    if (!autoStart) return;
+    const timer = window.setTimeout(() => startAutomatically(), 0);
+    return () => window.clearTimeout(timer);
+  }, [autoStart]);
+
   return (
     <div className="space-y-3 text-sm text-white">
-      <p>{intake ? "שלח את הסריקה מהמכונה ליעד כתבי דעת. אחרי שקליטת כל הדפים הושלמה, עבור למיון."
-        : "פתח קליטה בעמדה ולאחר מכן שלח PDF ליעד כתבי דעת ממסך המכונה."}</p>
+      <p>{intake ? `הקליטה פתוחה עבור ${intake.machineName || "המכונה הפעילה"}. במכונה בחר „סריקה לכתבי דעת” ולחץ Start.`
+        : "פתח קליטה בעמדה, ואז בחר במכונה את היעד של כתבי דעת ולחץ Start."}</p>
       {intake && <>
         <p role="status" className="font-bold">{intake.pageCount} דפים נקלטו{intake.pending ? " · ממתין לסיום העברת קובץ" : ""}</p>
         {intake.files.length > 1 && <select aria-label="קובץ לתצוגה מקדימה" value={file?.id} onChange={event => setSelectedId(event.target.value)}

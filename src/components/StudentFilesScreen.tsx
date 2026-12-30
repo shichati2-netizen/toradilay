@@ -73,6 +73,7 @@ export function StudentFilesScreen({
   phoneUploadEnabled,
   onOpenHandwriting,
   onScanNew,
+  onMachineIntake,
   scanPracticeMenu = false,
   onPracticeScan,
   onPracticeMenuClose,
@@ -133,6 +134,7 @@ export function StudentFilesScreen({
   phoneUploadEnabled: boolean;
   onOpenHandwriting: () => void;
   onScanNew: () => void;
+  onMachineIntake?: () => void;
   scanPracticeMenu?: boolean;
   onPracticeScan?: () => void;
   onPracticeMenuClose?: () => void;
@@ -473,6 +475,12 @@ export function StudentFilesScreen({
                   <span className="text-xs">לשחרור אנא פנה לאחראי</span>
                 </span>
               ) : <><PenLine className="h-4 w-4" /><span>סרוק קבצים</span></>}
+            </FxButton>
+          )}
+          {activeFolder === "handwriting" && onMachineIntake && !scanPracticeMenu && newScanEnabled && (
+            <FxButton variant="navy" onClick={() => { closeActionMenu(); onMachineIntake(); }}
+              disabled={submittingScan} className="h-12 px-4 text-sm">
+              <Printer className="h-4 w-4" /><span>קליטה מהמכונה</span>
             </FxButton>
           )}
           {activeFolder === "handwriting" && (!scanBlocked || scanPracticeMenu) && actionMenu?.kind === "scan" && (
