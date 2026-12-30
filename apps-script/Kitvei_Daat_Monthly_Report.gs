@@ -188,10 +188,6 @@ function kdMonthlyReportFromJobs_(props, master, month, jobs) {
   const allowance = KD_MONTHLY_GIFT_CREDITS + (month === KD_MONTHLY_CARRYOVER_MONTH ? KD_MONTHLY_CARRYOVER_CREDITS : 0);
   const usageCredits = Math.max(0, Number((chargedCredits - allowance).toFixed(3)));
   const notes = [];
-  const started = props.getProperty(KD_MONTHLY_REPORT_STARTED);
-  if (started && kdHebrewMonthForDate_(Utilities.formatDate(new Date(started), 'Asia/Jerusalem', 'yyyy-MM-dd')) === month) {
-    notes.push('מעקב הכניסות בעמדות החל במהלך החודש.');
-  }
   if (!knownCharacters) notes.push('מספר התווים חסר בחלק מעבודות החודש.');
   return {
     layout: 'compact', monthLabel: kdMonthLabel_(month), users: visitors.size, scannedPages, characters, usageCredits,
@@ -844,7 +840,7 @@ function kdReadCurrentMonthlyReport_(props, master = kdQuotaMaster_(props)) {
   const report = kdMonthlyReportFromJobs_(props, master, month, rows);
   report.onDemand = true;
   report.notes.unshift('הדוח הופק ב־' + Utilities.formatDate(now, 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm') +
-    '. דוח הספק עודכן ב־' + Utilities.formatDate(source.getLastUpdated(), 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm') + '.');
+    '. נתוני הסריקות והחיובים עודכנו ב־' + Utilities.formatDate(source.getLastUpdated(), 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm') + '.');
   return report;
 }
 
