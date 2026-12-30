@@ -12,6 +12,13 @@ type Entry = {
 };
 type Inbox = { entries: Entry[]; hasMore: boolean; pendingCount: number };
 type Operation = "read" | "unread" | "trash" | "restore";
+const timeFormat = new Intl.DateTimeFormat("he-IL", {
+  dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem",
+});
+function FeedbackTime({ at }: { at: string }) {
+  const date = new Date(at);
+  return Number.isFinite(date.getTime()) ? <time dateTime={at}>{timeFormat.format(date)}</time> : null;
+}
 const button = "rounded-lg border border-current/25 px-3 py-2 text-sm font-bold hover:bg-current/5 active:scale-[0.97] disabled:opacity-45";
 
 export function FeedbackTab({ pin, station, onCount }: { pin: string; station: boolean; onCount: (count: number) => void }) {
@@ -176,7 +183,10 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
           onClick={() => open(item)}>
           <span className="truncate font-bold">{item.name}</span><bdi className="text-sm">{item.studentId}</bdi>
           <span className="truncate font-semibold">{item.subject}</span>
-          <span className="text-xs opacity-80">{item.reply ? "נענתה" : item.adminReadAt ? "ממתינה למענה" : "חדשה"}</span>
+          <span className="grid text-xs opacity-80">
+            <span>{item.reply ? "נענתה" : item.adminReadAt ? "ממתינה למענה" : "חדשה"}</span>
+            <FeedbackTime at={item.at} />
+          </span>
         </button>
       </li>)}
     </ul>
@@ -231,7 +241,7 @@ export function FeedbackTab({ pin, station, onCount }: { pin: string; station: b
           <h3 id="feedback-item-title" className="break-words text-lg font-bold">{opened.subject}</h3>
           <button type="button" className={button} onClick={() => setOpened(null)} aria-label="סגור פנייה"><X className="size-4" /></button>
         </div>
-        <p className="text-sm">{opened.name} · <bdi>{opened.studentId}</bdi></p>
+        <p className="text-sm">{opened.name} · <bdi>{opened.studentId}</bdi> · <FeedbackTime at={opened.at} /></p>
         <p className="whitespace-pre-wrap break-words">{opened.message}</p>
         {error && <p role="alert" className="text-red-700">{error}</p>}
         {opened.reply ? <p className="whitespace-pre-wrap break-words rounded-lg border border-[#c6a778] p-3">{opened.reply}</p> : !trash && <form className="space-y-2" onSubmit={event => {

@@ -13,8 +13,9 @@ const percentLabel = (percent: number | null) => percent === null
   ? "—"
   : numbers.format(Math.floor(percent * 100) / 100) + "%";
 
-export function StudentUsageQuota({ studentId, submitting, refreshRevision, initialQuota, pauseDialogs }: {
+export function StudentUsageQuota({ studentId, studentName, submitting, refreshRevision, initialQuota, pauseDialogs }: {
   studentId: string;
+  studentName: string;
   submitting: boolean;
   refreshRevision: number;
   initialQuota: StudentQuota | null;
@@ -74,6 +75,7 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, init
 
   if (unavailable) return <span role="status" className="text-xs text-amber-200">יתרת המכסה לא עודכנה</span>;
   if (!quota?.enabled) return null;
+  if ("declarationBlocked" in quota) return null;
   if ("pendingAssociation" in quota) return <span className="text-xs text-amber-200">ממתין לשיוך שם בדוח השימוש</span>;
   const { used, limit, remaining, percent, reached } = quota.balance;
   const unit = "יחידות";
@@ -84,7 +86,7 @@ export function StudentUsageQuota({ studentId, submitting, refreshRevision, init
     <FxButton variant="gold" shimmer={false} className="mt-4 px-3 py-2 text-xs"
       onClick={() => setShowTopUp(true)}>הטענת יחידות נוספות</FxButton>
   );
-  if (showTopUp && !pauseDialogs) return <UnitTopUp onClose={() => setShowTopUp(false)} />;
+  if (showTopUp && !pauseDialogs) return <UnitTopUp studentId={studentId} studentName={studentName} onClose={() => setShowTopUp(false)} />;
   const meterColor = reached ? "#f87171" : "#7dd3fc";
   return (
     <>

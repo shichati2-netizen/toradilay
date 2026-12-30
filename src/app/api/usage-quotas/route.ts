@@ -148,7 +148,7 @@ export async function PATCH(req: Request) {
 
 export async function POST(req: Request) {
   if (req.headers.has("x-admin-pin") || req.headers.has("x-station-pin")) return adminRequest(req, "quota-sync");
-  const body = await req.json().catch(() => null) as { studentId?: unknown; scanCheck?: boolean; confirmOverageMonth?: unknown } | null;
+  const body = await req.json().catch(() => null) as { studentId?: unknown; scanCheck?: boolean; checkDeclarationBlock?: boolean; confirmOverageMonth?: unknown } | null;
   if (typeof body?.studentId !== "string" || !/^\d{9}$/.test(body.studentId)) {
     return Response.json({ error: "תעודת הזהות אינה תקינה." }, { status: 400 });
   }
@@ -169,7 +169,8 @@ export async function POST(req: Request) {
         ? Response.json({ accepted: true })
         : Response.json({ error: "לא ניתן לאשר כרגע. נסה לבדוק את יתרת המכסה שוב." }, { status: 409 });
     }
-    const result = await quotaScript<StudentQuota>("quota-student", { studentId: body.studentId, scanCheck: body.scanCheck === true });
+    const result = await quotaScript<StudentQuota>("quota-student", { studentId: body.studentId, scanCheck: body.scanCheck === true,
+      checkDeclarationBlock: body.checkDeclarationBlock === true });
     return Response.json(result ?? { enabled: false });
   } catch {
     return Response.json({ error: "לא היה ניתן לעדכן יתרות מהדוח. נסה שוב." }, { status: 503 });

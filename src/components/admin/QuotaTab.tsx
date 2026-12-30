@@ -14,6 +14,7 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
   const [savedBasis, setSavedBasis] = useState<QuotaUsageBasis>("characters");
   const [settings, setSettings] = useState<QuotaSettings | null>(null);
   const [reportId, setReportId] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [settingsUrl, setSettingsUrl] = useState<string | null>(null);
   const [recipients, setRecipients] = useState<string[] | null>(null);
   const [recipientText, setRecipientText] = useState("");
@@ -47,6 +48,9 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
         setSavedBasis(data.settings.usageBasis ?? "characters");
         setReportId(data.reportId ?? null);
         setSettingsUrl(data.settingsUrl ?? null);
+        const url = data.monthlyReportPreviewUrl;
+        setPreviewUrl(typeof url === "string" &&
+          /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec\?action=monthly-report-preview$/.test(url) ? url : null);
         if (Array.isArray(data.recipients)) {
           setRecipients(data.recipients);
           setRecipientText(data.recipients.join("\n"));
@@ -249,6 +253,7 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className={buttonClass} aria-busy={pending.includes("PUT")} onClick={() => void update("PUT")}>שמור מכסות</button>
             <button type="button" className={buttonClass} aria-busy={pending.includes("POST")} disabled={!settings.enabled || basis !== savedBasis} onClick={() => void update("POST")}>סנכרן דוחות עכשיו</button>
+            {previewUrl && <a className={buttonClass} href={previewUrl} target="_blank" rel="noreferrer">תצוגה מקדימה ושליחת דוח</a>}
             {reportId && <a className="text-sky-300 underline" href={"https://docs.google.com/spreadsheets/d/" + reportId + "/edit"}
               target="_blank" rel="noreferrer">פתח דוח נפרד לשיתוף</a>}
           </div>

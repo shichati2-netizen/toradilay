@@ -185,7 +185,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateVersion 
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
   const [hiSichosi, setHiSichosi] = useState(false);
   const [scanBlocked, setScanBlocked] = useState(false);
-  const [pendingDeclaration, setPendingDeclaration] = useState<{ studentId: string; month: string } | null>(null);
+  const [pendingDeclaration, setPendingDeclaration] = useState<{ studentId: string; month: string; studentName: string; blocked?: boolean } | null>(null);
   const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
@@ -313,16 +313,21 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateVersion 
         }
         const quotaRequest = fetch("/api/usage-quotas", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ studentId: id }), signal: AbortSignal.timeout(12_000),
+          body: JSON.stringify({ studentId: id, checkDeclarationBlock: access.scanBlocked === true }), signal: AbortSignal.timeout(12_000),
         }).then(async response => response.ok ? await response.json() as StudentQuota : null).catch(() => null);
-        if (canOpenHandwriting && !access.hiSichosiAllowed && !access.scanBlocked) {
+        if (access.scanBlocked || (canOpenHandwriting && !access.hiSichosiAllowed)) {
           const quota = await quotaRequest;
           if (!quota) {
             setErrorMessage("לא ניתן לבדוק את המכסה לפני הכניסה. אנא נסה שוב.");
             return false;
           }
-          if (quota.enabled && "balance" in quota && quota.scanOverageMonth) {
-            setPendingDeclaration({ studentId: id, month: quota.scanOverageMonth });
+          if ("declarationBlocked" in quota) {
+            setPendingDeclaration({ studentId: id, month: "", studentName: access.mappedStudentName || "", blocked: true });
+            return false;
+          }
+          if (!access.scanBlocked && quota.enabled && "balance" in quota && quota.scanOverageMonth) {
+            setPendingDeclaration({ studentId: id, month: quota.scanOverageMonth,
+              studentName: quota.studentName || access.mappedStudentName || "" });
             return false;
           }
         }
@@ -1412,6 +1417,8 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateVersion 
             key={pendingDeclaration.studentId + ":" + pendingDeclaration.month}
             studentId={pendingDeclaration.studentId}
             month={pendingDeclaration.month}
+            studentName={pendingDeclaration.studentName}
+            blocked={pendingDeclaration.blocked}
             onExit={handleBack}
             onAccepted={() => {
               setPendingDeclaration(null);

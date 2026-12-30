@@ -29,10 +29,12 @@ export interface QuotaBalance {
 export type StudentQuota =
   | { enabled: false }
   | { enabled: true; pendingAssociation: true }
+  | { enabled: true; declarationBlocked: true }
   | {
       enabled: true;
       month: string;
       scanOverageMonth?: string | null;
+      studentName?: string;
       usageBasis?: QuotaUsageBasis;
       charactersPerCredit?: number | null;
       usageNote?: string;
