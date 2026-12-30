@@ -21,11 +21,11 @@ type NedarimVerification = ReadState & {
   transaction: string; date: string; at: string; name?: string; studentId: string; originalStudentId: string; payerName: string;
   phone: string; email: string; receipt: string; comments: string; cents: number | null;
   amount: string; currency: string; category: string; confirmation: string; type: string;
-  installments: string; estimatedUnits: number | null; detail: string; sourceAvailable: boolean; canAssign?: boolean; assigned?: boolean; sourceRevision?: string;
+  installments: string; estimatedUnits: number | null; suggestedStudentId?: string; suggestedStudentName?: string; detail: string; sourceAvailable: boolean; canAssign?: boolean; assigned?: boolean; sourceRevision?: string;
 };
 type AlertHistory = ReadState & { title: string; at: string; status: string; monthLabel: string;
   name: string; studentId: string; units: string; details?: Partial<NedarimVerification & NedarimPayment> & { used?: number; limit?: number; monthLabel?: string } };
-type AlertRow = ReadState & { key: string; kind: string; title: string; name: string; studentId: string; at?: string; body: ReactNode; historyStatus?: string; actions?: ReactNode; operationKey?: string };
+type AlertRow = ReadState & { key: string; kind: string; title: string; name: string; studentId: string; at?: string; body: ReactNode; historyStatus?: string; suggestedStudentId?: string; actions?: ReactNode; operationKey?: string };
 const alertKinds = [
   ["verification", "עסקאות טעונות אימות"], ["nedarim", "תשלומי נדרים"], ["payment", "הצהרות תשלום"],
   ["quota", "חריגות ממכסה"], ["unlinked", "שימוש ללא שיוך"],
@@ -288,9 +288,9 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
         ...payment, key: payment.alertId || "verification:" + payment.transaction, kind: "verification",
         title: "עסקה טעונת אימות", name: payment.name || payment.payerName, operationKey: "nedarim:" + payment.transaction,
         body: <>{verificationDetails(payment)}
-          {payment.canAssign && nedarimMode && <form id={formId} className="space-y-2"
+          {payment.canAssign && !payment.assigned && nedarimMode && <form id={formId} className="space-y-2"
             onSubmit={event => { event.preventDefault(); void assignNedarim(payment, selectedId); }}>
-            {payment.assigned ? <p>העסקה שויכה ל{payment.name || payment.studentId}.</p> : <>
+            {payment.suggestedStudentName && <p>הצעת שיוך מההערות: {payment.suggestedStudentName} · <bdi>{payment.suggestedStudentId}</bdi></p>}
               <input aria-label="חיפוש תלמיד לשיוך העסקה" placeholder="חיפוש לפי שם או תעודת זהות" className={inputClass}
                 value={query} onChange={event => { setQuery(event.target.value); setStudentId(""); }} />
               <select aria-label="תלמיד לשיוך העסקה" className={inputClass} required value={studentId}
@@ -298,11 +298,11 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
                 <option value="">בחר תלמיד</option>
                 {matches.map(({ id, fullName }, index) => <option key={id + ":" + index} value={id}>{fullName} · {id}</option>)}
               </select>
-            </>}
           </form>}
+          {payment.assigned && <p>העסקה שויכה ל{payment.name || payment.studentId}.</p>}
         </>,
-        actions: payment.canAssign && nedarimMode && <button type="submit" form={formId} className={buttonClass} disabled={!selectedId}>
-          {payment.assigned ? "נסה לעדכן את המכסה" : nedarimMode === "אוטומטי" ? "שייך ועדכן מכסה" : "שייך עסקה לתלמיד"}
+        actions: payment.canAssign && !payment.assigned && nedarimMode && <button type="submit" form={formId} className={buttonClass} disabled={!selectedId}>
+          שייך תלמיד
         </button>,
       };
     }),
@@ -394,7 +394,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   function open(row: AlertRow) {
     setOpened(current => current === row.key ? null : row.key);
     setQuery("");
-    setStudentId("");
+    setStudentId(row.suggestedStudentId || "");
     if (opened !== row.key && isUnread(row) && row.alertId) void markAlertRead(row.alertId);
   }
 
@@ -446,7 +446,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
           {row.operationKey && pendingOperations.includes(row.operationKey) && <p role="status" className="text-sm">העדכון מתבצע ברקע…</p>}
           <div className="flex flex-nowrap gap-2 overflow-x-auto whitespace-nowrap [&>button]:shrink-0">
             {row.actions}
-            {(row.kind === "nedarim" || row.kind === "verification") && (row.studentId || row.name) &&
+            {row.kind === "nedarim" && (row.studentId || row.name) &&
               <button type="button" className={buttonClass}
                 onClick={() => setQuotaQuery({ query: /^\d{9}$/.test(row.studentId) ? row.studentId : row.name || row.studentId, fallback: row.name })}>
                 עדכון מכסה אישית
