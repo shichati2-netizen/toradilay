@@ -3,7 +3,9 @@ const KD_MONTHLY_REPORT_VISITS = 'ספירת משתמשים חודשית';
 const KD_MONTHLY_REPORT_SECRET = 'KD_MONTHLY_REPORT_VISIT_SECRET';
 const KD_MONTHLY_REPORT_STARTED = 'KD_MONTHLY_REPORT_STARTED_AT';
 const KD_COMPACT_REPORT_FORM = 'KD_COMPACT_MONTHLY_REPORT_FORM_ID';
-const KD_MONTHLY_PACKAGE_SHEKELS = 1100;
+const KD_MONTHLY_PACKAGE_BEFORE_VAT_SHEKELS = 1100;
+const KD_MONTHLY_PACKAGE_VAT_RATE = 0.18;
+const KD_MONTHLY_PACKAGE_SHEKELS = Number((KD_MONTHLY_PACKAGE_BEFORE_VAT_SHEKELS * (1 + KD_MONTHLY_PACKAGE_VAT_RATE)).toFixed(2));
 const KD_MONTHLY_PACKAGE_CREDITS = 1500;
 const KD_MONTHLY_GIFT_CREDITS = 5;
 const KD_MONTHLY_CARRYOVER_MONTH = '5787-04';
@@ -579,13 +581,11 @@ function kdCompactMonthlyReportHtml_(report, revision, logo) {
     '><th scope="row">' + label + '</th><td>' + value + '</td></tr>';
   const pages = number(scannedPages) + ' דפים';
   const averageCharacters = scannedPages && characters !== '' ? number(characters / scannedPages) + ' תווים' : '—';
-  const averagePrice = scannedPages ? price(usageCredits / scannedPages, 2) : '—';
   const remaining = Math.max(0, packageCredits - usageCredits);
   const digits = value => Number.isInteger(value) ? 0 : Number(value.toFixed(2)) === value ? 2 : 3;
   const usage = row('מספר הבחורים שהשתמשו במערכת', number(users) + ' בחורים') +
     row('סך הדפים שנסרקו', pages) + row('ממוצע תווים לדף', averageCharacters);
-  const costs = row('עלות ממוצעת לדף', averagePrice) +
-    row('עלות השימוש לישיבה בחודש', price(usageCredits, digits(usageCredits)), true);
+  const costs = row('עלות השימוש לישיבה בחודש', price(usageCredits, digits(usageCredits)), true);
   const notes = report.notes.map(note => '<p>' + escape(note) + '</p>').join('');
   return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="UTF-8"><style>
     @page { size:A4; margin:15mm; }
@@ -615,7 +615,7 @@ function kdCompactMonthlyReportHtml_(report, revision, logo) {
     <table class="masthead"><tr><td><h1>דוח שימוש חודשי</h1><p class="period">${escape(report.monthLabel)}${revision ? ' · דוח מתוקן' : ''}</p></td>
     <td class="brand"><img src="data:image/png;base64,${logo}" alt="כתבי דעת">ישיבת דעת אהרן</td></tr></table>
     <section><h2>שימוש וסריקה</h2><table><tbody>${usage}</tbody></table></section>
-    <section><h2>עלויות</h2><table><tbody>${costs}</tbody></table>
+    <section><h2>עלויות כולל מע״מ</h2><table><tbody>${costs}</tbody></table>
     <div class="package">חבילה חודשית ${price(packageCredits, digits(packageCredits))}<br>
     יתרה בחבילה ${price(remaining, digits(remaining))}</div></section>
     <footer><strong>כתבי דעת</strong>${notes}</footer></div></body></html>`;
