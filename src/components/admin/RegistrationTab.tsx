@@ -296,7 +296,7 @@ export function RegistrationTab({
         )}
           </ScanModal>
         )}
-        {quotaStudent && <QuotaStudentDialog pin={pin} station={station} query={quotaStudent} fallbackQuery={activeStudent?.fullName} onClose={() => setQuotaStudent(null)} />}
+        {quotaStudent && <QuotaStudentDialog pin={pin} station={station} studentId={quotaStudent} studentName={activeStudent?.fullName} onClose={() => setQuotaStudent(null)} />}
       </SectionCard>
     </div>
   );
