@@ -59,5 +59,5 @@ $tauriConfig | ConvertTo-Json -Depth 16 | Set-Content 'desktop-tauri/tauri.conf.
 python scripts/archive-desktop-runtime.py standalone (Join-Path $app 'standalone')
 if ($LASTEXITCODE -ne 0) { throw 'Tauri runtime archive could not be built.' }
 Copy-Item -Recurse 'electron' (Join-Path $app 'electron')
-Copy-Item 'desktop-tauri/server.cjs' (Join-Path $app 'desktop-tauri/server.cjs')
+Copy-Item 'desktop-tauri/server.cjs', 'desktop-tauri/windows-script-fetch.cjs' (Join-Path $app 'desktop-tauri')
 Copy-Item (Get-Command node.exe).Source (Join-Path $dist 'resources/node.exe')

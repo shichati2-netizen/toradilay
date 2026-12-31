@@ -1068,8 +1068,20 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateVersion 
       }
       if (active) timer = window.setTimeout(heartbeat, 60000);
     };
-    const checkStationOnStartup = updateOnStartup && !startupUpdateVersion;
-    timer = window.setTimeout(() => void heartbeat(checkStationOnStartup), checkStationOnStartup ? 0 : 10000);
+    const schedule = (available: string | null) => {
+      if (!active) return;
+      if (available) setStartupOffer(available);
+      const checkStationOnStartup = updateOnStartup && !startupUpdateVersion && !available;
+      timer = window.setTimeout(() => void heartbeat(checkStationOnStartup), checkStationOnStartup ? 0 : 10000);
+    };
+    if ("checkStartupUpdate" in desktop && typeof desktop.checkStartupUpdate === "function") {
+      const checkStartup = desktop.checkStartupUpdate;
+      void Promise.resolve().then(() => checkStartup()).then((version: unknown) => {
+        schedule(typeof version === "string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}-\d{1,5}$/.test(version) ? version : null);
+      }, () => schedule(null));
+    } else {
+      schedule(null);
+    }
     return () => {
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);

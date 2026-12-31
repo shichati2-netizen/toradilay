@@ -36,7 +36,7 @@ export async function fetchGoogleWorkspace(url: string, options: RequestInit, st
       : (error instanceof Error ? error.message.match(/net::ERR_[A-Z0-9_]+/)?.[0] : undefined);
     writeDiagnosticLog({
       event: "google-workspace.connection-failed",
-      details: { stage, origin, transport: desktopFetch ? "electron" : "node", code },
+      details: { stage, origin, transport: desktopFetch ? process.env.KITVEI_TAURI_LAUNCHER_PID ? "tauri-desktop" : "electron" : "node", code },
     });
     const connectionError = new Error(CONNECTION_ERRORS[stage] + " בדוק את חיבור הרשת בעמדה." + (code ? " (" + code + ")" : ""));
     const reason = options.signal?.aborted ? options.signal.reason : error;

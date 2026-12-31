@@ -34,6 +34,7 @@
     },
     getPortableVersion: () => native("version"),
     checkPortableUpdate: () => native("check-update"),
+    checkStartupUpdate: () => native("check-startup"),
     installPortableUpdate: pin => native("install-update", { pin }),
     installStartupUpdate: () => native("install-startup"),
     syncStation: (idle, startup) => native("station", { idle, startup }),

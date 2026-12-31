@@ -3,6 +3,7 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const http = require("node:http");
+const { createWindowsScriptFetch } = require("./windows-script-fetch.cjs");
 const { randomUUID, timingSafeEqual } = require("node:crypto");
 
 const appDirectory = path.resolve(__dirname, "..");
@@ -23,6 +24,7 @@ const readyMarker = process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 delete process.env.KINYAN_DAAT_UPDATE_READY_FILE;
 
 let origin, appPort, stationVersion, stationCheckedAt, startupVersion;
+let startupCheck;
 let progress = null, updating = false, stopAfterUpdate = false, wroteReady = false;
 const resultsFile = path.join(dataDirectory, "logs", "tauri-diagnostics.jsonl");
 let startupStage = "profile";
@@ -187,6 +189,14 @@ async function handleBridge(request, response, url) {
       if (updating) return send(response, 200, { ok: false, error: "עדכון כבר נמצא בתהליך." });
       return send(response, 200, { ok: true, version: (await installUpdate()) ?? undefined });
     }
+    case "check-startup": {
+      if (process.env.KITVEI_TAURI_SMOKE_FILE || readyMarker || updating) return send(response, 200, null);
+      startupCheck ??= checkPortableUpdate(version, globalThis, undefined, AbortSignal.timeout(8000), "tauri")
+        .then(result => result?.version ?? null)
+        .catch(() => null);
+      startupVersion = await startupCheck;
+      return send(response, 200, startupVersion);
+    }
     case "install-startup": {
       if (!startupVersion) return send(response, 200, false);
       const target = startupVersion;
@@ -278,14 +288,11 @@ async function main() {
   const runtime = await prepareDesktopRuntime(path.join(appDirectory, "standalone"), cacheRoot);
   process.chdir(runtime);
   startupStage = "local-server";
+  globalThis.__kitveiGoogleWorkspaceFetch = createWindowsScriptFetch();
   require(path.join(runtime, "server.js"));
   await waitForNext();
   void pruneDesktopRuntime(cacheRoot, runtime).catch(() => {});
-  if (process.platform === "win32" && !readyMarker) {
-    const update = await checkPortableUpdate(version, globalThis, undefined, AbortSignal.timeout(8000), "tauri").catch(() => null);
-    startupVersion = update?.version;
-  }
-  console.log("KITVEI_READY " + JSON.stringify({ origin, bridge, startupUpdate: startupVersion ?? null }));
+  console.log("KITVEI_READY " + JSON.stringify({ origin, bridge }));
 }
 main().catch(error => {
   const detail = error instanceof Error ? error.message : String(error);

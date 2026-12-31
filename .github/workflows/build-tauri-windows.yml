@@ -36,6 +36,7 @@ jobs:
           npm run typecheck
           node --check desktop-tauri/server.cjs
           node --check desktop-tauri/bridge.js
+          node --check desktop-tauri/windows-script-fetch.cjs
           node scripts/validate-desktop-runtime.cjs
           node scripts/validate-portable-update.cjs
           node scripts/validate-scanner-integration.mjs

@@ -22,7 +22,6 @@ struct RuntimeState {
 struct Ready {
     origin: String,
     bridge: String,
-    startup_update: Option<String>,
 }
 
 #[tauri::command]
@@ -169,16 +168,13 @@ fn auth_popup(url: &Url, origin: &str) -> bool {
 }
 
 fn main_window(app: &AppHandle, ready: Ready, start: Instant) -> Result<(), Box<dyn Error>> {
-    let mut url = Url::parse(&ready.origin)?;
+    let url = Url::parse(&ready.origin)?;
     if url.scheme() != "http" || url.host_str() != Some("localhost")
         || !url.username().is_empty() || url.password().is_some() || url.port().is_none()
         || !ready.bridge.chars().all(|character| character.is_ascii_hexdigit() || character == '-')
         || ready.bridge.len() != 72
     {
         return Err("Invalid local server address".into());
-    }
-    if let Some(version) = &ready.startup_update {
-        url.query_pairs_mut().append_pair("startupUpdate", version);
     }
     let origin = url.origin().ascii_serialization();
     *app.state::<RuntimeState>().origin.lock().map_err(|_| "Desktop state unavailable")? = Some(origin.clone());
@@ -226,7 +222,7 @@ fn main_window(app: &AppHandle, ready: Ready, start: Instant) -> Result<(), Box<
                 return;
             }
             let handle = show_app.clone();
-            let remaining = Duration::from_millis(3500).saturating_sub(start.elapsed());
+            let remaining = Duration::from_millis(750).saturating_sub(start.elapsed());
             std::thread::spawn(move || {
                 std::thread::sleep(remaining);
                 let ui = handle.clone();
