@@ -13,21 +13,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - run: 52929184613
-            commit: 8914b0fdb3eba6c78261f0f13f335c905c2cf289
-            version: 1.0.790-1
+          - run: 52931451532
+            commit: 6a35e10a25d45936926ad133b5397acac68815b4
+            version: 1.0.794-1
             prefix: Kinyan-Daat
-            update_artifact: Kinyan-Daat-Windows-Updates-v1.0.790-1
-            tag: portable-windows-v1.0.790-1
-            title: כתבי דעת Windows v1.0.790-1
+            update_artifact: Kinyan-Daat-Windows-Updates-v1.0.794-1
+            tag: portable-windows-v1.0.794-1
+            title: כתבי דעת Windows v1.0.794-1
             latest: true
-          - run: 52929183518
-            commit: 6e2ba2ac1f02be6803b710b1dd85648cad7f963f
-            version: 1.0.13-1
+          - run: 52931450164
+            commit: 716470b5a89f8e58dd55edc32e25aaa5320766a0
+            version: 1.0.14-1
             prefix: Kinyan-Daat-Tauri
-            update_artifact: Kinyan-Daat-Tauri-Updates-v1.0.13-1
-            tag: tauri-windows-v1.0.13-1
-            title: כתבי דעת Windows גרסה מוקטנת v1.0.13-1
+            update_artifact: Kinyan-Daat-Tauri-Updates-v1.0.14-1
+            tag: tauri-windows-v1.0.14-1
+            title: כתבי דעת Windows גרסה מוקטנת v1.0.14-1
             latest: false
     steps:
       - name: Verify the exact validated source
@@ -94,7 +94,7 @@ jobs:
           name: ${{ matrix.title }}
           body: |
             עדכון כתבי דעת ל-Windows. זמינות חבילה ניידת מלאה וחבילת עדכון לגרסה הקודמת.
-            בדיקה אוטומטית של הצהרות רכישה מול נדרים פלוס והתראת הטענה עם פרטי העסקה.
+            מסך ההגדרות החדש מרכז את ההגדרות בשש קטגוריות. בדוחות ופעילות נוספה פתיחה ישירה של טופס הדוח החודשי.
           draft: false
           prerelease: false
           make_latest: ${{ matrix.latest }}
