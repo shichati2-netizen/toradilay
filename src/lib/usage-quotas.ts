@@ -9,6 +9,7 @@ export interface QuotaSettings {
   resetEpoch?: string;
   enabled: boolean;
   requireScanOverageDeclaration?: boolean;
+  verifyOverageNedarim?: boolean;
   sourceId: string;
   institutionUnits: number;
   monthlyCreditPurchase?: number | null;

@@ -46,6 +46,7 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   const [nedarimPayments, setNedarimPayments] = useState<NedarimPayment[]>([]);
   const [nedarimVerification, setNedarimVerification] = useState<NedarimVerification[]>([]);
   const [nedarimUnits, setNedarimUnits] = useState<Record<string, string>>({});
+  const [topupDetails, setTopupDetails] = useState<AlertHistory | null>(null);
   const [nedarimMode, setNedarimMode] = useState<"ידני" | "אוטומטי" | null>(null);
   const operations = useRef(new Set<string>());
   const [pendingOperations, setPendingOperations] = useState<string[]>([]);
@@ -359,7 +360,8 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
   const activeIds = new Set(items.flatMap(item => item.alertId ? [item.alertId] : []));
   for (const item of history) {
     if (!item.alertId || activeIds.has(item.alertId)) continue;
-    const kind = item.title === "עסקת נדרים טעונה אימות" ? "verification" : item.title.includes("נדרים") ? "nedarim" :
+    const verifiedTopup = item.title === "הטענה נקלטה";
+    const kind = item.title === "עסקת נדרים טעונה אימות" ? "verification" : (verifiedTopup || item.title.includes("נדרים")) ? "nedarim" :
       item.title === "הצהרת תשלום" ? "payment" : item.title === "חריגה מהמכסה" ? "quota" : "unlinked";
     const details = item.details;
     items.push({ ...item, unread: item.unread === true, key: item.alertId, kind, historyStatus: item.status, body: <>
@@ -367,7 +369,8 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
       {kind === "verification" && details && verificationDetails(details)}
       {kind === "nedarim" && details && typeof details.cents === "number" && <p>{shekels.format(details.cents / 100)} · {details.units} יחידות</p>}
       {item.units && <p>נוצלו {item.units} יחידות{typeof details?.limit === "number" ? " מתוך " + amount(details.limit) : ""}</p>}
-    </> });
+    </>, actions: verifiedTopup && details?.transaction ? <button type="button" className={buttonClass}
+      onClick={() => setTopupDetails(item)}>פרטי העסקה</button> : undefined });
   }
   const isUnread = (item: AlertRow) => readOverrides[item.key] ?? (item.unread !== false);
   const terms = search.normalize("NFKC").toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -448,6 +451,17 @@ export function StationAlertsTab({ pin, station, onAlertCount }: {
         </div>}
       </li>)}
     </ul>
+    {topupDetails && <ScanModal wide title="פרטי העסקה" onClose={() => setTopupDetails(null)}>
+      <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
+        <dt>תלמיד</dt><dd>{topupDetails.name} · <bdi>{topupDetails.studentId}</bdi></dd>
+        <dt>מספר עסקה</dt><dd>{topupDetails.details?.transaction}</dd>
+        <dt>מועד העסקה</dt><dd>{topupDetails.details?.date}</dd>
+        <dt>סכום</dt><dd>{typeof topupDetails.details?.cents === "number" ? shekels.format(topupDetails.details.cents / 100) : "—"}</dd>
+        <dt>יחידות שזוכו</dt><dd>{topupDetails.details?.units}</dd>
+        <dt>מספר אישור</dt><dd>{topupDetails.details?.confirmation}</dd>
+        <dt>קטגוריה</dt><dd>{topupDetails.details?.category}</dd>
+      </dl>
+    </ScanModal>}
     {approval && <ScanModal wide title="אישור שיוך ועדכון מכסה" onClose={() => setApproval(null)}>
       <form className="mt-4 space-y-3" onSubmit={event => {
         event.preventDefault();
