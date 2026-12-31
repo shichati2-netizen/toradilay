@@ -322,8 +322,9 @@ export function AdminPanel({
     playSound("click");
     setTab(station && target === "reports" ? "accounts-journal" : target);
   };
-  const tabClass = (active: boolean) =>
-    "flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold transition " +
+  const tabClass = (active: boolean, side = false) =>
+    "flex shrink-0 items-center rounded-lg border text-sm font-bold transition " +
+    (side ? "gap-2.5 px-3.5 py-3 " : "gap-2 px-3 py-2 ") +
     (active ? "border-gold-400/50 bg-gold-400/20 text-gold-200" : "border-white/15 text-slate-300 hover:bg-white/10");
 
   return (
@@ -388,13 +389,13 @@ export function AdminPanel({
                 )}
                 <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                   <nav aria-label="קטגוריות הגדרות" className="flex min-h-0 shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 p-3 md:w-64 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:border-b-0 md:border-l md:p-4">
-                    <button type="button" aria-current={tab === "home" ? "page" : undefined} className={tabClass(tab === "home")} onClick={() => select("home")}>
-                      <Settings2 className="h-4 w-4 shrink-0" aria-hidden="true" /> הגדרות המערכת
+                    <button type="button" aria-current={tab === "home" ? "page" : undefined} className={tabClass(tab === "home", true)} onClick={() => select("home")}>
+                      <Settings2 className="h-[18px] w-[18px] shrink-0" aria-hidden="true" /> הגדרות המערכת
                     </button>
                     {groups.map(group => {
                       const count = group.tabs.reduce((sum, item) => sum + badge(item), 0);
                       return <button key={group.title} type="button" onClick={() => select(group.tabs[0])}
-                        aria-current={activeGroup?.title === group.title ? "page" : undefined} className={tabClass(activeGroup?.title === group.title)}>
+                        aria-current={activeGroup?.title === group.title ? "page" : undefined} className={tabClass(activeGroup?.title === group.title, true)}>
                         <group.icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
                         <span className="whitespace-nowrap">{group.title}</span>
                         {count > 0 && <span className="ms-auto rounded-full bg-red-700 px-2 text-xs leading-5 text-white" aria-label={count + " פריטים שלא נקראו"}>{count}</span>}
