@@ -3242,6 +3242,25 @@ function kdNedarimRows_(master, headersOnly = false) {
   })).filter(entry => entry.values.some(Boolean));
 }
 
+function fixKitveiDaatNedarimIdColumn() {
+  const master = kdQuotaMaster_(PropertiesService.getScriptProperties());
+  const sheet = master.getSheetByName(KD_NEDARIM_INPUT);
+  if (!sheet || sheet.getLastRow() < 1) throw new Error('לשונית תשלומי נדרים פלוס חסרה.');
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
+  const column = headers.indexOf('תעודת זהות') + 1;
+  if (!column) throw new Error('עמודת תעודת זהות חסרה.');
+  sheet.getRange(2, column, sheet.getMaxRows() - 1).setNumberFormat('000000000');
+  const rows = sheet.getLastRow() - 1;
+  if (!rows) return;
+  const ids = sheet.getRange(2, column, rows);
+  const formulas = ids.getFormulas();
+  ids.getValues().forEach(([value], index) => {
+    if (typeof value === 'string' && /^\d{1,8}$/.test(value) && !formulas[index][0]) {
+      ids.getCell(index + 1, 1).setNumberFormat('@').setValue(kdQuotaMappingId_(value));
+    }
+  });
+}
+
 function kdNedarimMoney_(raw) {
   const match = /^(\d{1,8}|\d{1,3}(?:,\d{3}){1,2})(?:[.](\d{1,2}))?$/.exec(
     String(raw).trim().replace(/^₪\s*/, '').replace(/\s*₪$/, ''));
@@ -3261,7 +3280,7 @@ function kdNedarimPaymentIssue_(values, cents) {
 
 function kdNedarimClassify_(entry, names, assignedId) {
   const [transaction, date, sourceId, amount] = entry.values;
-  const studentId = assignedId || sourceId;
+  const studentId = assignedId || kdQuotaMappingId_(sourceId);
   const cents = kdNedarimMoney_(amount);
   const name = names.get(studentId) || '';
   const problem = !/^[1-9]\d{0,19}$/.test(transaction) ? 'מזהה עסקה חסר או שאינו תקין' :
@@ -3281,7 +3300,13 @@ function kdNedarimSourceRevision_(entry, includeComments = true) {
 }
 
 function kdNedarimAssignmentMatches_(entry, assignment) {
-  return assignment.source === kdNedarimSourceRevision_(entry, assignment.version === 2);
+  const includeComments = assignment.version === 2;
+  if (assignment.source === kdNedarimSourceRevision_(entry, includeComments)) return true;
+  const originalId = assignment.originalStudentId;
+  if (!originalId || kdQuotaMappingId_(originalId) !== kdQuotaMappingId_(entry.values[2])) return false;
+  const values = entry.values.slice();
+  values[2] = originalId;
+  return assignment.source === kdNedarimSourceRevision_({ ...entry, values }, includeComments);
 }
 
 function kdNedarimCommentStudent_(entry, names) {
@@ -3456,7 +3481,7 @@ function kdVerifyOverageNedarim_(props, master, studentId, month, paymentKey, re
   let row = known?.row;
   let record = known?.record;
   if (!known) {
-    const directId = source.values[2];
+    const directId = kdQuotaMappingId_(source.values[2]);
     record = [payment.transaction, new Date(), kdSafeCell_(directId), kdSafeCell_(names.get(directId) || ''),
       payment.cents / 100, payment.units, 'ממתין לאישור', '', '', '', ''];
     ledger.appendRow(record);
