@@ -108,7 +108,7 @@ function repairKitveiDaatSharedQuotaReport() {
     const reportId = kdQuotaShareId_(props, master, kdQuotaConfig_(props));
     if (!reportId) throw new Error('עותק השיתוף טרם הוגדר.');
     const report = SpreadsheetApp.openById(reportId);
-    const privateNames = new Set([KD_QUOTA_SETTINGS, KD_QUOTA_MAIL, KD_QUOTA_HISTORY, KD_QUOTA_OVERRIDES, KD_CREDIT_OVERRIDES,
+    const privateNames = new Set([KD_QUOTA_SETTINGS, 'הגדרות דוח חודשי', KD_QUOTA_MAIL, KD_QUOTA_HISTORY, KD_QUOTA_OVERRIDES, KD_CREDIT_OVERRIDES,
       KD_QUOTA_GREGORIAN_LEDGER, TORADELIA_HANDWRITING_MAPPING_TAB, TORADELIA_CODES_TAB]);
     const tabs = report.getSheets().filter(function(tab) { return privateNames.has(tab.getName()); });
     if (!tabs.length) {
@@ -636,6 +636,7 @@ function kdReadQuotaNavigation_(props, body) {
     ...kdQuotaReportLinks_(),
     settingsUrl: settingsSheet ? master.getUrl() + '#gid=' + settingsSheet.getSheetId() : undefined,
     recipients: settingsSheet ? kdReadQuotaRecipients_(settingsSheet) : [],
+    monthlyReportRecipients: typeof kdMonthlyReportRecipients_ === 'function' ? kdMonthlyReportRecipients_(master) : undefined,
     resetRequired: kdQuotaSourceResetRequired_(props, settings, reset)
   });
 }
@@ -771,6 +772,12 @@ function kdQuotaAction_(body) {
       }
       kdQuotaShareId_(props, master, settings);
       if (body.action === 'quota-save-recipients') {
+        if (body.recipientType === 'monthly-report') {
+          const recipients = kdSaveMonthlyReportRecipients_(master, body.recipients, body.expectedRecipients);
+          return transcriptionJsonOutput_(Object.assign(output, { monthlyReportRecipients: recipients }));
+        }
+        // Preserve the former shared recipients before changing the alert list.
+        if (typeof kdEnsureMonthlyReportSettings_ === 'function') kdEnsureMonthlyReportSettings_(master);
         const sheet = kdQuotaSettingsSheet_(master);
         const recipients = kdSaveQuotaRecipients_(sheet, body.recipients, body.expectedRecipients);
         return transcriptionJsonOutput_(Object.assign(output, { recipients: recipients }));
@@ -876,9 +883,6 @@ function kdQuotaAction_(body) {
           balance: student.balance ? kdQuotaBalance_(student.balance.used, limit, settings.alerts) : null
         }));
       }
-      if (settings.enabled && !resetRequired && !purchaseSyncPending && ['quota-save', 'quota-sync'].includes(body.action)) {
-        kdTryQuotaMail_(props, master, settings);
-      }
       if (body.action !== 'quota-student') {
         const settingsSheet = kdQuotaSettingsSheet_(master);
         return transcriptionJsonOutput_(Object.assign(output, {
@@ -888,7 +892,9 @@ function kdQuotaAction_(body) {
           ...kdQuotaReportLinks_(),
           purchaseSyncPending: purchaseSyncPending,
           settingsUrl: master.getUrl() + '#gid=' + settingsSheet.getSheetId(),
-          recipients: kdReadQuotaRecipients_(settingsSheet), resetRequired: resetRequired
+          recipients: kdReadQuotaRecipients_(settingsSheet),
+          monthlyReportRecipients: typeof kdMonthlyReportRecipients_ === 'function' ? kdMonthlyReportRecipients_(master) : undefined,
+          resetRequired: resetRequired
         }));
       }
       const studentId = String(body.studentId || '');
@@ -944,7 +950,6 @@ function kdQuotaAction_(body) {
           } catch (error) {
             console.error('Kitvei Daat declaration controls:', error.message);
           }
-          kdNotifyScanOverage_(props, master, review);
           scanOverageMonth = null;
         }
       }
@@ -2873,20 +2878,11 @@ function syncKitveiDaatUsageQuotas() {
       if (settings.requireScanOverageDeclaration) {
         kdScanOverageReviews_(props).forEach(review => {
           if ((review.resolved || review.revokedAt) && review.month !== month) props.deleteProperty(KD_SCAN_OVERAGE + review.id);
-          else kdNotifyScanOverage_(props, master, review);
         });
       }
       const limits = kdQuotaOverrides_(props, master, settings, month);
       try {
         kdSyncUsage_(props, master, settings, month, limits);
-        if (typeof kdMonthlyReportAfterSync_ === 'function') {
-          try {
-            kdMonthlyReportAfterSync_(props, master, settings, month, limits);
-          } catch (error) {
-            console.error('Kitvei Daat monthly report:', error.message);
-          }
-        }
-        kdQuotaMail_(props, master, settings);
       } finally {
         try {
           kdBackupQuotaData_(props, master, settings);
@@ -2895,6 +2891,88 @@ function syncKitveiDaatUsageQuotas() {
         }
       }
     }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Mail jobs are independent of routine usage sync. Each job skips work when disabled
+// by an empty recipient list, and shares the existing script lock for deduplication.
+function sendKitveiDaatQuotaAlerts() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(0)) return;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const settings = kdQuotaConfig_(props);
+    if (!settings.enabled) return;
+    const master = kdQuotaMaster_(props);
+    const sheet = master.getSheetByName(KD_QUOTA_SETTINGS);
+    if (!sheet || !kdReadQuotaRecipients_(sheet).length) return;
+    if (settings.requireScanOverageDeclaration) {
+      kdScanOverageReviews_(props).forEach(review => kdNotifyScanOverage_(props, master, review));
+    }
+    kdTryQuotaMail_(props, master, settings);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function sendKitveiDaatMonthlyReports() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(0)) return;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const settings = kdQuotaConfig_(props);
+    if (!settings.enabled || typeof kdMonthlyReportAfterSync_ !== 'function' ||
+        !props.getProperty(KD_MONTHLY_REPORT_STARTED)) return;
+    const month = kdCurrentMonth_();
+    if (!kdMonthlyReportIsDue_(month, new Date()) ||
+        props.getProperty(KD_MONTHLY_REPORT_DELIVERY + month) === 'sent') return;
+    const master = kdQuotaMaster_(props);
+    const preferences = kdMonthlyReportPreferences_(master);
+    if (!preferences?.recipients.length) return;
+    kdSyncUsage_(props, master, settings, month, kdQuotaOverrides_(props, master, settings, month));
+    kdMonthlyReportAfterSync_(props, master, settings, month);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function sendKitveiDaatAllNotifications() {
+  try {
+    sendKitveiDaatQuotaAlerts();
+  } catch (error) {
+    console.error('Kitvei Daat quota alerts:', error.message);
+  }
+  sendKitveiDaatMonthlyReports();
+}
+
+function installKitveiDaatSeparateMailTriggers() {
+  kdInstallMailTriggers_('separate');
+}
+
+function installKitveiDaatCombinedMailTrigger() {
+  kdInstallMailTriggers_('combined');
+}
+
+function kdInstallMailTriggers_(mode) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const master = kdQuotaMaster_(PropertiesService.getScriptProperties());
+    if (typeof kdEnsureMonthlyReportSettings_ === 'function') kdEnsureMonthlyReportSettings_(master);
+    const handlers = ['sendKitveiDaatQuotaAlerts', 'sendKitveiDaatMonthlyReports', 'sendKitveiDaatAllNotifications'];
+    const wanted = mode === 'combined' ? [handlers[2]] : handlers.slice(0, 2);
+    const existing = ScriptApp.getProjectTriggers().filter(trigger => handlers.includes(trigger.getHandlerFunction()));
+    const retained = new Set();
+    existing.forEach(trigger => {
+      const name = trigger.getHandlerFunction();
+      if (!wanted.includes(name) || retained.has(name)) ScriptApp.deleteTrigger(trigger);
+      else retained.add(name);
+    });
+    wanted.forEach(name => {
+      if (!retained.has(name)) ScriptApp.newTrigger(name).timeBased().everyMinutes(15).create();
+    });
   } finally {
     lock.releaseLock();
   }
