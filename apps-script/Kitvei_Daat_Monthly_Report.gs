@@ -239,6 +239,23 @@ function kdMonthlyReportFormat_(value, decimals) {
 
 function kdMonthlyReportMessage_(form, record, token, pdf) {
   const report = record.report;
+  const url = form ? kdMonthlyReportCorrectionUrl_(form, record, token) : '';
+  const subject = (record.onDemand ? 'כתבי דעת — דוח שימוש מעודכן ' : 'כתבי דעת — דוח חודשי ') + report.monthLabel + (record.revision ? ' (מתוקן)' : '') +
+    (record.test ? ' — ניסיון' : '');
+  const intro = record.revision ? 'מצורף הדוח המתוקן.' : record.onDemand ? 'מצורף דוח השימוש המעודכן בפורמט PDF.' : 'מצורף הדוח החודשי בפורמט PDF.';
+  const escape = kdQuotaHtml_;
+  const htmlBody = '<table role="presentation" dir="rtl" lang="he" width="100%" style="border-collapse:collapse"><tr>' +
+    '<td align="right" dir="rtl" style="text-align:right;font:16px Arial;color:#342113">' +
+    '<h2 style="color:#805122">' + escape(subject) + '</h2><p>' + intro + '</p>' +
+    (url ? '<p style="margin:24px 0"><a style="color:#fff8f0;background:#805122;padding:10px 16px;border-radius:6px" href="' +
+      escape(url) + '">עריכת נתוני הדוח</a></p>' : '') + '</td></tr></table>';
+  return { to: record.recipient, subject: subject,
+    body: [subject, intro, ...(url ? ['עריכת נתוני הדוח — ' + url] : [])].join('\n'),
+    htmlBody: htmlBody, name: 'כתבי דעת', attachments: [pdf || kdMonthlyReportPdf_(report, record.revision)] };
+}
+
+function kdMonthlyReportCorrectionUrl_(form, record, token) {
+  const report = record.report;
   const fields = kdMonthlyReportFormFields_(report.layout === 'compact');
   const values = { ...report, code: token + ':' + record.revision, notes: report.notes.join('\n') };
   const items = new Map(form.getItems().map(item => [item.getTitle(), item]));
@@ -252,19 +269,7 @@ function kdMonthlyReportMessage_(form, record, token, pdf) {
     response = response.withItemResponse(key === 'notes' ? item.asParagraphTextItem().createResponse(text) :
       item.asTextItem().createResponse(text));
   }
-  const url = response.toPrefilledUrl();
-  const subject = (record.onDemand ? 'כתבי דעת — דוח שימוש מעודכן ' : 'כתבי דעת — דוח חודשי ') + report.monthLabel + (record.revision ? ' (מתוקן)' : '') +
-    (record.test ? ' — ניסיון' : '');
-  const intro = record.revision ? 'מצורף הדוח המתוקן.' : record.onDemand ? 'מצורף דוח השימוש המעודכן בפורמט PDF.' : 'מצורף הדוח החודשי בפורמט PDF.';
-  const escape = kdQuotaHtml_;
-  const htmlBody = '<table role="presentation" dir="rtl" lang="he" width="100%" style="border-collapse:collapse"><tr>' +
-    '<td align="right" dir="rtl" style="text-align:right;font:16px Arial;color:#342113">' +
-    '<h2 style="color:#805122">' + escape(subject) + '</h2><p>' + intro + '</p>' +
-    '<p style="margin:24px 0"><a style="color:#fff8f0;background:#805122;padding:10px 16px;border-radius:6px" href="' +
-    escape(url) + '">עריכת נתוני הדוח</a></p></td></tr></table>';
-  return { to: record.recipient, subject: subject,
-    body: [subject, intro, 'עריכת נתוני הדוח — ' + url].join('\n'),
-    htmlBody: htmlBody, name: 'כתבי דעת', attachments: [pdf || kdMonthlyReportPdf_(report, record.revision)] };
+  return response.toPrefilledUrl();
 }
 
 // The original app logo resized for print and embedded to render without network access.
@@ -707,12 +712,9 @@ function setupKitveiDaatReportRequestForm() {
 }
 
 function kdSetupMonthlyReportMailForm_(props, master, copy) {
-  const owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
-  if (!owner) throw new Error('לא נמצאה כתובת מנהל הדוחות.');
   const id = props.getProperty(KD_MONTHLY_MAIL_FORM);
   const form = id ? FormApp.openById(id) : FormApp.create('כתבי דעת - שליחת דוח החודש למייל', false);
   if (!id) props.setProperty(KD_MONTHLY_MAIL_FORM, form.getId());
-  DriveApp.getFileById(form.getId()).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
   form.setDescription('הדוח לחודש העברי הנוכחי יופק מנתוני הספק המעודכנים ויישלח לכתובת Google שלך.')
     .setConfirmationMessage('בקשת השליחה התקבלה. הדוח יישלח לאחר העיבוד.')
     .setPublishingSummary(false).setAllowResponseEdits(false)
@@ -722,7 +724,13 @@ function kdSetupMonthlyReportMailForm_(props, master, copy) {
     form.addMultipleChoiceItem().setTitle('בקשת דוח').setChoiceValues([KD_MONTHLY_MAIL_CONFIRM]).setRequired(true);
   }
   if (!form.isPublished()) form.setPublished(true);
-  kdMonthlyReportFormReaders_(form, [owner]);
+  const permissions = Drive.Permissions.list(form.getId(), {
+    includePermissionsForView: 'published', fields: 'permissions(type,role,view)',
+  }).permissions || [];
+  if (!permissions.some(permission => permission.type === 'anyone' &&
+      permission.role === 'reader' && permission.view === 'published')) {
+    Drive.Permissions.create({ type: 'anyone', role: 'reader', view: 'published' }, form.getId());
+  }
   if (!form.isAcceptingResponses()) form.setAcceptingResponses(true);
   const handler = 'onKitveiDaatReportRequestFormSubmit';
   if (!ScriptApp.getProjectTriggers().some(trigger => trigger.getHandlerFunction() === handler &&
@@ -739,8 +747,7 @@ function onKitveiDaatReportRequestFormSubmit(event) {
   const response = event?.response;
   if (!response || event.source?.getId() !== props.getProperty(KD_MONTHLY_MAIL_FORM)) return;
   const email = String(response.getRespondentEmail() || '').trim().toLowerCase();
-  const owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
-  if (!email || email !== owner || !response.getItemResponses().some(answer =>
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !response.getItemResponses().some(answer =>
     answer.getItem().getTitle() === 'בקשת דוח' && answer.getResponse() === KD_MONTHLY_MAIL_CONFIRM)) return;
   const id = response.getId();
   if (!id) return;
@@ -800,9 +807,6 @@ function kdMonthlyReportOwner_() {
 
 function kdMonthlyReportNowPage_() {
   const title = 'שליחת דוח חודשי עדכני';
-  if (!kdMonthlyReportOwner_()) {
-    return kdQuotaPage_('<p role="alert">יש לפתוח את הקישור בחשבון Google של מנהל הדוחות.</p>', title);
-  }
   const url = kdMonthlyReportRequestUrl_();
   return kdQuotaPage_(url ? '<p><a target="_top" href="' + kdQuotaHtml_(url) +
     '">פתח את טופס Google לשליחת הדוח</a></p>' : '<p>טופס השליחה טרם הותקן.</p>', title);
@@ -855,10 +859,12 @@ function kdSendCurrentMonthlyReport_(recipient) {
   const report = kdReadCurrentMonthlyReport_(props, master);
   const now = new Date();
   const recipients = kdMonthlyReportPreferences_(master)?.recipients || [];
-  const form = kdEnsureCompactMonthlyForm_(props, [...new Set([...recipients, recipient])]);
-  const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  const owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  const canEdit = recipient === owner || recipients.includes(recipient);
+  const form = canEdit ? kdEnsureCompactMonthlyForm_(props, [...new Set([...recipients, owner].filter(Boolean))]) : null;
+  const token = form ? (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '') : '';
   const record = { recipient, report, revision: 0, expires: now.getTime() + KD_MONTHLY_REPORT_EDIT_MS, onDemand: true };
   const message = kdMonthlyReportMessage_(form, record, token);
-  props.setProperty(KD_MONTHLY_REPORT_EDIT + token, JSON.stringify(record));
+  if (form) props.setProperty(KD_MONTHLY_REPORT_EDIT + token, JSON.stringify(record));
   MailApp.sendEmail(message);
 }
