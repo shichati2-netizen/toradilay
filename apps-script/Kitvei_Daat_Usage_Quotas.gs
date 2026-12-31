@@ -157,6 +157,8 @@ function repairKitveiDaatSharedQuotaReport() {
 }
 
 const KD_SCAN_OVERAGE = 'KD_SCAN_OVERAGE:';
+const KD_SCAN_OVERAGE_PAYMENT = 'KD_SCAN_OVERAGE_PAYMENT:';
+const KD_VERIFIED_TOPUP_ALERT = 'הטענה נקלטה';
 const KD_SCAN_DECLARATION_CONTROL = 'ניהול הצהרות תשלום';
 const KD_SCAN_BLOCK_DETAIL = 'שליחת סריקות והגהות נחסמה לאחר בדיקת הצהרת תשלום';
 
@@ -472,7 +474,7 @@ function kdReadManagementHistory_(props, master, includeNedarim) {
     ? sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.min(sheet.getLastColumn(), 9)).getDisplayValues() : [];
   const entries = new Map();
   for (const [alertId, at, title, status, monthLabel, name, studentId, units, json] of rows) {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(alertId) || (!includeNedarim && title.includes('נדרים'))) continue;
+    if (!/^[A-Za-z0-9_-]{43}$/.test(alertId) || (!includeNedarim && (title.includes('נדרים') || title === KD_VERIFIED_TOPUP_ALERT))) continue;
     let details = null;
     try { if (json) details = JSON.parse(json); } catch (_) {}
     if (details && typeof details === 'object' && title === 'עסקת נדרים טעונה אימות') {
@@ -489,6 +491,7 @@ function kdReadManagementHistory_(props, master, includeNedarim) {
       if (record[6] !== 'זוכה' || !/^[1-9]\d{0,19}$/.test(String(record[0])) ||
           !Number.isFinite(new Date(record[1]).getTime())) continue;
       const payment = kdNedarimPendingEntry_(record);
+      if (entries.has(kdManagementAlertId_('nedarim-declaration-topup', payment.transaction))) continue;
       const alertId = kdManagementAlertId_(payment.assigned ? 'nedarim-verification' : 'nedarim-pending', payment.transaction);
       const old = entries.get(alertId);
       const month = kdHebrewMonthForDate_(Utilities.formatDate(new Date(payment.at), 'Asia/Jerusalem', 'yyyy-MM-dd'));
@@ -798,7 +801,8 @@ function kdQuotaAction_(body) {
         const next = kdQuotaValidate_(Object.assign({
           charactersPerCredit: settings.charactersPerCredit
         }, body.settings, {
-          requireScanOverageDeclaration: body.settings?.requireScanOverageDeclaration ?? settings.requireScanOverageDeclaration
+          requireScanOverageDeclaration: body.settings?.requireScanOverageDeclaration ?? settings.requireScanOverageDeclaration,
+          verifyOverageNedarim: body.settings?.verifyOverageNedarim ?? settings.verifyOverageNedarim
         }));
         if (kdCreditMode_(settings) !== kdCreditMode_(next)) limits = kdQuotaOverrides_(props, master, next, month);
         const changedSettings = JSON.stringify(kdStoredQuotaConfig_(settings)) !== JSON.stringify(kdStoredQuotaConfig_(next));
@@ -891,9 +895,29 @@ function kdQuotaAction_(body) {
       }
       if (!settings.enabled) return transcriptionJsonOutput_(Object.assign(output, { enabled: false }));
       const usage = kdQuotaUsageIndex_(master, settings).get(month + ':' + studentId);
+      if (settings.verifyOverageNedarim && usage) {
+        const limit = kdStudentQuotaLimit_(settings, limits, month, studentId);
+        usage.balance = kdQuotaBalance_(usage.balance.used, limit, settings.alerts);
+      }
       let scanOverageMonth = kdScanQuotaMonth_(props, settings, month, studentId, usage);
       if (confirming) {
         if (month !== body.confirmOverageMonth) throw new Error('התחיל חודש חדש. יש לבדוק שוב את יתרת המכסה.');
+        const paymentKey = KD_SCAN_OVERAGE_PAYMENT + month + ':' + studentId;
+        const reservedTransaction = props.getProperty(paymentKey);
+        if (settings.requireScanOverageDeclaration && settings.verifyOverageNedarim && (scanOverageMonth || reservedTransaction)) {
+          const currentLimit = kdStudentQuotaLimit_(settings, limits, month, studentId);
+          if (reservedTransaction || usage.balance.used >= currentLimit) {
+            const payment = kdVerifyOverageNedarim_(props, master, studentId, month, paymentKey, reservedTransaction);
+            if (!payment) return transcriptionJsonOutput_(Object.assign(output, { overagePaymentNotFound: true }));
+            const reviewId = month + ':' + studentId;
+            props.setProperty(KD_SCAN_OVERAGE + reviewId, JSON.stringify({
+              id: reviewId, studentId, name: payment.name, month, at: new Date().toISOString(),
+              controlId: Utilities.getUuid(), resolved: 'reviewed', verifiedTransaction: payment.transaction
+            }));
+            props.deleteProperty(paymentKey);
+          }
+          return transcriptionJsonOutput_(Object.assign(output, { overageDeclarationAccepted: true }));
+        }
         if (scanOverageMonth) {
           const review = {
             id: month + ':' + studentId, studentId: studentId, name: usage.name, month: month,
@@ -1048,6 +1072,7 @@ function kdQuotaValidate_(raw) {
   }
   const settings = { metric: 'characters', usageBasis: raw.usageBasis || 'characters', enabled: raw.enabled === true, sourceId: sourceId,
     requireScanOverageDeclaration: raw.requireScanOverageDeclaration === true,
+    verifyOverageNedarim: raw.verifyOverageNedarim === true,
     institutionUnits: kdValidateQuotaUnits_(raw.institutionUnits), personalUnits: kdValidateQuotaUnits_(raw.personalUnits),
     alerts: [...new Set(raw.alerts)].sort(function(a, b) { return a - b; }), overrides: overrides };
   settings.charactersPerCredit = KD_CHARACTERS_PER_UNIT / KD_CREDITS_PER_UNIT;
@@ -1196,6 +1221,7 @@ function kdPublicQuotaConfig_(settings, limits, month, monthlyCreditPurchase) {
   const output = kdStoredQuotaConfig_(settings);
   output.usageBasis = kdCreditMode_(settings) ? 'credits' : 'characters';
   output.requireScanOverageDeclaration = settings.requireScanOverageDeclaration === true;
+  output.verifyOverageNedarim = settings.verifyOverageNedarim === true;
   output.charactersPerCredit = settings.charactersPerCredit ?? null;
   limits.forEach(function(units, key) {
     if (!key.startsWith(month + ':')) return;
@@ -3376,6 +3402,73 @@ function kdNedarimRecordedCredit_(master, payment) {
     }
   }
   return null;
+}
+
+function kdVerifyOverageNedarim_(props, master, studentId, month, paymentKey, reservedTransaction) {
+  if (!props.getProperty(KD_NEDARIM_BASELINE)) return null;
+  const ledger = kdNedarimLedger_(master, false);
+  const width = kdNedarimLedgerWidth_(ledger);
+  const records = ledger.getLastRow() < 4 ? [] : ledger.getRange(4, 1, ledger.getLastRow() - 3, width).getValues();
+  const byTransaction = new Map();
+  records.forEach((record, index) => {
+    const id = String(record[0]);
+    byTransaction.set(id, byTransaction.has(id) ? null : { record, row: index + 4 });
+  });
+  const sourceByTransaction = new Map();
+  for (const source of kdNedarimRows_(master)) {
+    const id = source.values[0];
+    sourceByTransaction.set(id, sourceByTransaction.has(id) ? null : source);
+  }
+  const names = kdJournalStudentNames_(master);
+  let candidate = null;
+  for (const [transaction, source] of sourceByTransaction) {
+    if (!source || (reservedTransaction && transaction !== reservedTransaction)) continue;
+    const known = byTransaction.get(transaction);
+    if (known === null || (known?.record[6] === 'זוכה' && !reservedTransaction)) continue;
+    const assignment = known ? kdNedarimAssignment_(known.record) : null;
+    const comment = assignment ? null : kdNedarimCommentStudent_(source, names);
+    if (comment?.issue) continue;
+    const payment = assignment ? kdNedarimClassifyForLedger_(source, names, known.record)
+      : kdNedarimClassify_(source, names, comment?.studentId);
+    if (payment.studentId !== studentId || payment.problem || kdNedarimAssignmentIssue_(props, source, payment.cents)) continue;
+    if (known && (Math.round(Number(known.record[4]) * 100) !== payment.cents ||
+        (!comment?.studentId && String(known.record[2]) !== studentId))) continue;
+    const time = kdNedarimDate_(payment.date);
+    if (time > Date.now() || kdHebrewMonthForDate_(Utilities.formatDate(new Date(time), 'Asia/Jerusalem', 'yyyy-MM-dd')) !== month) continue;
+    if (!candidate || time > candidate.time || (time === candidate.time && transaction.localeCompare(candidate.payment.transaction) > 0)) {
+      candidate = { source, known, payment, comment, time };
+    }
+  }
+  if (!candidate) return null;
+  const { source, known, payment, comment } = candidate;
+  props.setProperty(paymentKey, payment.transaction);
+  let row = known?.row;
+  let record = known?.record;
+  if (!known) {
+    const directId = source.values[2];
+    record = [payment.transaction, new Date(), kdSafeCell_(directId), kdSafeCell_(names.get(directId) || ''),
+      payment.cents / 100, payment.units, 'ממתין לאישור', '', '', '', ''];
+    ledger.appendRow(record);
+    row = ledger.getLastRow();
+  }
+  if (comment?.studentId && !kdNedarimAssignment_(record) && record[6] !== 'זוכה') {
+    kdNedarimSaveAssignment_(ledger, row, record, source, payment, 'ממתין לאישור');
+  }
+  const units = record[6] === 'זוכה' ? Number(record[9]) : kdNedarimCredit_(props, master, ledger, row, payment, payment.units);
+  if (!Number.isSafeInteger(units) || units <= 0) throw new Error('זיכוי התשלום לא הושלם.');
+  const alertId = kdManagementAlertId_('nedarim-declaration-topup', payment.transaction);
+  const key = KD_MANAGEMENT_ALERT_READ + alertId;
+  const previousAlert = props.getProperty(key);
+  if (!previousAlert) {
+    const [, date, , , currency, category, confirmation, type, installments] = source.values;
+    kdArchiveManagementAlert_(props, master, {
+      alertId, studentId, name: payment.name, transaction: payment.transaction, units, cents: payment.cents,
+      date: kdNedarimDisplayDate_(date), currency, category, confirmation, type, installments,
+    }, KD_VERIFIED_TOPUP_ALERT, month, true);
+    props.setProperty(key, 'unread');
+  }
+  kdNedarimFlushJournal_(props, master);
+  return payment;
 }
 
 function kdNedarimCredit_(props, master, ledger, row, payment, units) {

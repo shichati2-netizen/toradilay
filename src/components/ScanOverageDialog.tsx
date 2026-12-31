@@ -16,6 +16,7 @@ export function ScanOverageDialog({ studentId, studentName, blocked, month, onEx
   const [confirming, setConfirming] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  const [paymentNotFound, setPaymentNotFound] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -37,6 +38,10 @@ export function ScanOverageDialog({ studentId, studentName, blocked, month, onEx
       });
       const result = await response.json();
       if (controller.signal.aborted) return;
+      if (result.paymentNotFound === true) {
+        setPaymentNotFound(true);
+        return;
+      }
       if (!response.ok || result.accepted !== true) throw new Error(result.error || "האישור לא נשמר.");
       setAccepted(true);
     } catch (reason) {
@@ -56,6 +61,18 @@ export function ScanOverageDialog({ studentId, studentName, blocked, month, onEx
     </ScanModal>
   );
   if (showPayment) return <UnitTopUp studentId={studentId} studentName={studentName} onClose={() => setShowPayment(false)} onPaymentOpened={() => setShowPayment(false)} />;
+  if (paymentNotFound && !accepted) return (
+    <ScanModal title="לא נמצא תשלום מאומת בנדרים פלוס" hideCloseButton onClose={onExit}>
+      <p className="mt-4" role="status">באפשרותך לנסות שוב או לפנות לאחראי.</p>
+      {error && <p role="alert" className="mt-2 text-red-300">{error}</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <FxButton variant="gold" disabled={busy} className="px-4 py-2" onClick={() => void confirmPurchase()}>
+          {busy ? "בודק תשלום…" : "נסה שוב"}
+        </FxButton>
+        <FxButton variant="ghost" className="px-4 py-2" onClick={onExit}>יציאה</FxButton>
+      </div>
+    </ScanModal>
+  );
   if (accepted) return (
     <ScanModal key="accepted" title="האישור התקבל בהצלחה!" onClose={onAccepted}>
       <p className="mt-4">אפשר לחזור למסך המסמכים ולהמשיך בסריקה.</p>

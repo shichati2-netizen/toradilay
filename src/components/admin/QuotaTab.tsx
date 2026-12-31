@@ -183,6 +183,14 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
               {settings.requireScanOverageDeclaration === undefined && <small className="block">להפעלת האפשרות יש לעדכן את פריסת Apps Script.</small>}
             </span>
           </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={settings.verifyOverageNedarim === true}
+              disabled={!settings.requireScanOverageDeclaration || settings.verifyOverageNedarim === undefined}
+              onChange={(event) => setSettings({ ...settings, verifyOverageNedarim: event.target.checked })} />
+            <span>בדיקת הצהרות אוטומטית
+              <small className="block">אמת תשלום בנדרים פלוס בעת אישור ההצהרה, והוסף למכסה האישית את היחידות ששולמו.</small>
+            </span>
+          </label>
           <label className="block">
             קישור לדוח השימוש ב־Google Sheets או ב־Excel ב־Drive
             <input dir="ltr" className={inputClass} value={settings.sourceId}

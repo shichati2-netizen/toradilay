@@ -166,9 +166,13 @@ export async function POST(req: Request) {
       if (!mapping?.fullName || mapping.blocked) {
         return Response.json({ error: "אין הרשאה לאשר את הצהרת הרכישה. אנא פנה לאחראי." }, { status: 403 });
       }
-      const result = await quotaScript<{ overageDeclarationAccepted?: boolean }>("quota-student", {
+      const result = await quotaScript<{ overageDeclarationAccepted?: boolean; overagePaymentNotFound?: boolean }>("quota-student", {
         studentId: body.studentId, confirmOverageMonth: confirmation,
       });
+      if (result?.overagePaymentNotFound === true) {
+        return Response.json({ paymentNotFound: true,
+          error: "לא נמצא תשלום מאומת בנדרים פלוס. באפשרותך לנסות שוב או לפנות לאחראי." }, { status: 409 });
+      }
       return result?.overageDeclarationAccepted === true
         ? Response.json({ accepted: true })
         : Response.json({ error: "לא ניתן לאשר כרגע. נסה לבדוק את יתרת המכסה שוב." }, { status: 409 });
