@@ -15,21 +15,15 @@ function prepareKitveiDaatMonthlyReport() {
   try {
     const props = PropertiesService.getScriptProperties();
     const master = kdQuotaMaster_(props);
-    let sheet = master.getSheetByName(KD_MONTHLY_REPORT_SETTINGS);
-    if (!sheet) {
-      sheet = master.insertSheet(KD_MONTHLY_REPORT_SETTINGS).setRightToLeft(true);
-      sheet.getRange('A1:B3').setValues([
-        ['הגדרה', 'ערך'],
-        ['נמעני הדוח החודשי', 'לפי הגדרות התראות המכסה'],
-        ['תעריף חישוב בש״ח ליחידה', 1.8],
-      ]);
-      sheet.setFrozenRows(1).setColumnWidth(1, 230).setColumnWidth(2, 420);
-    }
+    kdEnsureMonthlyReportSettings_(master);
     const { recipients } = kdMonthlyReportPreferences_(master);
     const form = kdEnsureCompactMonthlyForm_(props, recipients);
     const triggers = ScriptApp.getProjectTriggers();
     if (!triggers.some(trigger => trigger.getHandlerFunction() === 'syncKitveiDaatUsageQuotas')) {
       ScriptApp.newTrigger('syncKitveiDaatUsageQuotas').timeBased().everyMinutes(15).create();
+    }
+    if (!triggers.some(trigger => ['sendKitveiDaatMonthlyReports', 'sendKitveiDaatAllNotifications'].includes(trigger.getHandlerFunction()))) {
+      ScriptApp.newTrigger('sendKitveiDaatMonthlyReports').timeBased().everyMinutes(15).create();
     }
     if (!props.getProperty(KD_MONTHLY_REPORT_SECRET)) {
       props.setProperty(KD_MONTHLY_REPORT_SECRET, Utilities.getUuid());
@@ -133,11 +127,53 @@ const KD_MONTHLY_REPORT_FIELDS = [
   ['unmatchedPages', 'עמודים שלא שויכו למכסה אישית', 0],
 ];
 
-function kdMonthlyReportPreferences_(master) {
+function kdMonthlyReportRecipients_(master) {
   const sheet = master.getSheetByName(KD_MONTHLY_REPORT_SETTINGS);
-  if (!sheet) return null;
+  const value = sheet ? sheet.getRange('B2').getDisplayValue() : 'לפי הגדרות התראות המכסה';
   const quotaSettings = master.getSheetByName(KD_QUOTA_SETTINGS);
-  const recipients = quotaSettings ? kdReadQuotaRecipients_(quotaSettings) : [];
+  return value === 'לפי הגדרות התראות המכסה'
+    ? (quotaSettings ? kdReadQuotaRecipients_(quotaSettings) : [])
+    : kdParseQuotaRecipients_([value]);
+}
+
+function kdEnsureMonthlyReportSettings_(master) {
+  let sheet = master.getSheetByName(KD_MONTHLY_REPORT_SETTINGS);
+  const recipients = kdMonthlyReportRecipients_(master);
+  kdValidateQuotaRecipients_(recipients);
+  if (!sheet) {
+    sheet = master.insertSheet(KD_MONTHLY_REPORT_SETTINGS).setRightToLeft(true);
+    sheet.getRange('A1:B3').setValues([
+      ['הגדרה', 'ערך'],
+      ['נמעני הדוח החודשי', 'לפי הגדרות התראות המכסה'],
+      ['תעריף חישוב בש״ח ליחידה', 1.8],
+    ]);
+    sheet.setFrozenRows(1).setColumnWidth(1, 230).setColumnWidth(2, 420);
+  }
+  const cell = sheet.getRange('B2');
+  if (cell.getDisplayValue() === 'לפי הגדרות התראות המכסה') {
+    cell.setNumberFormat('@').setValue(kdSafeCell_(recipients.join('\n')));
+  }
+  cell.setNote('כתובות מייל לדוחות חודשיים בלבד. אחת בכל שורה או מופרדות בפסיקים. השאר ריק כדי להפסיק שליחה.');
+  return sheet;
+}
+
+function kdSaveMonthlyReportRecipients_(master, entries, expected) {
+  if (typeof entries !== 'string' || entries.length > 15000 || !Array.isArray(expected)) {
+    throw new Error('רשימת נמעני הדוח אינה תקינה.');
+  }
+  if (JSON.stringify(kdMonthlyReportRecipients_(master)) !== JSON.stringify(expected)) {
+    throw new Error('רשימת נמעני הדוח השתנתה בשיטס. יש לפתוח את ההגדרות מחדש.');
+  }
+  const recipients = kdParseQuotaRecipients_([entries]);
+  kdValidateQuotaRecipients_(recipients);
+  kdEnsureMonthlyReportSettings_(master).getRange('B2').setNumberFormat('@').setValue(kdSafeCell_(recipients.join('\n')));
+  SpreadsheetApp.flush();
+  return recipients;
+}
+
+function kdMonthlyReportPreferences_(master) {
+  if (!master.getSheetByName(KD_MONTHLY_REPORT_SETTINGS)) return null;
+  const recipients = kdMonthlyReportRecipients_(master);
   kdValidateQuotaRecipients_(recipients);
   return { recipients };
 }

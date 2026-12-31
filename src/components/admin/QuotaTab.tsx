@@ -17,6 +17,8 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
   const [settingsUrl, setSettingsUrl] = useState<string | null>(null);
   const [recipients, setRecipients] = useState<string[] | null>(null);
   const [recipientText, setRecipientText] = useState("");
+  const [monthlyRecipients, setMonthlyRecipients] = useState<string[] | null>(null);
+  const [monthlyRecipientText, setMonthlyRecipientText] = useState("");
   const [thresholds, setThresholds] = useState("");
   const [newId, setNewId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,6 +41,10 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
         if (Array.isArray(data.recipients)) {
           setRecipients(data.recipients);
           setRecipientText(data.recipients.join("\n"));
+        }
+        if (Array.isArray(data.monthlyReportRecipients)) {
+          setMonthlyRecipients(data.monthlyReportRecipients);
+          setMonthlyRecipientText(data.monthlyReportRecipients.join("\n"));
         }
         setThresholds((data.settings.alerts ?? []).join(", "));
       })
@@ -81,26 +87,35 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
     }
   }
 
-  async function saveRecipients() {
-    if (!recipients) return;
+  async function saveRecipients(monthly = false) {
+    const saved = monthly ? monthlyRecipients : recipients;
+    const draft = monthly ? monthlyRecipientText : recipientText;
+    const message = monthly ? "נמעני הדוח החודשי נשמרו בשיטס." : "נמעני ההתראות נשמרו בשיטס.";
+    if (!saved || busy) return;
     setError("");
     setFeedback("");
     setBusy(true);
     try {
-      const result = await runSave("נמעני ההתראות נשמרו בשיטס.", async () => {
+      const result = await runSave(message, async () => {
         const response = await fetch("/api/usage-quotas", {
           method: "PATCH",
           headers: { ...managementHeaders(pin, station), "Content-Type": "application/json" },
-          body: JSON.stringify({ recipients: recipientText, expectedRecipients: recipients }),
+          body: JSON.stringify({ recipients: draft, expectedRecipients: saved, recipientType: monthly ? "monthly-report" : "quota-alerts" }),
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "שמירת הנמענים נכשלה.");
-        if (!Array.isArray(data.recipients)) throw new Error("יש לעדכן את פריסת Apps Script לשמירת נמענים מהתוכנה.");
-        return data.recipients as string[];
+        const values = monthly ? data.monthlyReportRecipients : data.recipients;
+        if (!Array.isArray(values)) throw new Error("יש לעדכן את פריסת Apps Script לשמירת נמענים מהתוכנה.");
+        return values as string[];
       });
-      setRecipients(result);
-      setRecipientText(result.join("\n"));
-      setFeedback("נמעני ההתראות נשמרו בשיטס.");
+      if (monthly) {
+        setMonthlyRecipients(result);
+        setMonthlyRecipientText(current => current === draft ? result.join("\n") : current);
+      } else {
+        setRecipients(result);
+        setRecipientText(current => current === draft ? result.join("\n") : current);
+      }
+      setFeedback(message);
     } catch (err) {
       setError(err instanceof Error ? err.message : "שמירת הנמענים נכשלה.");
     } finally {
@@ -245,7 +260,7 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
               target="_blank" rel="noreferrer">פתח דוח נפרד לשיתוף</a>}
           </div>
           <fieldset className="space-y-2 rounded-xl border border-slate-700 p-4">
-            <legend className="px-1 font-bold">נמעני התראות מכסה</legend>
+            <legend className="px-1 font-bold">נמעני התראות מכסה והצהרות תשלום</legend>
             {recipients !== null && (
               <>
                 <label className="block" htmlFor="quota-recipients">כתובות מייל, אחת בכל שורה או מופרדות בפסיקים</label>
@@ -257,6 +272,14 @@ export function QuotaTab({ pin, station = false }: { pin: string; station?: bool
             )}
             {settingsUrl && <a className="mr-3 text-sky-300 underline" href={settingsUrl} target="_blank" rel="noreferrer">פתח את רשימת הנמענים בשיטס</a>}
           </fieldset>
+          {monthlyRecipients !== null && <fieldset className="space-y-2 rounded-xl border border-slate-700 p-4">
+            <legend className="px-1 font-bold">נמעני הדוח החודשי</legend>
+            <label className="block" htmlFor="monthly-report-recipients">כתובות מייל, אחת בכל שורה או מופרדות בפסיקים</label>
+            <textarea id="monthly-report-recipients" rows={3} dir="ltr" className={inputClass} maxLength={15000}
+              value={monthlyRecipientText} disabled={busy} onChange={event => setMonthlyRecipientText(event.target.value)} />
+            <button type="button" className={buttonClass} onClick={() => void saveRecipients(true)}
+              disabled={busy || monthlyRecipientText === monthlyRecipients.join("\n")}>שמור נמעני דוח</button>
+          </fieldset>}
           {settings.enabled && savedBasis === "credits" && basis === savedBasis && (
             <section className="space-y-3 rounded-xl border border-red-400/30 p-4">
               <h4 className="font-bold text-white">איפוס השימוש ביחידות</h4>
