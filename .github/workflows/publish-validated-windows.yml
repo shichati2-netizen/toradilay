@@ -13,21 +13,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - run: 52824488702
-            commit: 3481f6a43ea295356c4e7be6de7a4f21d83f2c6f
-            version: 1.0.783-1
+          - run: 52929184613
+            commit: 8914b0fdb3eba6c78261f0f13f335c905c2cf289
+            version: 1.0.790-1
             prefix: Kinyan-Daat
-            update_artifact: Kinyan-Daat-Windows-Updates-v1.0.783-1
-            tag: portable-windows-v1.0.783-1
-            title: כתבי דעת Windows v1.0.783-1
+            update_artifact: Kinyan-Daat-Windows-Updates-v1.0.790-1
+            tag: portable-windows-v1.0.790-1
+            title: כתבי דעת Windows v1.0.790-1
             latest: true
-          - run: 52824486756
-            commit: cf66a9e2832f71c135e777eb99a1e3fe82a33c62
-            version: 1.0.12-1
+          - run: 52929183518
+            commit: 6e2ba2ac1f02be6803b710b1dd85648cad7f963f
+            version: 1.0.13-1
             prefix: Kinyan-Daat-Tauri
-            update_artifact: Kinyan-Daat-Tauri-Updates-v1.0.12-1
-            tag: tauri-windows-v1.0.12-1
-            title: כתבי דעת Windows גרסה מוקטנת v1.0.12-1
+            update_artifact: Kinyan-Daat-Tauri-Updates-v1.0.13-1
+            tag: tauri-windows-v1.0.13-1
+            title: כתבי דעת Windows גרסה מוקטנת v1.0.13-1
             latest: false
     steps:
       - name: Verify the exact validated source
@@ -94,7 +94,7 @@ jobs:
           name: ${{ matrix.title }}
           body: |
             עדכון כתבי דעת ל-Windows. זמינות חבילה ניידת מלאה וחבילת עדכון לגרסה הקודמת.
-            פתיחה ישירה של מכסת התלמיד ותאריכים עבריים, סינון וחיפוש ביומן הפעולות.
+            בדיקה אוטומטית של הצהרות רכישה מול נדרים פלוס והתראת הטענה עם פרטי העסקה.
           draft: false
           prerelease: false
           make_latest: ${{ matrix.latest }}
