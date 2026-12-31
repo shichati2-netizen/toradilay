@@ -214,7 +214,7 @@ box.CacheService = { getScriptCache: () => ({
   remove: key => commands.delete(key),
 }) };
 box.kdQuotaPage_ = html => html;
-assert.match(box.doGet({ parameter: { action: "monthly-report-now" } }), /מנהל הדוחות/);
+assert.match(box.doGet({ parameter: { action: "monthly-report-now" } }), /טרם הותקן/);
 assert.equal(commands.size, 0);
 activeEmail = recipients[0];
 const requestFormId = "report-request-form";
@@ -249,16 +249,25 @@ box.kdDetailedProviderReport_ = workbook => {
   };
 };
 box.kdQuotaRoster_ = () => ({ example: { ids: new Set(["000000001"]) } });
-activeEmail = "outside@example.test";
+activeEmail = "";
 box.onKitveiDaatReportRequestFormSubmit(request);
 assert.equal(sent.length, 4);
+activeEmail = "outside@example.test";
+box.onKitveiDaatReportRequestFormSubmit(request);
+assert.equal(sent.length, 5);
+assert.equal(sent.at(-1).to, activeEmail);
+assert.equal(sent.at(-1).attachments.length, 1);
+assert.doesNotMatch(sent.at(-1).body, /עריכת נתוני הדוח/);
+box.onKitveiDaatReportRequestFormSubmit(request);
+assert.equal(sent.length, 5);
+request.response.getId = () => "response-2";
 activeEmail = recipients[0];
 box.onKitveiDaatReportRequestFormSubmit(request);
 assert.equal(workbookOpened, settings.sourceId);
 assert.equal(sent.at(-1).to, recipients[0]);
 assert.equal(linkParams(sent.at(-1)).get("scannedPages"), "13");
-assert.equal(sent.length, 5);
+assert.equal(sent.length, 6);
 box.onKitveiDaatReportRequestFormSubmit(request);
-assert.equal(sent.length, 5);
+assert.equal(sent.length, 6);
 if (process.env.KITVEI_REPORT_HTML) fs.writeFileSync(process.env.KITVEI_REPORT_HTML, sent.at(-1).attachments[0].html);
-console.log("Shared payments projection, credit grouping, account restriction, and one-time live report passed.");
+console.log("Shared payments projection, credit grouping, verified-account delivery without exposing edit access, and duplicate prevention passed.");
