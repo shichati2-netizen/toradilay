@@ -706,3 +706,8 @@ select {
     transform: translateY(0);
   }
 }
+
+/* WebView2 adds a native reveal control to password fields by default. */
+input[type="password"]::-ms-reveal {
+  display: none;
+}

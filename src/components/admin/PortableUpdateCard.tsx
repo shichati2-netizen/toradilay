@@ -17,7 +17,7 @@ export function usePortableUpdate(open: boolean, pin: string | null) {
   const checkGeneration = useRef(0);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !pin) return;
     const generation = ++checkGeneration.current;
     const bridge = window.toradeliaDesktop;
     void bridge?.checkPortableUpdate?.().then((available) => {
@@ -27,7 +27,7 @@ export function usePortableUpdate(open: boolean, pin: string | null) {
       checkGeneration.current++;
       setAvailableVersion(null);
     };
-  }, [open]);
+  }, [open, pin]);
 
   useEffect(() => {
     const bridge = window.toradeliaDesktop;
@@ -113,7 +113,10 @@ export function PortableUpdateFeedback({ update }: { update: PortableUpdate }) {
   );
 }
 
-export function PortableUpdateNotice({ update, blocked }: { update: PortableUpdate; blocked: boolean }) {
+export function PortableUpdateNotice({ update, blocked }: {
+  update: Pick<PortableUpdate, "availableVersion" | "install" | "dismiss">;
+  blocked: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;

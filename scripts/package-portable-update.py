@@ -62,6 +62,7 @@ def package_update(previous_zip, installed_files, output, previous_version, vers
         if json.loads(previous.read(previous_files[PACKAGE_JSON]))["version"] != previous_version:
             raise ValueError("The base ZIP does not match the expected version.")
 
+        print(f"Baseline {previous_version}: {len(previous_files)} files, {previous_zip.stat().st_size} bytes")
         current_names = {name.casefold() for name in installed_files}
         previous_entries = {name.casefold(): entry for name, entry in previous_files.items()}
         removed = sorted(name for name in previous_files if name.casefold() not in current_names)

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader2, ScanLine } from "lucide-react";
 import type { TranscriptionDriveFile } from "@/lib/types";
 
-type IntakeState = { id: string; files: TranscriptionDriveFile[]; pageCount: number; notices: string[]; pending: number };
+type IntakeState = { id: string; files: TranscriptionDriveFile[]; pageCount: number; notices: string[]; pending: number; machineName?: string };
 
 class MachineScanError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -96,7 +96,7 @@ export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, 
       if (!waiting.current) {
         try {
           const next = await machineScan("poll", id);
-          if (active && session.current === id) { setIntake(next); setError(""); }
+          if (active && session.current === id) { setIntake(current => ({ ...next, machineName: current?.machineName })); setError(""); }
         } catch (failure) {
           if (active && session.current === id) {
             setError((failure as Error).message);
@@ -144,8 +144,8 @@ export function MachineScanIntake({ studentId, proofread, pageLimit, byteLimit, 
 
   return (
     <div className="space-y-3 text-sm text-white">
-      <p>{intake ? "שלח את הסריקה מהמכונה ליעד כתבי דעת. אחרי שקליטת כל הדפים הושלמה, עבור למיון."
-        : "פתח קליטה בעמדה ולאחר מכן שלח PDF ליעד כתבי דעת ממסך המכונה."}</p>
+      <p>{intake ? `הקליטה פתוחה עבור ${intake.machineName || "המכונה הפעילה"}. במכונה בחר „סריקה לכתבי דעת” ולחץ Start.`
+        : "פתח קליטה בעמדה, ואז בחר במכונה את היעד של כתבי דעת ולחץ Start."}</p>
       {intake && <>
         <p role="status" className="font-bold">{intake.pageCount} דפים נקלטו{intake.pending ? " · ממתין לסיום העברת קובץ" : ""}</p>
         {intake.files.length > 1 && <select aria-label="קובץ לתצוגה מקדימה" value={file?.id} onChange={event => setSelectedId(event.target.value)}

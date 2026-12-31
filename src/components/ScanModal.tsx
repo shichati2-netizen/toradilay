@@ -2,10 +2,11 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
-export function ScanModal({ title, fullScreen, compact, icon, announceTitle, actions, hideCloseButton, onClose, children }: {
+export function ScanModal({ title, fullScreen, compact, wide, icon, announceTitle, actions, hideCloseButton, onClose, children }: {
   title: string;
   fullScreen?: boolean;
   compact?: boolean;
+  wide?: boolean;
   icon?: ReactNode;
   announceTitle?: boolean;
   actions?: ReactNode;
@@ -28,7 +29,7 @@ export function ScanModal({ title, fullScreen, compact, icon, announceTitle, act
       onClose();
     }} className={"bg-slate-900 p-4 text-white backdrop:bg-slate-950/85 " + (fullScreen
       ? "fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden open:flex open:flex-col"
-      : "m-auto w-[calc(100%_-_2rem)] max-w-md rounded-2xl border border-white/15 shadow-2xl")}>
+      : "m-auto w-[calc(100%_-_2rem)] rounded-2xl border border-white/15 shadow-2xl " + (wide ? "max-w-2xl" : "max-w-md"))}>
       <div className={"flex shrink-0 items-center gap-3 " + (compact ? "justify-center" : "justify-between")}>
         {icon}
         <h2 id={headingId} aria-live={announceTitle ? "polite" : undefined} className="text-lg font-bold">{title}</h2>

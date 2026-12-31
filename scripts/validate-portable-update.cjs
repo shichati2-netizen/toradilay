@@ -34,6 +34,9 @@ async function verifyReleaseDiscovery() {
   const staleList = [{ tag_name: "portable-windows-v" + installedVersion, assets: [] }];
   const freshLatest = { fetch: async (url) => Response.json(url.endsWith("/latest") ? release : staleList) };
   assert.equal((await checkPortableUpdate(installedVersion, freshLatest)).url, zipUrl(deltaName));
+  // Reopening settings checks again against the running version after a cancelled update.
+  assert.equal((await checkPortableUpdate(installedVersion, freshLatest)).version, version);
+  assert.equal(await checkPortableUpdate(version, freshLatest), null);
   const nonPortableLatest = { fetch: async (url) => Response.json(url.endsWith("/latest")
     ? { tag_name: "windows-v1.0.60001-1", assets: [] } : [release]) };
   assert.equal((await checkPortableUpdate(installedVersion, nonPortableLatest)).url, zipUrl(deltaName));

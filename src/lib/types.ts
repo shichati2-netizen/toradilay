@@ -47,6 +47,8 @@ export interface EffectsConfig {
   glassGel: number;
 }
 
+export type ScannerMachineProfile = { id: string; name: string; ip: string; inbox: string };
+
 export interface KioskConfig {
   rootFolderId: string;
   rootFolderName: string;
@@ -82,6 +84,8 @@ export interface KioskConfig {
   scannerFastMode: boolean;
   scannerMachineEnabled: boolean;
   scannerMachineInbox: string;
+  scannerMachineProfiles: ScannerMachineProfile[];
+  scannerMachineActiveId: string;
   /** רישום תלמידים חדשים לגיליון Google Sheets מתוך העמדה */
   studentLoginRestricted: boolean;
   /** מזהה גיליון Google Sheets לרישום תלמידים */

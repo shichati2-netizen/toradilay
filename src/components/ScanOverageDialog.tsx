@@ -5,8 +5,10 @@ import { FxButton } from "./FxButton";
 import { UnitTopUp } from "./UnitTopUp";
 import { ScanModal } from "./ScanModal";
 
-export function ScanOverageDialog({ studentId, month, onExit, onAccepted }: {
+export function ScanOverageDialog({ studentId, studentName, blocked, month, onExit, onAccepted }: {
   studentId: string;
+  studentName: string;
+  blocked?: boolean;
   month: string;
   onExit: () => void;
   onAccepted: () => void;
@@ -14,6 +16,7 @@ export function ScanOverageDialog({ studentId, month, onExit, onAccepted }: {
   const [confirming, setConfirming] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  const [paymentNotFound, setPaymentNotFound] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -35,6 +38,10 @@ export function ScanOverageDialog({ studentId, month, onExit, onAccepted }: {
       });
       const result = await response.json();
       if (controller.signal.aborted) return;
+      if (result.paymentNotFound === true) {
+        setPaymentNotFound(true);
+        return;
+      }
       if (!response.ok || result.accepted !== true) throw new Error(result.error || "האישור לא נשמר.");
       setAccepted(true);
     } catch (reason) {
@@ -47,7 +54,25 @@ export function ScanOverageDialog({ studentId, month, onExit, onAccepted }: {
     }
   }
 
-  if (showPayment) return <UnitTopUp onClose={() => setShowPayment(false)} onPaymentOpened={() => setShowPayment(false)} />;
+  if (blocked) return (
+    <ScanModal title="חשבונך נחסם" hideCloseButton onClose={onExit}>
+      <p className="mt-4">בבדיקת הצהרת הרכישה לא נמצא תשלום על רכישת יחידות. לשחרור החסימה יש לפנות לאחראי.</p>
+      <FxButton className="mt-4 px-4 py-2" variant="gold" onClick={onExit}>יציאה</FxButton>
+    </ScanModal>
+  );
+  if (showPayment) return <UnitTopUp studentId={studentId} studentName={studentName} onClose={() => setShowPayment(false)} onPaymentOpened={() => setShowPayment(false)} />;
+  if (paymentNotFound && !accepted) return (
+    <ScanModal title="לא נמצא תשלום מאומת בנדרים פלוס" hideCloseButton onClose={onExit}>
+      <p className="mt-4" role="status">באפשרותך לנסות שוב או לפנות לאחראי.</p>
+      {error && <p role="alert" className="mt-2 text-red-300">{error}</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <FxButton variant="gold" disabled={busy} className="px-4 py-2" onClick={() => void confirmPurchase()}>
+          {busy ? "בודק תשלום…" : "נסה שוב"}
+        </FxButton>
+        <FxButton variant="ghost" className="px-4 py-2" onClick={onExit}>יציאה</FxButton>
+      </div>
+    </ScanModal>
+  );
   if (accepted) return (
     <ScanModal key="accepted" title="האישור התקבל בהצלחה!" onClose={onAccepted}>
       <p className="mt-4">אפשר לחזור למסך המסמכים ולהמשיך בסריקה.</p>
@@ -65,7 +90,7 @@ export function ScanOverageDialog({ studentId, month, onExit, onAccepted }: {
           : "כדי להיכנס למסך המסמכים יש להצהיר על רכישת יחידות. אם שילמת בנדרים פלוס, לחץ על קניתי יחידות."}</p>
         {confirming && (
           <p className="text-xs leading-relaxed text-slate-300">
-            <strong>שים לב!</strong> ההצהרה תיבדק מול התשלומים שהתקבלו בנדרים פלוס. אם יתברר שאישרת תשלום בלי לשלם בפועל, תיחסם שליחת הסריקות וההגהות עד לבירור מול האחראי.
+            <strong>שים לב!</strong> ההצהרה תיבדק מול התשלומים שהתקבלו בנדרים פלוס. אם יתברר שאישרת תשלום בלי לשלם בפועל, הכניסה לחשבון תיחסם עד לבירור מול האחראי.
           </p>
         )}
         {error && <p role="alert" className="text-red-300">{error}</p>}

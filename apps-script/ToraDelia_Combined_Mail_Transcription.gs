@@ -752,7 +752,7 @@ function doPost(e) {
   }
   if (body && ['quota-config', 'quota-save', 'quota-sync', 'quota-student', 'quota-search', 'quota-set-student', 'quota-save-recipients',
       'quota-alerts', 'quota-link-student', 'quota-reset-credits', 'quota-accounts-journal',
-      'quota-payment-alerts', 'quota-review-payment', 'quota-read-alert', 'quota-approve-nedarim', 'quota-set-nedarim-mode', 'quota-nedarim-mode'].includes(body.action)) {
+      'quota-payment-alerts', 'quota-review-payment', 'quota-read-alert', 'quota-assign-nedarim', 'quota-approve-nedarim', 'quota-set-nedarim-mode', 'quota-nedarim-mode'].includes(body.action)) {
     return kdQuotaAction_(body);
   }
   if (body && ['feedback-submit', 'feedback-replies', 'feedback-seen', 'feedback-list', 'feedback-count', 'feedback-answer', 'feedback-admin-seen', 'feedback-admin-bulk', 'feedback-send-notice'].includes(body.action)) {
@@ -1240,6 +1240,8 @@ function handleLegacyWebAppAction_(actionValue) {
 /** Web App endpoint שבו ToraDelia בודקת אם בקשת תמלול הסתיימה. */
 function doGet(e) {
   const action = e && e.parameter ? String(e.parameter.action || '') : '';
+  if (action === 'monthly-report-preview') return kdMonthlyReportPreviewPage_();
+  if (action === 'monthly-report-now') return kdMonthlyReportNowPage_();
   if (action === 'quota-overage-block') return kdScanOverageBlockPage_(e.parameter, false);
   if (action === 'nedarim-payment') return kdNedarimPaymentPage_(e.parameter, false);
   if (action === 'quota-edit') return kdQuotaEditPage_(e.parameter, false);

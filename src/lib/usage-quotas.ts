@@ -9,6 +9,7 @@ export interface QuotaSettings {
   resetEpoch?: string;
   enabled: boolean;
   requireScanOverageDeclaration?: boolean;
+  verifyOverageNedarim?: boolean;
   sourceId: string;
   institutionUnits: number;
   monthlyCreditPurchase?: number | null;
@@ -29,10 +30,12 @@ export interface QuotaBalance {
 export type StudentQuota =
   | { enabled: false }
   | { enabled: true; pendingAssociation: true }
+  | { enabled: true; declarationBlocked: true }
   | {
       enabled: true;
       month: string;
       scanOverageMonth?: string | null;
+      studentName?: string;
       usageBasis?: QuotaUsageBasis;
       charactersPerCredit?: number | null;
       usageNote?: string;

@@ -107,4 +107,10 @@ for (let attempt = 0; attempt < 2; attempt++) {
   assert.equal(paymentRows[2][2], "בדיקת הצהרת תשלום");
   assert.equal([...pending.keys()].filter(key => key.startsWith("KD_ACCOUNTS_EVENT:")).length, 0);
 }
+const filtered = context.kdReadAccountsJournal_(props, master, month, 0, "provider-charge", "חדש 012345678");
+assert.equal(filtered.total, 1);
+assert.equal(filtered.entries[0].studentName, "שם חדש");
+assert.equal(filtered.summary.sent, 1);
+assert.equal(context.kdReadAccountsJournal_(props, master, month, 50, "provider-charge", "חדש").entries.length, 0);
+assert.equal(context.kdReadAccountsJournal_(props, master, month, 0, "sent", "חדש").total, 0);
 console.log("Operations journal names and provider charges, and separate payment journal migration passed.");

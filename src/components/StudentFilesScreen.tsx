@@ -434,7 +434,7 @@ export function StudentFilesScreen({
                   : "מסמכי Word וקובצי PDF של כתב היד · " + handwritingDocuments.length + " מסמכים"}
               {source === "local" && <span className="flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200"><Database className="h-3 w-3" /> מכונן מקומי</span>}
             </p>
-            {showQuota && <StudentUsageQuota studentId={studentId} submitting={submittingScan} refreshRevision={quotaRefreshRevision}
+            {showQuota && <StudentUsageQuota studentId={studentId} studentName={studentName || folder.name} submitting={submittingScan} refreshRevision={quotaRefreshRevision}
               initialQuota={initialQuota} pauseDialogs={pauseQuotaDialogs} />}
           </div>
         </div>
@@ -451,6 +451,7 @@ export function StudentFilesScreen({
             </FxButton>
           )}
           <FxButton data-tour-target="refresh" variant="ghost" onClick={() => {
+            if (refreshing) return;
             onRefresh();
             setQuotaRefreshRevision((revision) => revision + 1);
           }} disabled={busy} aria-busy={refreshing} className="h-12 px-4 text-sm">
@@ -465,7 +466,7 @@ export function StudentFilesScreen({
             <FxButton ref={scanAnchor} data-tour-target="scan" variant="emerald" onClick={(event) => {
               const anchor = event.currentTarget;
               setActionMenu((current) => current?.anchor === anchor ? null : { kind: "scan", anchor });
-            }} className="h-12 px-4 text-sm" disabled={!scanPracticeMenu && (scanBlocked || submittingScan || refreshing)} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
+            }} className="h-12 px-4 text-sm" disabled={!scanPracticeMenu && (scanBlocked || submittingScan)} aria-haspopup="dialog" aria-expanded={actionMenu?.kind === "scan"}>
               {scanBlocked && !scanPracticeMenu ? (
                 <span className="flex flex-col items-center leading-tight">
                   <span>חשבונך נחסם</span>
@@ -599,7 +600,7 @@ export function StudentFilesScreen({
             <ArrowLeft className="h-5 w-5 shrink-0 text-slate-500 transition group-hover:-translate-x-1 group-hover:text-sky-200" />
           </button>
 
-          {handwritingAccessAllowed && <button type="button" data-tour-target="handwriting" onClick={openHandwriting} disabled={refreshing} className="panel group flex min-h-48 items-center gap-5 rounded-3xl p-6 text-right transition hover:-translate-y-1 hover:border-rose-300/40 hover:bg-rose-300/[0.06]">
+          {handwritingAccessAllowed && <button type="button" data-tour-target="handwriting" onClick={openHandwriting} className="panel group flex min-h-48 items-center gap-5 rounded-3xl p-6 text-right transition hover:-translate-y-1 hover:border-rose-300/40 hover:bg-rose-300/[0.06]">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-rose-300/20 bg-rose-400/10 text-rose-300"><Folder className="h-10 w-10 transition group-hover:scale-110" /></div>
             <div className="min-w-0 flex-1">
               <h3 className="text-xl font-black text-white">תמלול כתבי יד</h3>

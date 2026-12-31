@@ -40,11 +40,14 @@ export function GET(req: Request) {
   if (params.get("view") === "accounts-journal") {
     const month = params.get("month") || "";
     const offset = Number(params.get("offset") ?? 0);
-    if ((month && !/^5\d{3}-(0[1-9]|1[0-3])$/.test(month)) ||
+    const kind = params.get("kind") || "";
+    const query = (params.get("q") || "").trim();
+    if ((kind && !/^[a-z-]{1,50}$/.test(kind)) || query.length > 120 ||
+        (month && !/^5\d{3}-(0[1-9]|1[0-3])$/.test(month)) ||
         !Number.isSafeInteger(offset) || offset < 0) {
       return Response.json({ error: "פרטי תקופת היומן אינם תקינים." }, { status: 400 });
     }
-    return adminRequest(req, "quota-accounts-journal", { month, offset });
+    return adminRequest(req, "quota-accounts-journal", { month, offset, kind, query });
   }
   if (params.get("view") === "nedarim-mode") return adminRequest(req, "quota-nedarim-mode");
   if (params.get("view") === "payment-alerts") {
@@ -81,16 +84,30 @@ export async function PATCH(req: Request) {
       mode: body.mode, expectedMode: body.expectedMode, confirm: true,
     });
   }
+  if (body?.action === "assign-nedarim") {
+    if (body.confirm !== true || !["ידני", "אוטומטי"].includes(body.expectedMode) ||
+        typeof body.sourceRevision !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.sourceRevision) ||
+        typeof body.transaction !== "string" || !/^[1-9]\d{0,19}$/.test(body.transaction) ||
+        typeof body.studentId !== "string" || !/^\d{9}$/.test(body.studentId) ||
+        !Number.isSafeInteger(body.expectedCents) || body.expectedCents < 1) {
+      return Response.json({ error: "פרטי שיוך העסקה אינם תקינים." }, { status: 400 });
+    }
+    return adminRequest(req, "quota-assign-nedarim", {
+      transaction: body.transaction, studentId: body.studentId, expectedCents: body.expectedCents,
+      expectedMode: body.expectedMode, sourceRevision: body.sourceRevision, confirm: true,
+    });
+  }
   if (body?.action === "approve-nedarim") {
     if (body.confirm !== true || typeof body.transaction !== "string" || !/^[1-9]\d{0,19}$/.test(body.transaction) ||
         typeof body.studentId !== "string" || !/^\d{9}$/.test(body.studentId) ||
+        (body.targetStudentId !== undefined && (typeof body.targetStudentId !== "string" || !/^\d{9}$/.test(body.targetStudentId))) ||
         !Number.isSafeInteger(body.expectedCents) || body.expectedCents < 1 ||
         !Number.isSafeInteger(body.units) || body.units < 1 || body.units > 10_000_000) {
       return Response.json({ error: "פרטי אישור התשלום אינם תקינים." }, { status: 400 });
     }
     return adminRequest(req, "quota-approve-nedarim", {
       transaction: body.transaction, studentId: body.studentId, expectedCents: body.expectedCents,
-      units: body.units, confirm: true,
+      units: body.units, targetStudentId: body.targetStudentId, confirm: true,
     });
   }
   if (body?.action === "review-payment") {
@@ -136,7 +153,7 @@ export async function PATCH(req: Request) {
 
 export async function POST(req: Request) {
   if (req.headers.has("x-admin-pin") || req.headers.has("x-station-pin")) return adminRequest(req, "quota-sync");
-  const body = await req.json().catch(() => null) as { studentId?: unknown; scanCheck?: boolean; confirmOverageMonth?: unknown } | null;
+  const body = await req.json().catch(() => null) as { studentId?: unknown; scanCheck?: boolean; checkDeclarationBlock?: boolean; confirmOverageMonth?: unknown } | null;
   if (typeof body?.studentId !== "string" || !/^\d{9}$/.test(body.studentId)) {
     return Response.json({ error: "תעודת הזהות אינה תקינה." }, { status: 400 });
   }
@@ -150,14 +167,19 @@ export async function POST(req: Request) {
       if (!mapping?.fullName || mapping.blocked) {
         return Response.json({ error: "אין הרשאה לאשר את הצהרת הרכישה. אנא פנה לאחראי." }, { status: 403 });
       }
-      const result = await quotaScript<{ overageDeclarationAccepted?: boolean }>("quota-student", {
+      const result = await quotaScript<{ overageDeclarationAccepted?: boolean; overagePaymentNotFound?: boolean }>("quota-student", {
         studentId: body.studentId, confirmOverageMonth: confirmation,
       });
+      if (result?.overagePaymentNotFound === true) {
+        return Response.json({ paymentNotFound: true,
+          error: "לא נמצא תשלום מאומת בנדרים פלוס. באפשרותך לנסות שוב או לפנות לאחראי." }, { status: 409 });
+      }
       return result?.overageDeclarationAccepted === true
         ? Response.json({ accepted: true })
         : Response.json({ error: "לא ניתן לאשר כרגע. נסה לבדוק את יתרת המכסה שוב." }, { status: 409 });
     }
-    const result = await quotaScript<StudentQuota>("quota-student", { studentId: body.studentId, scanCheck: body.scanCheck === true });
+    const result = await quotaScript<StudentQuota>("quota-student", { studentId: body.studentId, scanCheck: body.scanCheck === true,
+      checkDeclarationBlock: body.checkDeclarationBlock === true });
     return Response.json(result ?? { enabled: false });
   } catch {
     return Response.json({ error: "לא היה ניתן לעדכן יתרות מהדוח. נסה שוב." }, { status: 503 });

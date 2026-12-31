@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   build-windows:
+    if: github.ref != 'refs/heads/windows-validation/tauri-webview'
     runs-on: windows-latest
     permissions:
       contents: write
@@ -42,8 +43,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Verify portable updater handoff and rollback
-        run: node scripts/validate-portable-update.cjs
+      - name: Verify portable updater and compact runtime
+        run: |
+          node scripts/validate-portable-update.cjs
+          node scripts/validate-desktop-runtime.cjs
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
@@ -234,7 +237,12 @@ jobs:
 
       - name: Build unpacked Portable Windows application
         if: startsWith(github.ref, 'refs/heads/windows-validation/') || (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/release/windows-scan-mail-diagnostics' && startsWith(github.event.head_commit.message, 'release:')) || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
-        run: npx electron-builder --win --x64 --dir --publish never
+        run: node scripts/build-compact-windows.cjs
+
+      - name: Smoke-test packaged Windows launch
+        if: startsWith(github.ref, 'refs/heads/windows-validation/') || (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/release/windows-scan-mail-diagnostics' && startsWith(github.event.head_commit.message, 'release:')) || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))
+        shell: pwsh
+        run: scripts/validate-compact-launch.ps1
 
       - name: Create incremental update ZIPs
         if: startsWith(github.ref, 'refs/heads/windows-validation/') || (github.event_name == 'workflow_dispatch' && inputs.build_portable) || (github.event_name == 'push' && (github.ref == 'refs/heads/integration/kinyan-daat-release' || (github.ref == 'refs/heads/release/windows-scan-mail-diagnostics' && startsWith(github.event.head_commit.message, 'release:')) || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))))

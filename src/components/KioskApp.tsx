@@ -46,6 +46,7 @@ import { TranscriptionDialog } from "./TranscriptionDialog";
 import { TorahLogo } from "./TorahLogo";
 import { Toasts, type ToastItem } from "./Toasts";
 import { AdminPanel } from "./admin/AdminPanel";
+import { PortableUpdateNotice } from "./admin/PortableUpdateCard";
 
 function ScreenFrame({
   animated,
@@ -77,8 +78,8 @@ function printProofreadInstructions() {
   return printOriginalFileFromUrl("/" + encodeURIComponent(PROOFREAD_INSTRUCTIONS_FILE), PROOFREAD_INSTRUCTIONS_FILE, "application/pdf");
 }
 
-export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }: {
-  initialConfig: KioskConfig; updateOnStartup: boolean; startupUpdateReady: boolean;
+export function KioskApp({ initialConfig, updateOnStartup, startupUpdateVersion }: {
+  initialConfig: KioskConfig; updateOnStartup: boolean; startupUpdateVersion: string | null;
 }) {
   const [config, setConfig] = useState<KioskConfig>(initialConfig);
   const [preview, setPreview] = useState<KioskConfig | null>(null);
@@ -184,7 +185,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const [pendingTranscriptions, setPendingTranscriptions] = useState(0);
   const [hiSichosi, setHiSichosi] = useState(false);
   const [scanBlocked, setScanBlocked] = useState(false);
-  const [pendingDeclaration, setPendingDeclaration] = useState<{ studentId: string; month: string } | null>(null);
+  const [pendingDeclaration, setPendingDeclaration] = useState<{ studentId: string; month: string; studentName: string; blocked?: boolean } | null>(null);
   const [phoneUploadEnabled, setPhoneUploadEnabled] = useState(false);
   const [transcriptionKind, setTranscriptionKind] = useState<"audio" | null>(null);
   const [handwritingAssociationOpen, setHandwritingAssociationOpen] = useState(false);
@@ -192,6 +193,9 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const [scannerFiles, setScannerFiles] = useState<TranscriptionDriveFile[] | null>(null);
   const [scannerMode, setScannerMode] = useState<"new" | "proofread">("new");
   const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
+  const machineAvailable = config.scannerMachineEnabled && config.scannerMachineProfiles.some(
+    profile => profile.id === config.scannerMachineActiveId && profile.inbox.trim() !== "",
+  );
   const [practice, setPractice] = useState<"menu" | "hardware" | "review" | "more" | "complete" | null>(null);
   const [practicePages, setPracticePages] = useState<Array<TranscriptionDriveFile & { preview: string }>>([]);
   const practicePreviews = useMemo(() => Object.fromEntries(practicePages.map(page => [page.id, page.preview])), [practicePages]);
@@ -244,7 +248,11 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
 
   // חלונות
   const [adminOpen, setAdminOpen] = useState(false);
-  const [fleetInstalling, setFleetInstalling] = useState(startupUpdateReady);
+  const [startupOffer, setStartupOffer] = useState(startupUpdateVersion);
+  const [startupInstalling, setStartupInstalling] = useState(false);
+  const startupUpdateInFlight = useRef(false);
+  const [stationInstalling, setStationInstalling] = useState(false);
+  const fleetInstalling = startupInstalling || stationInstalling;
   const [fleetProgress, setFleetProgress] = useState<number>();
   const [stationMode, setStationMode] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
@@ -305,16 +313,21 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
         }
         const quotaRequest = fetch("/api/usage-quotas", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ studentId: id }), signal: AbortSignal.timeout(12_000),
+          body: JSON.stringify({ studentId: id, checkDeclarationBlock: access.scanBlocked === true }), signal: AbortSignal.timeout(12_000),
         }).then(async response => response.ok ? await response.json() as StudentQuota : null).catch(() => null);
-        if (canOpenHandwriting && !access.hiSichosiAllowed && !access.scanBlocked) {
+        if (access.scanBlocked || (canOpenHandwriting && !access.hiSichosiAllowed)) {
           const quota = await quotaRequest;
           if (!quota) {
             setErrorMessage("לא ניתן לבדוק את המכסה לפני הכניסה. אנא נסה שוב.");
             return false;
           }
-          if (quota.enabled && "balance" in quota && quota.scanOverageMonth) {
-            setPendingDeclaration({ studentId: id, month: quota.scanOverageMonth });
+          if ("declarationBlocked" in quota) {
+            setPendingDeclaration({ studentId: id, month: "", studentName: access.mappedStudentName || "", blocked: true });
+            return false;
+          }
+          if (!access.scanBlocked && quota.enabled && "balance" in quota && quota.scanOverageMonth) {
+            setPendingDeclaration({ studentId: id, month: quota.scanOverageMonth,
+              studentName: quota.studentName || access.mappedStudentName || "" });
             return false;
           }
         }
@@ -1012,9 +1025,10 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
   const glassRadius = 5 + (effects.glassShape / 100) * 19;
   const gel = effects.glassGel / 100;
   const busy =
-    refreshingDocuments || printingWritingInstructions || printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
+    printingWritingInstructions || printingId !== null || copyingId !== null || isCopyingAll || adminOpen || transcriptionKind !== null || handwritingAssociationOpen || handwritingLoading || scannerBusy || submittingScan;
 
   const canSyncStation = view === "id-entry" && isIdle && !busy && !isLoading && !registerOpen &&
+    !startupOffer && !fleetInstalling &&
     !exitOpen && !isShuttingDown && !isShutDown && !scannerDialogOpen && !scannerFiles &&
     !scanSendingInBackground && !handwritingPrintingId && !handwritingCopyingId;
   const canSyncStationRef = useRef(false);
@@ -1024,10 +1038,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
 
   useEffect(() => {
     const desktop = window.toradeliaDesktop;
-    if (!desktop?.syncStation) {
-      if (startupUpdateReady) window.queueMicrotask(() => setFleetInstalling(false));
-      return;
-    }
+    if (!desktop?.syncStation) return;
     const unsubscribe = desktop.onPortableUpdateStatus?.(({ phase, percent }) => {
       if ((phase !== "downloading" && phase !== "preparing") ||
           typeof percent !== "number" || !Number.isFinite(percent)) return;
@@ -1048,34 +1059,48 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
         if (result?.config) setConfig(result.config);
         if (result?.updateReady && (startup || canSyncStationRef.current) && activeScanSend.current === null) {
           setFleetProgress(undefined);
-          setFleetInstalling(true);
+          setStationInstalling(true);
           if (await desktop.installStationUpdate?.()) return;
         }
-        if (active) setFleetInstalling(false);
+        if (active) setStationInstalling(false);
       } catch {
-        if (active) setFleetInstalling(false);
+        if (active) setStationInstalling(false);
       }
       if (active) timer = window.setTimeout(heartbeat, 60000);
     };
-    async function start() {
-      if (startupUpdateReady) {
-        try { if (await desktop?.installStartupUpdate?.()) return; }
-        catch { /* The normal screen remains available after a startup update failure. */ }
-        if (!active) return;
-        setFleetInstalling(false);
-      }
-      await heartbeat(updateOnStartup || startupUpdateReady);
-    }
-    timer = window.setTimeout(() => void start(), updateOnStartup || startupUpdateReady ? 0 : 10000);
+    const checkStationOnStartup = updateOnStartup && !startupUpdateVersion;
+    timer = window.setTimeout(() => void heartbeat(checkStationOnStartup), checkStationOnStartup ? 0 : 10000);
     return () => {
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
       unsubscribe?.();
     };
-  }, [updateOnStartup, startupUpdateReady]);
+  }, [updateOnStartup, startupUpdateVersion]);
+
+  const installStartupUpdate = async () => {
+    if (startupUpdateInFlight.current) return;
+    startupUpdateInFlight.current = true;
+    setStartupOffer(null);
+    setFleetProgress(undefined);
+    setStartupInstalling(true);
+    try {
+      if (await window.toradeliaDesktop?.installStartupUpdate?.()) return;
+    } catch {
+      // Leave the installed version running so the user can retry from settings.
+    }
+    startupUpdateInFlight.current = false;
+    setStartupInstalling(false);
+    addToast({ type: "error", title: "העדכון לא הושלם", message: "אפשר לנסות שוב בהגדרות או בפתיחה הבאה." });
+  };
 
   return (
     <FxProvider effects={effects}>
+      {startupOffer && (
+        <PortableUpdateNotice
+          update={{ availableVersion: startupOffer, install: installStartupUpdate, dismiss: () => setStartupOffer(null) }}
+          blocked={fleetInstalling}
+        />
+      )}
       {fleetInstalling && (
         <div className="fixed inset-0 z-[100] grid place-items-center bg-black/80 p-8 text-center text-white" role="status">
           <div className="w-full max-w-md space-y-4 rounded-2xl bg-slate-950 p-6">
@@ -1131,7 +1156,7 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
             preferredDeviceIds={config.scannerDeviceIds}
             displayNames={config.scannerDisplayNames}
             fastMode={config.scannerFastMode}
-            machine={config.scannerMachineEnabled && studentId ? {
+            machine={machineAvailable && studentId ? {
               studentId, proofread: scannerMode === "proofread",
               pageLimit: 200 - (scannerFiles ?? []).reduce((sum, file) => sum + (file.pageCount ?? 1), 0),
               byteLimit: 20 * 1024 * 1024 - (scannerFiles ?? []).reduce((sum, file) => sum + (file.size ?? 0), 0),
@@ -1392,6 +1417,8 @@ export function KioskApp({ initialConfig, updateOnStartup, startupUpdateReady }:
             key={pendingDeclaration.studentId + ":" + pendingDeclaration.month}
             studentId={pendingDeclaration.studentId}
             month={pendingDeclaration.month}
+            studentName={pendingDeclaration.studentName}
+            blocked={pendingDeclaration.blocked}
             onExit={handleBack}
             onAccepted={() => {
               setPendingDeclaration(null);
