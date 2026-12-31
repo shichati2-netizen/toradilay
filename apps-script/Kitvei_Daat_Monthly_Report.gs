@@ -894,31 +894,3 @@ function kdSendCurrentMonthlyReport_(recipient) {
   if (form) props.setProperty(KD_MONTHLY_REPORT_EDIT + token, JSON.stringify(record));
   MailApp.sendEmail(message);
 }
-
-function openKitveiDaatMonthlyReportForm() {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('דוח חודשי במייל');
-  const url = sheet?.getRange('A1').getRichTextValue()?.getLinkUrl() || '';
-  if (!/^https:\/\/docs\.google\.com\/forms\/d\/e\/[A-Za-z0-9_-]+\/viewform(?:\?[A-Za-z0-9_=%&-]*)?$/.test(url)) {
-    throw new Error('כתובת טופס הדוח אינה זמינה.');
-  }
-  const link = url.replace(/&/g, '&amp;');
-  const embedded = link + (url.includes('?') ? '&amp;' : '?') + 'embedded=true';
-  const html = '<div dir="rtl" style="font:14px Arial"><iframe title="טופס Google לשליחת הדוח" style="width:100%;height:565px;border:0" src="' +
-    embedded + '"></iframe><p><a href="' + link + '" target="_blank" rel="noopener">פתיחת הטופס בכרטיסייה חדשה</a></p></div>';
-  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(700).setHeight(615), 'פתיחת טופס הדוח');
-}
-
-function installKitveiDaatReportGraphicButton() {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('דוח חודשי במייל');
-  if (!sheet?.getRange('A1').getRichTextValue()?.getLinkUrl()) throw new Error('כתובת טופס הדוח אינה זמינה.');
-  const title = 'פתיחת טופס הדוח';
-  const existing = sheet.getImages().find(image => image.getAltTextTitle() === title);
-  if (existing) {
-    existing.assignScript('openKitveiDaatMonthlyReportForm');
-    return;
-  }
-  const png = 'iVBORw0KGgoAAAANSUhEUgAAASwAAAAyCAMAAADRCBYYAAAAPFBMVEUOSywLaDpqo4dNknDU5Ny20sQne1E2hF2lyLcAPDwLTjCMuKILTzEAVVUZckYNUjMXbkP8/fwLTTAAAAC9TDrvAAAAFHRSTlMR/P////////8EYf+jA/7+/v/sAEqsqFoAAARVSURBVHja7ZvZorIgEIAZ9tKIPO//rv8silhpnj/uDlyUwLB9DsMiqJ8nd+Ff9cddhaJyauu70c91HGH60w7G8Upkbmof1o1IwXTvDt0ExOt2oFkjywHklP+wSxmAQYx7moU99Io87wiqO3QZEMb9WpsutbJCtZrunVTNC4Ggcl2eYV1IrTqqV1ykXJctLGI13TucV4dYCi21soJO5p2DlZbqrM7TEs1SndUxLVU066JwVtGZHNitO6iLwOKBsBM5psUdkTRLTVOfMxzPIKaJQSGxsSvWZ9UaadreFeu8aqlusc5bLXX7gXufNnyePtyBdrdUXz2fW1Mjqt4Lz/dDhWPh970ww+xYR/lp/ptDl6dKr+sUi7fkxQHy/JqkKqXkuS2m7MltPF/2w7ENrBy0OBOohYaeUjJ6cSEt8amUZaoUWBUzxBg1RktenuJ9DkYbvyTJ5qUU9rEA+QJsJDBXrynXAK1g4VLna/IwPBYX0Wfx34IvYQ9Tnq2Riuc1NvpcMrAmg6aHQJkYiFWSlG1dyuqzOudADxo2EvgGZr+GFkYLlFINtrG4UUstIVEVHfi15t6s8UH6UBXiEgOyVigNT7Ae1kspVYZYSu0zkp3OG4nEL8S2ooUWXjUZDAO2NgZjqKE+hYFgJYOOIoaQvBGHNR+k3j4gCAzR3FYKx1wstTGYFRYKVE2lzKwppWAGOnCe+GaCIzlTS9ArQNA+rry/HA7bwCJ10JBZqbAnGYZFppV0wyzGnrtYnA1yIG45U8pIZKgzGmoWpBUWGvihJOE0FoOSxFEi4MKsKLeGrQQHpdnTClYD6+fm9y+wNMOqI7ynd1tHDBLBbSUyLMWY/AprkwRtOnORUljMzxkssLYSM+dSuQbdEFpo1gdYQXrCG4oCi7rNkBmW2YcFr7BygeVeYRkxeMRxgCYGvsk86wSsxw4sCXL8W2tWFR/PwNLOmbyBJQOrb6RZzeZZ/wMrzn1E/rMZJJ2VWUUo8W5ViyNYSSalGwk0clqzpWtgswRWi+XOf8CSYZC7iowAOdHzsOiXRMxiqaTZhfVGglcAPMbaVsudFsPhEyxzAGvpUzwJco7MCoZbcg9pFcPKPGdyMmWr5lkRDmA9SZgl10aD4U+bLZoC67Folp1h2R3NWqelswkus/kZVpmDLnMkScBz2h1YzxLmadnw/RZNk80/GNC8Uo2icwE1y7lBtDVLhI8u8jDvXDG14AdnrdMpk3VGgagNr3lZOGOwXuJnFC4OsszDTHEckDxzwMLeS2AMygzVgvTbzb8228rVVkDabBbMEdWOQr1VQRH1rkVJM/8v8dtCZoFqw2FfYrvV8e22cv9g8asPFv2LxUnF6h9Zz1us/vn+JKvy+b4fDPk0etUHQ/qRo0+sNkeOOq0zrPoxyc/bWM/HJPsB3N0l4ZsDuP1o987q+e3R7n5p4IXUwaWBfh3lN9dR+kWn31506lfoTl+h65czjy9n/gNSTwRXdMTHNQAAAABJRU5ErkJggg==';
-  const image = sheet.insertImage(Utilities.newBlob(Utilities.base64Decode(png), 'image/png', 'monthly-report-button.png'), 1, 4, 30, 3);
-  image.setAltTextTitle(title).setAltTextDescription('פתיחת טופס Google לשליחת דוח החודש למייל');
-  image.assignScript('openKitveiDaatMonthlyReportForm');
-}
