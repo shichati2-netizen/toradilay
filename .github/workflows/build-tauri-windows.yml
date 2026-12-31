@@ -15,6 +15,8 @@ concurrency:
 jobs:
   tauri-windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -37,6 +39,7 @@ jobs:
           node scripts/validate-desktop-runtime.cjs
           node scripts/validate-portable-update.cjs
           node scripts/validate-scanner-integration.mjs
+          node scripts/validate-mail-trigger-separation.cjs
       - name: Build Next.js frontend and server
         run: |
           npm version "1.0.${{ github.run_number }}-${{ github.run_attempt }}" --no-git-tag-version --ignore-scripts --no-package-lock
@@ -127,3 +130,23 @@ jobs:
           path: dist-electron/Kinyan-Daat-Tauri-Update-v*-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish versioned Tauri Windows release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/windows-validation/tauri-webview' && startsWith(github.event.head_commit.message, 'release:')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tauri-windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}
+          target_commitish: ${{ github.sha }}
+          name: "כתבי דעת Windows גרסה מוקטנת v1.0.${{ github.run_number }}-${{ github.run_attempt }}"
+          overwrite_files: false
+          make_latest: false
+          body: |
+            גרסת כתבי דעת המוקטנת (Tauri) ל-Windows.
+            החבילה המלאה וקובץ העדכון המצטבר מיועדים לגרסה המוקטנת בלבד.
+            חלץ את החבילה לתיקייה והפעל Kinyan-Daat.exe. אין מתקין.
+          fail_on_unmatched_files: true
+          files: |
+            dist-electron/Kinyan-Daat-Tauri-Windows-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+            dist-electron/Kinyan-Daat-Tauri-Update-v*-to-v1.0.${{ github.run_number }}-${{ github.run_attempt }}.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
