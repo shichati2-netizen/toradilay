@@ -39,9 +39,10 @@ const EMPTY: TranscriptionSettings = {
   handwritingDriveAccountEmail: "",
 };
 
-export function TranscriptionTab({ pin, section, draft, updateKiosk }: {
+export function TranscriptionTab({ pin, section, draft, updateKiosk, onOpenConnections }: {
   pin: string;
-  section: "audio" | "handwriting" | "hi-sichosi";
+  section: "audio" | "handwriting" | "hi-sichosi" | "connections";
+  onOpenConnections?: () => void;
   draft: KioskConfig;
   updateKiosk: (patch: Partial<KioskConfig>) => void;
 }) {
@@ -381,7 +382,7 @@ export function TranscriptionTab({ pin, section, draft, updateKiosk }: {
           {saved && settings.hiSichosiSynced && (
             <p role="status" className="text-xs text-emerald-300">כתובת המייל של היא שיחתי אושרה בשרת.</p>
           )}
-          <p className="text-xs text-slate-400">החיבור ל־Apps Script ותיקיית התלמידים משותפים לשני המסלולים ומוגדרים בלשונית כתב יד. במצב למורשים בלבד, מאשרים תלמידים בלשונית רשימת תלמידים.</p>
+          <p className="text-xs text-slate-400">תיקיית התלמידים מוגדרת בלשונית כתב יד. במצב למורשים בלבד, מאשרים תלמידים ברשימת התלמידים.</p>
         </SectionCard>
       </>}
 
@@ -425,7 +426,7 @@ export function TranscriptionTab({ pin, section, draft, updateKiosk }: {
       </SectionCard>
 
       <SectionCard
-        title="שליחת כתב יד וחיבור משותף ל־Apps Script"
+        title="כתובת שליחת סריקות כתב יד"
         icon={<Mail className="h-4 w-4 text-emerald-300" />}
         hint="הקבצים מועברים דרך Google Apps Script ליעד התמלול הקבוע בעמדה. אין בחירת מודול במהלך העבודה."
       >
@@ -433,6 +434,31 @@ export function TranscriptionTab({ pin, section, draft, updateKiosk }: {
           <Field label="כתובת יעד לסריקות כתב יד">
             <input type="email" value={settings.handwritingModelOneEmail} onChange={(event) => update({ handwritingModelOneEmail: event.target.value })} placeholder="כתובת הסריקה הקיימת" className={inputClass} dir="ltr" />
           </Field>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="הגבלת שליחה"
+        icon={<ShieldCheck className="h-4 w-4 text-amber-300" />}
+        hint="עד 20 קבצים ובסך הכול 20MB בכל בקשה."
+      >
+        <p className="text-xs leading-relaxed text-slate-400">
+          כתובת היעד וכתובת השולח של תוצאות התמלול נשמרות בהגדרות המקומיות הקיימות של העמדה. לא מוצגת בחירת מודול. שליחת המייל נעשית מחשבון Google שמפעיל את הסקריפט.
+        </p>
+      </SectionCard>
+
+      </>}
+
+      {(section === "handwriting" || section === "hi-sichosi") && onOpenConnections && (
+        <SectionCard title="חיבור משותף ל־Apps Script">
+          <button type="button" className="rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-white hover:bg-white/10"
+            onClick={onOpenConnections}>מעבר אל Google ו־Apps Script</button>
+        </SectionCard>
+      )}
+
+      {section === "connections" && <SectionCard title="חיבור משותף ל־Apps Script"
+        icon={<PlugZap className="h-4 w-4 text-emerald-300" />}>
+        <div className="space-y-3">
           <Field label="כתובת Web App של Google Apps Script">
             <input type="url" value={settings.appsScriptUrl} onChange={(event) => update({ appsScriptUrl: event.target.value })} placeholder="https://script.google.com/macros/s/.../exec" className={inputClass} dir="ltr" />
           </Field>
@@ -465,19 +491,7 @@ export function TranscriptionTab({ pin, section, draft, updateKiosk }: {
             יש לשמור את אותו מפתח גם ב-Google Apps Script תחת Project Settings → Script Properties, בשם TORADELIA_INTEGRATION_TOKEN. הסקריפט משמש לשליחת בקשות התמלול. תוצאות כתב היד עולות ישירות לתיקיית התלמיד בדרייב.
           </p>
         </div>
-      </SectionCard>
-
-      <SectionCard
-        title="הגבלת שליחה"
-        icon={<ShieldCheck className="h-4 w-4 text-amber-300" />}
-        hint="עד 20 קבצים ובסך הכול 20MB בכל בקשה."
-      >
-        <p className="text-xs leading-relaxed text-slate-400">
-          כתובת היעד וכתובת השולח של תוצאות התמלול נשמרות בהגדרות המקומיות הקיימות של העמדה. לא מוצגת בחירת מודול. שליחת המייל נעשית מחשבון Google שמפעיל את הסקריפט.
-        </p>
-      </SectionCard>
-
-      </>}
+      </SectionCard>}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs">
@@ -485,7 +499,7 @@ export function TranscriptionTab({ pin, section, draft, updateKiosk }: {
         </div>
         <button type="button" onClick={save} disabled={saving} className="flex h-11 items-center gap-2 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 px-5 text-sm font-black text-navy-950 shadow-lg disabled:opacity-50">
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-          שמירת הגדרות תמלול
+          {section === "connections" ? "שמירת חיבור Apps Script" : "שמירת הגדרות תמלול"}
         </button>
       </div>
     </div>
