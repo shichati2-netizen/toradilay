@@ -558,6 +558,17 @@ function kdManagementAlerts_(props, master, settings, month, pending) {
     alertCount: [...overages, ...unlinked, ...paymentDeclarations].filter(entry => entry.unread).length });
 }
 
+function kdQuotaReportLinks_() {
+  const url = typeof kdMonthlyReportPreviewPage_ === 'function' ? ScriptApp.getService().getUrl() : null;
+  let form = null;
+  try {
+    if (typeof kdMonthlyReportRequestUrl_ === 'function') form = kdMonthlyReportRequestUrl_() || null;
+  } catch (error) {
+    console.error('Kitvei Daat report form URL:', error.message);
+  }
+  return { monthlyReportPreviewUrl: url ? url + '?action=monthly-report-preview' : null, monthlyReportFormUrl: form };
+}
+
 function kdReadQuotaNavigation_(props, body) {
   const settings = kdQuotaConfig_(props);
   if (!body.creditsSupported && kdCreditMode_(settings)) throw new Error('יש לעדכן את התוכנה לגרסה שתומכת בתצוגת קרדיטים.');
@@ -622,6 +633,7 @@ function kdReadQuotaNavigation_(props, body) {
     settings: Object.assign(kdPublicQuotaConfig_(settings, limits, month, kdMonthlyCreditPurchases_(master).get(month) ?? null),
       { resetEpoch: reset?.id || '' }),
     reportId: props.getProperty(KD_QUOTA_REPORT),
+    ...kdQuotaReportLinks_(),
     settingsUrl: settingsSheet ? master.getUrl() + '#gid=' + settingsSheet.getSheetId() : undefined,
     recipients: settingsSheet ? kdReadQuotaRecipients_(settingsSheet) : [],
     resetRequired: kdQuotaSourceResetRequired_(props, settings, reset)
@@ -873,8 +885,7 @@ function kdQuotaAction_(body) {
           settings: Object.assign(kdPublicQuotaConfig_(settings, limits, month, kdMonthlyCreditPurchases_(master).get(month) ?? null),
             { resetEpoch: kdCreditReset_(props)?.id || '' }),
           reportId: props.getProperty(KD_QUOTA_REPORT),
-          monthlyReportPreviewUrl: typeof kdMonthlyReportPreviewPage_ === 'function' && ScriptApp.getService().getUrl()
-            ? ScriptApp.getService().getUrl() + '?action=monthly-report-preview' : null,
+          ...kdQuotaReportLinks_(),
           purchaseSyncPending: purchaseSyncPending,
           settingsUrl: master.getUrl() + '#gid=' + settingsSheet.getSheetId(),
           recipients: kdReadQuotaRecipients_(settingsSheet), resetRequired: resetRequired

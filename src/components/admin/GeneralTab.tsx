@@ -14,6 +14,7 @@ const BACKGROUND_PRESETS = [
 ];
 
 export function GeneralTab({
+  section,
   draft,
   update,
   newPin,
@@ -21,6 +22,7 @@ export function GeneralTab({
   newStationPin,
   setNewStationPin,
 }: {
+  section: "appearance" | "students" | "station";
   draft: KioskConfig;
   update: (patch: Partial<KioskConfig>) => void;
   newPin: string;
@@ -32,7 +34,7 @@ export function GeneralTab({
 
   return (
     <div className="space-y-4">
-      <SectionCard
+      {section === "appearance" && <SectionCard
         title="מיתוג העמדה"
         icon={<Palette className="h-4 w-4 text-gold-400" />}
         hint="הטקסטים שמוצגים בכותרת ובמסך הפתיחה."
@@ -57,8 +59,9 @@ export function GeneralTab({
             />
           </Field>
         </div>
-      </SectionCard>
+      </SectionCard>}
 
+      {section === "students" && <>
       <SectionCard title="אפשרויות לתלמידים">
         <ToggleRow title="סיור קצר במערכת"
           description="הצע סיור בכניסה הראשונה של כל תלמיד לעמדה והצג כפתור סייר בתיקייה."
@@ -76,8 +79,9 @@ export function GeneralTab({
         checked={draft.showPersonalCodeLookup}
         onChange={(showPersonalCodeLookup) => update({ showPersonalCodeLookup })}
       />
+      </>}
 
-      <SectionCard
+      {section === "appearance" && <SectionCard
         title="גוון הרקע"
         icon={<Palette className="h-4 w-4 text-gold-400" />}
         hint="הגוון משתלב ברקע הפנינה במסך הפתיחה ובמסכי העבודה."
@@ -111,8 +115,9 @@ export function GeneralTab({
             ))}
           </div>
         </div>
-      </SectionCard>
+      </SectionCard>}
 
+      {section === "station" && <>
       <SectionCard
         title="זמן איפוס אוטומטי"
         icon={<Timer className="h-4 w-4 text-gold-400" />}
@@ -175,6 +180,7 @@ export function GeneralTab({
           className={inputClass + " max-w-xs"} value={newStationPin}
           onChange={(e) => setNewStationPin(e.target.value.replace(/\D/g, ""))} />
       </SectionCard>
+      </>}
     </div>
   );
 }
