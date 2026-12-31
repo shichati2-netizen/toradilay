@@ -772,11 +772,15 @@ function kdMonthlyReportRequestUrl_() {
 function kdWriteMonthlyReportButton_(book, url) {
   const control = book.getSheetByName(KD_SHARED_MONTHLY_MAIL_TAB) || book.insertSheet(KD_SHARED_MONTHLY_MAIL_TAB);
   control.setRightToLeft(true);
-  control.setColumnWidth(1, 340);
-  control.setRowHeight(1, 40);
-  const link = SpreadsheetApp.newRichTextValue().setText('פתח טופס לשליחת הדוח למייל')
-    .setLinkUrl(url).build();
-  control.getRange('A1').setRichTextValue(link).setBackground('#f0e0cc').setFontWeight('bold');
+  control.setColumnWidth(1, 360);
+  control.setRowHeight(1, 56);
+  const buttonStyle = SpreadsheetApp.newTextStyle().setBold(true).setFontSize(14)
+    .setForegroundColor('#ffffff').setUnderline(false).build();
+  const link = SpreadsheetApp.newRichTextValue().setText('✉  פתח טופס לשליחת הדוח למייל')
+    .setLinkUrl(url).setTextStyle(buttonStyle).build();
+  control.getRange('A1').setBackground('#167347').setHorizontalAlignment('center').setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, false, false, '#0d5734', SpreadsheetApp.BorderStyle.SOLID_MEDIUM)
+    .setRichTextValue(link);
   control.getRange('A2').setValue('הדוח המעודכן לחודש העברי הנוכחי יישלח לאחר אישור בטופס.');
 }
 
@@ -788,7 +792,7 @@ function kdMonthlyReportPreviewPage_() {
     const formUrl = kdMonthlyReportRequestUrl_();
     if (!formUrl) throw new Error('טופס שליחת הדוח טרם הותקן.');
     const button = '<p style="margin:0 0 12pt"><a target="_top" href="' + kdQuotaHtml_(formUrl) +
-      '" style="display:inline-block;padding:9pt 14pt;border-radius:6pt;color:white;background:#805122">פתח טופס שליחה למייל</a></p>';
+      '" style="display:inline-block;padding:9pt 14pt;border-radius:6pt;color:white;background:#167347">✉ פתח טופס שליחה למייל</a></p>';
     const html = kdMonthlyReportPdfHtml_(report, 0, KD_MONTHLY_REPORT_LOGO_PNG)
       .replace('<body><div class="frame">', '<body style="max-width:720px;margin:20px auto;padding:0 12px">' + button + '<div class="frame">');
     return HtmlService.createHtmlOutput(html).setTitle(title + ' · כתבי דעת')
